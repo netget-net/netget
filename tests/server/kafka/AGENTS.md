@@ -317,3 +317,11 @@ fetch and the test answers it through `AppState::resolve_intercept` with two val
 (sent whole, exactly 4 MiB) and then 2 MiB + 2 MiB + 1 (only the first sent). The answer runs
 as a static rule does, so it is bounded at 8 MiB of JSON (`MAX_INTERPOLATION_BYTES`) before
 the broker sees it; that is why the payload bound is half of it.
+
+## Metadata topics (`metadata_topic_bound_test.rs`)
+
+`MAX_METADATA_TOPICS` on both sides: a Metadata v9 request naming 1 024 topics has every one
+described to the handler and answered from it; of 1 025 the handler is told 1 024 and the
+last is answered -1 unasked. Then 200 000 topics in one request (about 2 MB) must all be
+answered within 15 s — the answer used to look each undescribed topic up in the answer built
+so far, which is quadratic.

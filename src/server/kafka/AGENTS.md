@@ -261,6 +261,12 @@ Kept from the earlier audit and still enforced:
   produce path), the record bound and the payload bound on both sides, the last through an
   operator's answer to a parked fetch. `event_description_bound_test.rs` holds
   `MAX_EVENT_RECORDS` and `MAX_EVENT_VALUE_BYTES`.
+- At most `MAX_METADATA_TOPICS` (1024) topics of one Metadata request are described to the
+  model; the rest are answered UNKNOWN_SERVER_ERROR (-1) unasked, and a topic name asked twice
+  is answered once. Requested topics the answer leaves out are found through a hash set, so
+  building the answer is linear in the topics asked for. `metadata_topic_bound_test.rs` holds
+  1024 and 1025, and 200 000 topics in one 2 MB request answered in seconds (each used to be
+  looked up in the answer built so far, which is quadratic).
 - TRACE hex dumps capped at `MAX_TRACE_HEX_BYTES` (4 KiB) in both directions.
 - Accept loop breaks on error instead of spinning.
 - Connections are closed through `AppState::close_connection_on_server` when their task ends,
@@ -282,6 +288,18 @@ Added this pass:
   told its data was durable after it had been silently dropped.
 
 There are no `unwrap()`s on parsed bytes anywhere in the module.
+
+**Open: a request decodes to many times its size.** The fork bounds every array by the bytes
+left, one byte per element, but a decoded element is far larger than its wire form: a
+flexible Metadata topic is three bytes on the wire and about a hundred in memory (a
+`MetadataRequestTopic`, then the answer's `MetadataResponseTopic`), so a Metadata request at
+the 100 MiB cap decodes to gigabytes before any NetGet code sees it. Every API with small
+array elements has the same ratio. `MAX_METADATA_TOPICS` bounds what happens after the decode
+(the event, the model, the work of building the answer), not the decode itself. The fix is a
+per-API request cap below `MAX_REQUEST_BYTES` — only Produce carries bulk data, and every
+other request a real client sends is kilobytes — checked from the header before the body is
+decoded; it is not done, because it changes the refusal for every API and needs a bound test
+for each.
 
 **The bounds that were not NetGet's to enforce live in the decoder, and the decoder is
 vendored for them.** `kafka-protocol` 0.14.1 sized allocations from peer-supplied numbers
@@ -475,7 +493,8 @@ clients can do now:
 1. Groups of more than one member: the rebalance barrier (hold every member's JoinGroup until
    all have rejoined, relay the leader's assignment through SyncGroup). Today a second member
    is refused `GROUP_MAX_SIZE_REACHED`.
-2. Idempotent and transactional producers (`InitProducerId` and the transaction APIs), not
+2. The per-API request cap in the open item under "Bounds and DoS surface".
+3. Idempotent and transactional producers (`InitProducerId` and the transaction APIs), not
    advertised today.
 
 ## References

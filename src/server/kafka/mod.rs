@@ -386,6 +386,12 @@ const MAX_PARTITIONS: i32 = 1024;
 /// otherwise be a request amplifier against the model backend.
 const MAX_UNITS_PER_REQUEST: usize = 64;
 
+/// Upper bound on the topics of one Metadata request that are described to the model and
+/// answered from what it says. Past it each topic is answered UNKNOWN_SERVER_ERROR (-1)
+/// unasked, as a unit past `MAX_UNITS_PER_REQUEST` is: a 100 MiB request names tens of
+/// millions of three-byte topics, and every one of them would otherwise reach the prompt.
+pub const MAX_METADATA_TOPICS: usize = 1024;
+
 /// Upper bound on records encoded into one Fetch response partition.
 const MAX_RECORDS_PER_FETCH: usize = 1000;
 
@@ -1317,25 +1323,37 @@ impl KafkaServer {
 
         // `topics: None` means "all topics"; `Some([])` means "no topics". From v12 a topic
         // may be named by id alone; an id this broker never reported is UNKNOWN_TOPIC_ID.
+        // Only the first `MAX_METADATA_TOPICS` are resolved and described; the rest are
+        // answered -1 unasked, echoing the name or id the client used.
         let mut unknown_ids = Vec::new();
-        let requested_topics: Vec<String> = request
-            .topics
-            .as_ref()
-            .map(|ts| {
-                ts.iter()
-                    .filter_map(|t| match &t.name {
-                        Some(n) => Some(n.to_string()),
-                        None => {
-                            let name = server.topic_name(&t.topic_id);
-                            if name.is_none() {
-                                unknown_ids.push(t.topic_id);
-                            }
-                            name
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut beyond_bound = Vec::new();
+        let mut requested_topics: Vec<String> = Vec::new();
+        for (i, t) in request.topics.iter().flatten().enumerate() {
+            if i >= MAX_METADATA_TOPICS {
+                beyond_bound.push(
+                    MetadataResponseTopic::default()
+                        .with_name(t.name.clone())
+                        .with_topic_id(t.topic_id)
+                        .with_error_code(ERR_UNKNOWN_SERVER_ERROR),
+                );
+                continue;
+            }
+            match &t.name {
+                Some(n) => requested_topics.push(n.to_string()),
+                None => match server.topic_name(&t.topic_id) {
+                    Some(name) => requested_topics.push(name),
+                    None => unknown_ids.push(t.topic_id),
+                },
+            }
+        }
+        if !beyond_bound.is_empty() {
+            Log::new(Some(status_tx)).warn(format!(
+                "Kafka metadata request named {} topics; the {} past {MAX_METADATA_TOPICS} are \
+                 answered UNKNOWN_SERVER_ERROR without asking the model",
+                MAX_METADATA_TOPICS + beyond_bound.len(),
+                beyond_bound.len()
+            ));
+        }
         let wants_all_topics = request.topics.is_none();
 
         Log::new(Some(status_tx)).debug(format!(
@@ -1514,11 +1532,14 @@ impl KafkaServer {
             Reply::Error(code) => *code,
             Reply::NoAnswer(code) => *code,
         };
+        let described: std::collections::HashSet<String> = response_topics
+            .iter()
+            .filter_map(|t| t.name.as_ref().map(|n| n.to_string()))
+            .collect();
+        let mut answered = std::collections::HashSet::new();
         for name in &requested_topics {
-            let described = response_topics
-                .iter()
-                .any(|t| t.name.as_ref().map(|n| n.to_string()).as_deref() == Some(name.as_str()));
-            if !described {
+            // A name asked twice is answered once.
+            if !described.contains(name) && answered.insert(name.as_str()) {
                 response_topics.push(
                     MetadataResponseTopic::default()
                         .with_name(Some(StrBytes::from_string(name.clone()).into()))
@@ -1534,6 +1555,7 @@ impl KafkaServer {
                     .with_error_code(ERR_UNKNOWN_TOPIC_ID),
             );
         }
+        response_topics.extend(beyond_bound);
 
         if matches!(reply, Reply::NoAnswer(_)) && requested_topics.is_empty() {
             Log::new(Some(status_tx)).warn(

@@ -1130,7 +1130,7 @@ jobs:
             kafka::inflation_bound_test kafka::legacy_nesting_test \
             kafka::declared_array_length_test kafka::topic_id_cache_test \
             kafka::connection_task_cleanup_test kafka::peer_inject_test \
-            kafka::event_description_bound_test \
+            kafka::event_description_bound_test kafka::metadata_topic_bound_test \
             kubernetes::e2e_test ldap::real_client_test \
             maven::e2e_test \
             memcached::real_client_test modbus::real_client_test \
