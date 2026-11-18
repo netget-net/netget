@@ -223,6 +223,14 @@ shows a peer as live after the operator hung up on it.
   user" at severity 14, which every driver already maps to an authentication failure, and then
   close — TDS cannot continue a session whose login failed.
 
+  `mssql_login` is declared `EventType::decision_only`: the model is offered
+  `mssql_login_ack` and `mssql_error_response` and no memory or log action, and the prompt has
+  no memory section. Replaying the login prompt over 40 seeds, llama3.1:8b admitted `bob` under
+  "Refuse the user bob" on 9 draws with those actions on offer and on 3 without; 6 more of the
+  latter answered with bare action names, which NetGet does not execute. Refusal is still the
+  weak direction here (31 of 40 explicit refusals either way), and "accepts any login" was
+  admitted 40 of 40 both ways (`eval-results/2026-11-18-decision-only/`).
+
   A malformed or truncated LOGIN7 yields empty strings rather than an error, so an unparseable
   login still reaches the model and is refused on the same no-answer path. It must never be the
   reason a login is *granted*.

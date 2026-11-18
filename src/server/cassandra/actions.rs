@@ -784,6 +784,11 @@ pub static CASSANDRA_AUTH_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         cassandra_error_action(),
         close_this_connection_action(),
     ])
+    // The credentials' verdict and nothing else: no memory or log action beside it. Over 40
+    // replayed draws each, llama3.1:8b admitted a user it was told to refuse on 21 with those
+    // actions on offer and on 10 without, and accepted "accepts any login" 37 and 40 times
+    // (eval-results/2026-11-18-decision-only/).
+    .decision_only()
 });
 
 pub fn get_cassandra_event_types() -> Vec<EventType> {
