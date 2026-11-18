@@ -2,24 +2,31 @@
 //!
 //! # What this broker supports
 //!
-//! A deliberately narrow subset of the Kafka protocol: enough for a client to complete
-//! its opening sequence (ApiVersions → Metadata) and then produce and fetch records.
+//! A deliberately narrow subset of the Kafka protocol: enough for a client to complete its
+//! opening sequence (ApiVersions → Metadata), produce and fetch records, resolve offsets, and
+//! consume as a member of a consumer group.
 //!
 //! | API | key | versions | answered by |
 //! |---|---|---|---|
-//! | ApiVersions  | 18 | 0–3  | Rust (pure transport negotiation, no LLM call) |
-//! | Metadata     | 3  | 0–12 | LLM / script / static handler |
-//! | Produce      | 0  | 0–11 | LLM / script / static handler |
-//! | Fetch        | 1  | 0–16 | LLM / script / static handler |
-//! | OffsetCommit | 8  | 0–9  | LLM / script / static handler |
+//! | ApiVersions     | 18 | 0–3  | Rust (pure transport negotiation, no LLM call) |
+//! | Metadata        | 3  | 0–12 | LLM / script / static handler |
+//! | Produce         | 0  | 0–11 | LLM / script / static handler |
+//! | Fetch           | 1  | 0–16 | LLM / script / static handler |
+//! | ListOffsets     | 2  | 0–8  | LLM / script / static handler |
+//! | OffsetCommit    | 8  | 0–9  | LLM / script / static handler, after the group check |
+//! | OffsetFetch     | 9  | 0–9  | LLM / script / static handler |
+//! | JoinGroup       | 11 | 0–9  | Rust membership, then LLM / script / static admission |
+//! | FindCoordinator | 10 | 0–5  | Rust (this broker coordinates every group) |
+//! | SyncGroup       | 14 | 0–5  | Rust (the member leads its own group) |
+//! | Heartbeat       | 12 | 0–4  | Rust |
+//! | LeaveGroup      | 13 | 0–5  | Rust |
 //!
-//! Everything else — `ListOffsets`, `FindCoordinator`, `JoinGroup`, `SyncGroup`,
-//! `Heartbeat`, `OffsetFetch`, the admin APIs — is **not implemented**. Those keys are
-//! not advertised in ApiVersions, and if a client sends one anyway the connection is
-//! closed with an ERROR log rather than answered with a body this broker cannot build
-//! correctly. The practical consequence: a consumer must use manual partition
-//! assignment and an explicit fetch offset. Consumer *groups* do not work, because
-//! group coordination needs the APIs above.
+//! Every consumer group has at most one member ([`groups`] says why and what that means).
+//! Everything else — the admin APIs, transactions and idempotence (InitProducerId),
+//! DescribeGroups/ListGroups, OffsetForLeaderEpoch, the KIP-848 consumer protocol — is **not
+//! implemented**. Those keys are not advertised in ApiVersions, and if a client sends one
+//! anyway the connection is closed with an ERROR log rather than answered with a body this
+//! broker cannot build correctly.
 //!
 //! The ceilings are the newest versions `kafka-protocol` 0.14 knows, flexible (tagged-field)
 //! versions included; Apache Kafka's Java client and franz-go both complete at Metadata v12,
@@ -39,11 +46,12 @@
 //! # No storage
 //!
 //! This module keeps no topics, no log and no consumer offsets. Every produce, fetch,
-//! metadata and offset-commit answer comes from an action returned by the LLM, a script
-//! handler or a static handler. A Fetch returns exactly the records the model supplied
-//! for that request. There is no per-connection or per-server bookkeeping of offsets:
-//! the only state is `cluster_id`, `broker_id` and the advertised host, all fixed at
-//! startup.
+//! metadata, list-offsets, offset-commit and offset-fetch answer comes from an action returned
+//! by the LLM, a script handler or a static handler. A Fetch returns exactly the records the
+//! model supplied for that request, and an OffsetFetch exactly the offsets it names. What the
+//! broker does keep is fixed at startup (`cluster_id`, `broker_id`, the advertised host, the
+//! deadlines) or is session state with a bound: the topic ids it has reported, and each
+//! consumer group's live member (`groups::GroupTable`).
 //!
 //! # Failure is refusal, never a default answer
 //!
@@ -56,6 +64,7 @@
 //! model has no way to know and no client can proceed without it.
 
 pub mod actions;
+pub mod groups;
 
 /// Re-export of the wire library.
 ///
@@ -380,8 +389,11 @@ const MAX_UNITS_PER_REQUEST: usize = 64;
 /// Upper bound on records encoded into one Fetch response partition.
 const MAX_RECORDS_PER_FETCH: usize = 1000;
 
-/// Upper bound on the total record payload encoded into one Fetch response partition.
-const MAX_FETCH_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
+/// Upper bound on the total record payload (key and value bytes) encoded into one Fetch
+/// response partition. Half of the 8 MiB of JSON a script's stdout, a static rule or an
+/// operator's answer may carry (`scripting::event_handler::MAX_INTERPOLATION_BYTES`), so every
+/// kind of handler can reach it; at 8 MiB only a model's answer could.
+const MAX_FETCH_PAYLOAD_BYTES: usize = 4 * 1024 * 1024;
 
 /// How many produced records are described to the model in one `kafka_produce_request`
 /// event, and how many bytes of each. Prompts, not wire limits.
@@ -502,8 +514,15 @@ pub fn topic_id(name: &str) -> uuid::Uuid {
 pub const SUPPORTED_APIS: &[(i16, i16, i16)] = &[
     (ApiKey::Produce as i16, 0, 11),
     (ApiKey::Fetch as i16, 0, 16),
+    (ApiKey::ListOffsets as i16, 0, 8),
     (ApiKey::Metadata as i16, 0, 12),
     (ApiKey::OffsetCommit as i16, 0, 9),
+    (ApiKey::OffsetFetch as i16, 0, 9),
+    (ApiKey::FindCoordinator as i16, 0, 5),
+    (ApiKey::JoinGroup as i16, 0, 9),
+    (ApiKey::Heartbeat as i16, 0, 4),
+    (ApiKey::LeaveGroup as i16, 0, 5),
+    (ApiKey::SyncGroup as i16, 0, 5),
     (ApiKey::ApiVersions as i16, 0, 3),
 ];
 
@@ -530,6 +549,12 @@ pub struct KafkaServer {
     /// Ids this broker has reported, so a request naming a topic by id alone can be
     /// answered.
     topic_ids: TopicIds,
+    /// Consumer-group membership (one live member per group); see [`groups`].
+    groups: groups::GroupTable,
+    /// How long a connection may wait for its first whole request.
+    first_request_timeout: std::time::Duration,
+    /// How long a connection may go between requests, or stall inside one.
+    idle_timeout: std::time::Duration,
 }
 
 impl KafkaServer {
@@ -596,6 +621,20 @@ impl KafkaServer {
             .map(|p| p.get_optional_string("advertised_host"))
             .transpose()?
             .flatten();
+        let secs = |name: &str, default: std::time::Duration| -> Result<std::time::Duration> {
+            match startup_params
+                .as_ref()
+                .map(|p| p.get_optional_u64(name))
+                .transpose()?
+                .flatten()
+            {
+                Some(0) => Err(anyhow::anyhow!("{name} must be at least 1 second")),
+                Some(n) => Ok(std::time::Duration::from_secs(n)),
+                None => Ok(default),
+            }
+        };
+        let first_request_timeout = secs("first_byte_timeout_secs", FIRST_REQUEST_READ_TIMEOUT)?;
+        let idle_timeout = secs("idle_timeout_secs", IDLE_BETWEEN_REQUESTS_TIMEOUT)?;
 
         let listener = TcpListener::bind(listen_addr).await?;
         let local_addr = listener.local_addr()?;
@@ -626,10 +665,8 @@ impl KafkaServer {
             .collect::<Vec<_>>()
             .join(", ");
         log.info(format!(
-            "Kafka supports {}. Other API keys (ListOffsets, FindCoordinator, JoinGroup, \
-             SyncGroup, Heartbeat, OffsetFetch, admin) are not implemented, so consumer groups \
-             do not work; consumers must assign partitions and fetch from an explicit offset. \
-             Broker advertises host '{}'.",
+            "Kafka supports {}. Consumer groups have at most one member each; the admin, \
+             transaction and KIP-848 APIs are not implemented. Broker advertises host '{}'.",
             supported, advertised_host
         ));
 
@@ -638,6 +675,9 @@ impl KafkaServer {
             broker_id,
             advertised_host,
             topic_ids: Default::default(),
+            groups: Default::default(),
+            first_request_timeout,
+            idle_timeout,
         });
 
         let protocol = Arc::new(KafkaProtocol::new());
@@ -843,9 +883,9 @@ impl KafkaServer {
             // while sending nothing, and a peer that announces a request size and then stalls
             // part-way through delivering it.
             let read_timeout = if answered_one {
-                IDLE_BETWEEN_REQUESTS_TIMEOUT
+                server.idle_timeout
             } else {
-                FIRST_REQUEST_READ_TIMEOUT
+                server.first_request_timeout
             };
 
             // Read the size prefix with read_exact. A plain read() may return 1-3
@@ -1083,6 +1123,7 @@ impl KafkaServer {
                     Self::handle_offset_commit(
                         &mut cursor,
                         &ctx,
+                        &server,
                         &llm_client,
                         &app_state,
                         &status_tx,
@@ -1090,6 +1131,52 @@ impl KafkaServer {
                     )
                     .await?,
                 ),
+                ApiKey::ListOffsets => Some(
+                    server
+                        .handle_list_offsets(
+                            &mut cursor,
+                            &ctx,
+                            &llm_client,
+                            &app_state,
+                            &status_tx,
+                            &protocol,
+                        )
+                        .await?,
+                ),
+                ApiKey::OffsetFetch => Some(
+                    server
+                        .handle_offset_fetch(
+                            &mut cursor,
+                            &ctx,
+                            &llm_client,
+                            &app_state,
+                            &status_tx,
+                            &protocol,
+                        )
+                        .await?,
+                ),
+                ApiKey::JoinGroup => Some(
+                    server
+                        .handle_join_group(
+                            &mut cursor,
+                            &ctx,
+                            &llm_client,
+                            &app_state,
+                            &status_tx,
+                            &protocol,
+                        )
+                        .await?,
+                ),
+                ApiKey::FindCoordinator => {
+                    Some(server.find_coordinator_response(&mut cursor, &ctx, &status_tx)?)
+                }
+                ApiKey::SyncGroup => {
+                    Some(server.sync_group_response(&mut cursor, &ctx, &status_tx)?)
+                }
+                ApiKey::Heartbeat => Some(server.heartbeat_response(&mut cursor, &ctx)?),
+                ApiKey::LeaveGroup => {
+                    Some(server.leave_group_response(&mut cursor, &ctx, &status_tx)?)
+                }
                 // Unreachable: SUPPORTED_APIS gates the match above.
                 other => {
                     Log::new(Some(&status_tx)).error(format!(
@@ -1913,6 +2000,7 @@ impl KafkaServer {
     async fn handle_offset_commit(
         cursor: &mut std::io::Cursor<&[u8]>,
         ctx: &RequestCtx,
+        server: &Arc<KafkaServer>,
         llm_client: &OllamaClient,
         app_state: &Arc<AppState>,
         status_tx: &mpsc::UnboundedSender<String>,
@@ -1924,6 +2012,33 @@ impl KafkaServer {
 
         let request = OffsetCommitRequest::decode(cursor, ctx.api_version)?;
         let group_id = request.group_id.to_string();
+        let member_id = request.member_id.to_string();
+        let generation_id = request.generation_id_or_member_epoch;
+
+        // A commit made inside a group must come from its live member at the current
+        // generation; one made outside a group (manual assignment) only while the group has no
+        // live member. Either refusal is the broker's, so every partition carries it unasked.
+        let refusal = if group_id.len() > groups::MAX_GROUP_ID_LEN {
+            Some(groups::ERR_INVALID_GROUP_ID)
+        } else {
+            match server
+                .groups
+                .check_commit(&group_id, &member_id, generation_id)
+            {
+                ERR_NONE => None,
+                code => Some(code),
+            }
+        };
+        if let Some(code) = refusal {
+            Log::new(Some(status_tx)).info(format!(
+                "Kafka offset commit for a group id of {} bytes, member '{}', generation {} \
+                 refused with error {} (decision=protocol_error)",
+                group_id.len(),
+                crate::utils::truncate::truncate_for_log(&member_id, 128),
+                generation_id,
+                code
+            ));
+        }
 
         let mut topic_responses = Vec::new();
         let mut units = 0usize;
@@ -1934,6 +2049,15 @@ impl KafkaServer {
 
             for partition in &topic.partitions {
                 let partition_idx = partition.partition_index;
+
+                if let Some(code) = refusal {
+                    partition_responses.push(
+                        OffsetCommitResponsePartition::default()
+                            .with_partition_index(partition_idx)
+                            .with_error_code(code),
+                    );
+                    continue;
+                }
 
                 units += 1;
                 if units > MAX_UNITS_PER_REQUEST {
@@ -1957,6 +2081,11 @@ impl KafkaServer {
                         "topic": topic_name,
                         "partition": partition_idx,
                         "offset": partition.committed_offset,
+                        "metadata": partition.committed_metadata.as_ref().map(|m| {
+                            crate::utils::truncate::truncate_for_llm(m, 4096)
+                        }),
+                        "member_id": member_id,
+                        "generation_id": generation_id,
                         "client_id": ctx.client_id,
                         "api_version": ctx.api_version,
                     }),

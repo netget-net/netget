@@ -1,4 +1,5 @@
-"""Install the Kafka peers the flexible-version tests need, into one directory of their own.
+"""Install the Kafka peers the flexible-version and consumer-group tests need, into one directory
+of their own.
 
 - Apache Kafka's Java client, kafka-clients 3.9.1, and slf4j-api 1.7.36 (Maven Central),
   run by tests/server/kafka/peer/JavaPeer.java as a single-file source program.

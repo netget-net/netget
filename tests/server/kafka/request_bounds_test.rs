@@ -7,11 +7,11 @@
 //! | `MAX_RECORDS_PER_FETCH` (1000) | an answer of 1000 records, all sent | 1001: the first 1000 sent |
 //! | `MIN_REQUEST_BYTES` (8) | an 8-byte ApiVersions v99 is answered UNSUPPORTED_VERSION | a 7-byte request: the connection is closed |
 //!
-//! The handler is a script; what it was asked is read from the access log.
+//! | `MAX_FETCH_PAYLOAD_BYTES` (4 MiB of keys and values) | an answer of exactly 4 MiB, sent whole | one byte more: the record that crosses it is not sent |
 //!
-//! `MAX_FETCH_PAYLOAD_BYTES` (8 MiB of key and value bytes per Fetch answer) has no test here:
-//! a script's stdout and a static rule are each bounded at 8 MiB of JSON first, so neither can
-//! carry an answer that reaches it.
+//! The handler is a script; what it was asked is read from the access log. The payload test
+//! parks the fetch for a person and answers it through `resolve_intercept`, which runs the
+//! answer as a static rule — bounded at 8 MiB of JSON, which is why the payload bound is 4 MiB.
 
 use std::time::Duration;
 
@@ -268,6 +268,56 @@ async fn a_fetch_answer_is_cut_at_1000_records() {
     let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     assert_eq!(fetch(&mut c, 1, "count1000").await.len(), 1000);
     assert_eq!(fetch(&mut c, 2, "count1001").await.len(), 1000);
+    state.remove_server(id).await;
+}
+
+/// `MAX_FETCH_PAYLOAD_BYTES` (4 MiB of key and value bytes per Fetch answer), reached by a
+/// person's answer: the fetch is parked by a `manual` rule and answered through
+/// `resolve_intercept`. The answer runs as a static rule does, bounded at 8 MiB of JSON, so
+/// two 2 MiB values fit in it with room to spare.
+#[tokio::test]
+async fn a_fetch_answer_is_cut_at_4_mib_of_keys_and_values() {
+    let (state, id, port) = super::support::broker(
+        vec![json!({"event_pattern": "kafka_fetch_request",
+                    "handler": {"type": "manual", "timeout_secs": 600}})],
+        json!({}),
+    )
+    .await;
+    let half = 2 * MIB;
+    for (correlation_id, second_value, expected) in [(1, half, 2usize), (2, half + 1, 1)] {
+        let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let fetched = tokio::spawn(async move { fetch(&mut c, correlation_id, "payload").await });
+        let intercept = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if let Some(i) = state.list_intercepts().await.into_iter().next() {
+                    break i;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the fetch was never parked");
+        state
+            .resolve_intercept(
+                intercept.id,
+                vec![
+                    json!({"type": "fetch_response", "topic": "payload", "partition": 0,
+                            "records": [{"value": "a".repeat(half)},
+                                        {"value": "b".repeat(second_value)}]}),
+                ],
+            )
+            .await
+            .expect("answer the parked fetch");
+        let records = fetched.await.unwrap();
+        assert_eq!(
+            records.len(),
+            expected,
+            "an answer of {} bytes: the record that would cross 4 MiB, and every one after, \
+             must not be sent; one that ends exactly at it must",
+            half + second_value
+        );
+        assert_eq!(records[0].value.as_ref().map(|v| v.len()), Some(half));
+    }
     state.remove_server(id).await;
 }
 

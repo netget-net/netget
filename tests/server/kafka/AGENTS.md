@@ -49,9 +49,11 @@ the round-trip assertion is load-bearing rather than incidentally satisfied.
 3 LLM calls (startup + 2 metadata events). Seven stages on one server:
 
 1. **ApiVersions v3** — asserts `error_code == 0`, the correlation id echoes, and the
-   advertised table contains exactly the implemented ranges: ApiVersions 0–3, Metadata 0–12,
-   Produce 0–11, Fetch 0–16, OffsetCommit 0–9. Also asserts `ListOffsets` is **absent**,
-   because advertising an API with no handler is worse than not advertising it.
+   advertised table contains the implemented ranges: ApiVersions 0–3, Metadata 0–12,
+   Produce 0–11, Fetch 0–16, OffsetCommit 0–9, ListOffsets 0–8, OffsetFetch 0–9,
+   FindCoordinator 0–5, JoinGroup 0–9, Heartbeat 0–4, LeaveGroup 0–5, SyncGroup 0–5. Also
+   asserts `DescribeGroups` is **absent**, because advertising an API with no handler is worse
+   than not advertising it.
 2. **ApiVersions v9** (unsupported) — hand-encodes the header, then asserts the reply
    decodes *at v0* with `error_code == 35` and a non-empty api_keys table. This is Kafka's
    negotiation rule; without the table the client has nothing to step down to.
@@ -63,8 +65,8 @@ the round-trip assertion is load-bearing rather than incidentally satisfied.
    back at this server" check.
 4. **Metadata v8 for `ghost`** — a topic the model does not describe. Asserts `error_code == 3`
    on that topic rather than it being silently absent.
-5. **ListOffsets v1** on a fresh connection — asserts the broker closes the connection
-   (`read` returns 0) rather than answering.
+5. **DescribeGroups v1** on a fresh connection — an API the broker does not implement; asserts
+   the broker closes the connection (`read` returns 0) rather than answering.
 6. **Hostile length prefixes** `0, 3, -1, i32::MIN, i32::MAX` — each on a fresh connection,
    each must close cleanly. These are the sign-extension and under-minimum cases that used
    to abort the process or panic inside a detached `tokio::spawn`.
@@ -113,9 +115,8 @@ Both tests end with `server.verify_mocks().await?` and `server.stop().await?`.
   `inflate_bounded` for gzip, snappy, lz4 and zstd; `inflation_bound_test.rs` drives it with
   `kafka-protocol`'s own encoder, not with a third-party producer.
 - `acks=0`, where the broker deliberately writes no response.
-- OffsetCommit v8+ from a third-party client: Java and franz-go both look up a coordinator
-  first, and FindCoordinator is not implemented.
-- Consumer groups, which are not implemented at all.
+- Consumer groups — in this file. See `consumer_group_test.rs` (three real clients) and
+  `group_protocol_test.rs` (every group API under the oracle).
 
 ## `connection_task_cleanup_test.rs` — teardown reaps what the connection owned
 
@@ -182,10 +183,9 @@ Four things about the invocation are load-bearing, and three of them cost a debu
 - **`expect_at_least`, never `expect_calls`.** librdkafka refreshes metadata on its own schedule
   and each `kcat` run is a fresh client, so the metadata and fetch counts are not predictable.
 
-Still unproven here: consumer groups (the APIs do not exist), OffsetCommit from any
-third-party client (each looks up a coordinator first), compressed batches from a real
-producer, transactions, TLS/SASL, and multi-broker metadata. The Java client and franz-go are
-in `flexible_versions_test.rs`, below.
+Still unproven here: compressed batches from a real producer, transactions, TLS/SASL, and
+multi-broker metadata. The Java client and franz-go are in `flexible_versions_test.rs`, below;
+consumer groups, kcat's included, are in `consumer_group_test.rs`.
 
 ## Flexible versions (`flexible_versions_test.rs`)
 
@@ -225,12 +225,11 @@ dies with a stack overflow on the bomb.
 handler), `MAX_UNITS_PER_REQUEST` (64 partitions in one Produce all reach the handler; of 65,
 the 65th is answered -1 unasked), `MAX_RECORDS_PER_FETCH` (an answer of 1000 records is sent
 whole, of 1001 the first 1000) and `MIN_REQUEST_BYTES` (an 8-byte ApiVersions at an unsupported version is answered, a 7-byte
-request closes the connection). What the handler was asked is read from the access log. Not
-tested anywhere: the 30 s first-request and 600 s idle deadlines and the 256-connection cap
-(only `tests/tcp_server_bounds_ratchet_test.rs` checks they are in the source), and the
-event-description bounds `MAX_EVENT_RECORDS` / `MAX_EVENT_VALUE_BYTES`, and
-`MAX_FETCH_PAYLOAD_BYTES` (8 MiB), which no script or static rule can reach — each is bounded
-at 8 MiB of JSON first.
+request closes the connection), and `MAX_FETCH_PAYLOAD_BYTES` (below). What the handler was
+asked is read from the access log. The deadlines and the connection cap are in
+`connection_bounds_test.rs`, the event-description bounds `MAX_EVENT_RECORDS` (20) and
+`MAX_EVENT_VALUE_BYTES` (1 024, text and hex) in `event_description_bound_test.rs`, and the
+group bounds in `group_bounds_test.rs`.
 
 ## Stable condition 3: the fuzz target, and the bombs it carries
 
@@ -255,3 +254,66 @@ refused at no cost to the budget, the bound shared across batches, and a header 
 `i32::MAX` records — more than its bytes can hold — refused as corrupt before the batch is
 decoded (its CRC is deliberately wrong, so only the screen's own error can pass). Rebuilt and run 300 s on 13 November 2026 (`-s none`, macOS, from the 14 seeds): 78 434 executions, clean, peak RSS 1.1 GB. The run before it, on 1 November 2026: 5 510 executions, no crash, peak
 RSS 841 MB.
+
+## Consumer groups against real clients (`consumer_group_test.rs`)
+
+kcat (`-G`, librdkafka), the Java client (`JavaPeer.java ... group <id>`) and franz-go
+(`franz-peer ... group <id>`) each run as a group member **twice**, as two processes in one
+group. Run 1 finds the coordinator, joins (MEMBER_ID_REQUIRED, then again), syncs, asks
+OffsetFetch (nothing committed), ListOffsets (earliest), fetches offset 0, commits 1 and leaves;
+the Java client and franz-go then read the commit back with their own OffsetFetch before
+leaving, and franz-go prints the OffsetCommit response's per-partition error code. Run 2 must
+consume **offset 1**: it asked where the group was and fetched from there, so a broker that
+acknowledged commits and lost them fails it. librdkafka commits on close, so for kcat the
+resume is the client-side evidence.
+
+The handler is a python script that plays the offset store (a JSON file in a temp dir) —
+the broker stores nothing. The access log is read for what the broker decoded: a join from
+each run with `subscribed_topics` decoded from the member's subscription, the commit's offset,
+member and generation, and an OffsetFetch naming the partition. Every peer is mandatory
+(`kcat` on `PATH`, `NETGET_KAFKA_PEERS` for the other two).
+
+## The group APIs on the wire (`group_protocol_test.rs`)
+
+One session at pre-flexible versions (FindCoordinator v2, JoinGroup v5, SyncGroup v3,
+Heartbeat v3, OffsetCommit v7, OffsetFetch v5, ListOffsets v5, LeaveGroup v3) and one at
+flexible versions (v4, v9, v5, v4, v9, v7, v8, v5), every exchange also handed to tshark's
+Kafka dissector (`support::Conn::with_oracle`). In place: FindCoordinator names this broker;
+MEMBER_ID_REQUIRED and the model not asked until the rejoin; the join answer (generation,
+leader, the member's own subscription echoed, the first protocol chosen); a second member
+GROUP_MAX_SIZE_REACHED, unasked, whether it names no member id or one the broker never issued
+(Kafka's coordinator checks the size first), and an unissued id UNKNOWN_MEMBER_ID once the group
+has room, after LeaveGroup; SyncGroup echoing
+the leader's assignment and refusing a stale generation; Heartbeat; a member commit reaching
+the handler with member and generation, a standalone commit while the group has a member and a
+stale-generation commit refused unasked; OffsetFetch filling an omitted partition with -1;
+ListOffsets earliest/latest; a rejoin moving the generation on; LeaveGroup emptying the group;
+a join the handler refuses. Also OffsetFetch v8 (two groups, two events), JoinGroup v3 (member
+id at once) and ListOffsets v0 (`old_style_offsets`).
+
+## Group bounds (`group_bounds_test.rs`)
+
+Both sides of each: session timeout 5 999 / 6 000 and 1 800 000 / 1 800 001 ms; group id 255 /
+256 bytes on JoinGroup, OffsetFetch and OffsetCommit; 1 024 live groups taken, the 1 025th
+COORDINATOR_NOT_AVAILABLE and taken once a group is left; OffsetFetch and ListOffsets
+describing 64 partitions and answering the 65th -1 unasked, partition 1 024 asked and 1 025 /
+-1 answered 3; a member kept by heartbeats and expired after its session timeout of silence.
+The handlers are static rules, so a thousand joins cost no script processes.
+
+## Connection bounds (`connection_bounds_test.rs`)
+
+256 silent peers admitted and still open, the 257th reads EOF, a closed one frees its slot; a
+silent peer open at 25 s and closed by 40 s at the default 30 s first-request bound;
+`first_byte_timeout_secs` 2 closing a silent peer and a request stalled part-way;
+`idle_timeout_secs` 2 closing a peer silent after an answered ApiVersions; a Metadata request
+parked for a person for 6 s (three times both deadlines) keeping its connection and getting
+its answer. The declared defaults of both parameters are compared with 30 and 600, which is
+what pins the constants. The 600 s default itself is not waited out on the wire.
+
+## The fetch payload bound (`request_bounds_test.rs`)
+
+`MAX_FETCH_PAYLOAD_BYTES` (4 MiB) is reached by a person's answer: a `manual` rule parks the
+fetch and the test answers it through `AppState::resolve_intercept` with two values of 2 MiB
+(sent whole, exactly 4 MiB) and then 2 MiB + 2 MiB + 1 (only the first sent). The answer runs
+as a static rule does, so it is bounded at 8 MiB of JSON (`MAX_INTERPOLATION_BYTES`) before
+the broker sees it; that is why the payload bound is half of it.

@@ -1125,7 +1125,13 @@ jobs:
             etcd::real_client_test etcd::grpcio_client_test etcd::bounds_test \
             git::e2e_test gopher::e2e_test grpc::real_client_test \
             hls::curl_test http::real_client_test imap::real_client_test \
-            kafka::real_client_test kubernetes::e2e_test ldap::real_client_test \
+            kafka::real_client_test kafka::e2e_test kafka::group_protocol_test \
+            kafka::group_bounds_test kafka::connection_bounds_test kafka::request_bounds_test \
+            kafka::inflation_bound_test kafka::legacy_nesting_test \
+            kafka::declared_array_length_test kafka::topic_id_cache_test \
+            kafka::connection_task_cleanup_test kafka::peer_inject_test \
+            kafka::event_description_bound_test \
+            kubernetes::e2e_test ldap::real_client_test \
             maven::e2e_test \
             memcached::real_client_test modbus::real_client_test \
             mongodb::real_client_test mqtt::real_client_test mqtt::qos_real_client_test \
