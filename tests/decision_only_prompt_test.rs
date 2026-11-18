@@ -177,7 +177,14 @@ async fn every_decision_event_is_offered_only_its_own_answers() {
 
             let id = event_type.id.clone();
             let prompt = prompt_of(
-                &request_for(&model, &protocol, "Accept any login.", event_type, json!({})).await,
+                &request_for(
+                    &model,
+                    &protocol,
+                    "Accept any login.",
+                    event_type,
+                    json!({}),
+                )
+                .await,
             );
             assert_eq!(
                 offered_actions(&prompt),
@@ -626,7 +633,10 @@ async fn capture_login_prompts_for_replay() {
         .map(|s| s.split(',').map(str::to_string).collect());
     let model = RecordingModel::start().await;
     for case in cases() {
-        if only.as_ref().is_some_and(|o| !o.iter().any(|p| p == case.protocol)) {
+        if only
+            .as_ref()
+            .is_some_and(|o| !o.iter().any(|p| p == case.protocol))
+        {
             continue;
         }
         let protocol = registry()
