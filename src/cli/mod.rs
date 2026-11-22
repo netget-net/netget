@@ -118,6 +118,13 @@ pub async fn run() -> Result<()> {
         return Ok(());
     }
 
+    // Handle --dump-protocol-catalog <dir> (write the catalogue the website is built from)
+    if let Some(dir) = &args.dump_protocol_catalog {
+        let path = crate::protocol::catalog::write_catalog(dir)?;
+        println!("{}", path.display());
+        return Ok(());
+    }
+
     // Handle --client <protocol> flag (connect a client in non-interactive mode)
     if let Some(ref protocol) = args.client_protocol {
         return run_client(protocol, &args).await;
