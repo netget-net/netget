@@ -5,7 +5,6 @@ use crate::e2e::netget_wrapper;
 use crate::helpers::self_exec;
 use crate::helpers::wrapper_lifecycle as fixture;
 
-use netget_wrapper::child_guard;
 use netget_wrapper::NetGetWrapper;
 use std::time::Duration;
 
