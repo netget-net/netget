@@ -26,5 +26,11 @@ with no address answers that link, or `amqp1_ignore`). No answer: SASL code 2, a
 connection, a detached link or a rejected message with amqp:internal-error. A connection's peer
 handle accepts `amqp1_send` (with an address) and `disconnect`.
 
+`amqp1_connect` is declared `EventType::decision_only`: it is offered `amqp1_accept` and
+`amqp1_reject` and no memory or log action, and the prompt has no memory section. Replaying the
+SASL PLAIN prompt over 40 seeds, llama3.1:8b accepted "accepts any login" 40 of 40 either way
+and refused a user it was told to refuse 39 times with those actions on offer and 40 without
+(`eval-results/2026-11-18-decision-only/`).
+
 Not implemented: transactions, link recovery and resumption, filters, durable storage, AMQP over
 WebSocket, TLS.

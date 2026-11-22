@@ -34,6 +34,13 @@ terminal typed enums, strings and ordered mandatory/optional arguments, never
 raw bytes, base64 or model-built packets. No account/policy domain store is
 implemented, and authentication is not bound to later authorization.
 
+`tacacs_authentication` is declared `EventType::decision_only`: with `llm_fallback` on, the
+model is offered `respond_tacacs_authentication` and no memory or log action, and the prompt
+has no memory section. Replaying the PAP LOGIN prompt over 40 seeds, llama3.1:8b passed
+"accepts any login" 36 times and failed a user it was told to refuse 40 times, with those
+actions on offer and without (`eval-results/2026-11-18-decision-only/`). Authorization and
+accounting are not declared.
+
 `record_tacacs_accounting` SUCCESS records the validated request in the common
 1000-entry process-volatile access log before transmitting success. Eviction
 and process loss apply; owner removal does not make the log durable. There is

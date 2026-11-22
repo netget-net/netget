@@ -227,9 +227,12 @@ shows a peer as live after the operator hung up on it.
   `mssql_login_ack` and `mssql_error_response` and no memory or log action, and the prompt has
   no memory section. Replaying the login prompt over 40 seeds, llama3.1:8b admitted `bob` under
   "Refuse the user bob" on 9 draws with those actions on offer and on 3 without; 6 more of the
-  latter answered with bare action names, which NetGet does not execute. Refusal is still the
-  weak direction here (31 of 40 explicit refusals either way), and "accepts any login" was
-  admitted 40 of 40 both ways (`eval-results/2026-11-18-decision-only/`).
+  latter answered with bare action names, which NetGet does not execute. "Accepts any login"
+  was admitted 40 of 40 both ways (`eval-results/2026-11-18-decision-only/`).
+
+  **Open item: refusal is still the weak direction**, at 31 of 40 explicit refusals either way.
+  The event carries no `answer_with` naming the refusal, as `ldap_bind` and `bolt_authenticate`
+  do; that is the next thing to try.
 
   A malformed or truncated LOGIN7 yields empty strings rather than an error, so an unparseable
   login still reaches the model and is refused on the same no-answer path. It must never be the
