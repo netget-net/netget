@@ -55,12 +55,36 @@ FN_CFG = {}
 FN_CFG_ATTR = re.compile(r"#\[cfg\((.*?)\)\]\s*$")
 
 
+GATED_MOD = re.compile(r"#\[cfg\((.*?)\)\]\s*\n\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+[a-z0-9_]+\s*\{")
+
+
+def gated_spans(text):
+    """(start, end, cfg) of every inline `mod x { … }` with a `#[cfg(...)]` on it."""
+    spans = []
+    for m in GATED_MOD.finditer(text):
+        depth, i = 0, m.end() - 1
+        while i < len(text):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        spans.append((m.end(), i, m.group(1)))
+    return spans
+
+
 def tests_in(path):
     text = strip_comments(path.read_text(errors="ignore"))
+    spans = gated_spans(text)
     names = []
     for m in TEST_FN.finditer(text):
         name = m.group(1)
         names.append(name)
+        for start, end, cfg in spans:
+            if start <= m.start() <= end:
+                FN_CFG[name] = cfg
         # The attributes on either side of `#[test]`, up to the `fn`.
         before = text[: m.start()].rstrip().split("\n")
         attrs = [m.group(0)]
