@@ -29,6 +29,7 @@ pub const MAX_SEGMENT_PAYLOAD: usize = 65_000;
 /// TCP flag bits.
 pub const FIN: u8 = 0x01;
 pub const SYN: u8 = 0x02;
+pub const RST: u8 = 0x04;
 pub const PSH: u8 = 0x08;
 pub const ACK: u8 = 0x10;
 

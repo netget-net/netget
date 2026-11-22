@@ -217,6 +217,22 @@ pub struct StartServerParams {
     ///   - {"type":"manual","timeout_secs":300} — park the event for YOU: list_intercepts
     ///     shows it, answer_intercept answers it; unanswered, it fails closed at the timeout.
     ///
+    /// FAULT INJECTION: a rule may also carry "faults" to make the server misbehave on
+    /// purpose, whoever answers the event (static, script, manual or the model via an llm
+    /// rule). One block or an array of blocks; each has what to do and when:
+    ///   what — "delay_ms": 3000 | "delay_ms_range": [100, 2000] (hold the answer);
+    ///     "drop": true (answer with nothing, the handler is not run); "fail": true |
+    ///     "overloaded" | "unavailable" (the protocol's own fail-closed reply, e.g. HTTP 503,
+    ///     DNS SERVFAIL); and, only on servers get_protocol_docs lists as supporting transport
+    ///     faults (tcp, telnet, http, redis): "truncate_bytes": N (write N bytes of the reply,
+    ///     then close), "reset": true (close with a TCP RST; alone, instead of answering),
+    ///     "slow_drip": N (bytes per second).
+    ///   when — "probability": 0..1 with optional "seed" (reproducible), "every_nth": N,
+    ///     "after_n": N, "first_n": N; all given conditions must hold, counted per rule from 1.
+    ///   e.g. {"event_pattern":"http_request","handler":{"type":"llm","instruction":"..."},
+    ///     "faults":{"delay_ms":3000,"probability":0.1,"seed":7}}
+    /// A fired fault is in the event's access-log entry (`fault`) and logged decision=fault_<kind>.
+    ///
     /// Example — a Telnet echo server with ZERO LLM calls (echoes each line back
     /// verbatim):
     ///   [{"event_pattern":"telnet_message_received","handler":{"type":"script",
@@ -321,6 +337,8 @@ pub struct StartClientParams {
     /// order, first match wins; `handler` is one of {"type":"script",...},
     /// {"type":"static","actions":[...]}, {"type":"llm","instruction":"..."} or
     /// {"type":"manual","timeout_secs":300} (parked for list_intercepts / answer_intercept).
+    /// A rule may carry "faults" as on start_server, limited to delay_ms, delay_ms_range,
+    /// drop and fail with the same scheduling keys; transport faults are a server's.
     /// Use get_protocol_docs for the protocol's client event ids and action names.
     #[serde(default)]
     pub event_handlers: Option<Vec<serde_json::Value>>,
@@ -2147,7 +2165,7 @@ impl NetGetMcpService {
                      - **Owner**: {} ({})\n\
                      - **Connection**: {}\n\
                      - **Event**: {}\n\
-                     - **Answered by**: {}\n\
+                     - **Answered by**: {}\n{}\
                      - **When**: {}s ago (unix_ms {})\n\n\
                      ### Request\n```json\n{}\n```\n\n\
                      ### Response (actions)\n```json\n{}\n```\n",
@@ -2159,6 +2177,14 @@ impl NetGetMcpService {
                         .unwrap_or_else(|| "(connectionless)".to_string()),
                     e.event_type,
                     e.answered_by.as_deref().unwrap_or("(not recorded)"),
+                    match &e.fault {
+                        Some(fault) => format!(
+                            "- **Fault injected**: {} — `{}`\n",
+                            super::activity::describe_fault(fault),
+                            fault
+                        ),
+                        None => String::new(),
+                    },
                     age,
                     e.unix_ms,
                     request,
