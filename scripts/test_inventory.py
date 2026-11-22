@@ -49,8 +49,28 @@ def strip_comments(text):
     return "\n".join(l for l in text.split("\n") if not l.lstrip().startswith("//"))
 
 
+# Test functions that carry a `#[cfg(...)]` of their own: name -> the cfg. A function of that
+# name a build does not list is reported as gated, not missing.
+FN_CFG = {}
+FN_CFG_ATTR = re.compile(r"#\[cfg\((.*?)\)\]\s*$")
+
+
 def tests_in(path):
-    return TEST_FN.findall(strip_comments(path.read_text(errors="ignore")))
+    text = strip_comments(path.read_text(errors="ignore"))
+    names = []
+    for m in TEST_FN.finditer(text):
+        name = m.group(1)
+        names.append(name)
+        # The attributes on either side of `#[test]`, up to the `fn`.
+        before = text[: m.start()].rstrip().split("\n")
+        attrs = [m.group(0)]
+        while before and before[-1].strip().startswith("#["):
+            attrs.append(before.pop().strip())
+        for attr in "\n".join(attrs).split("\n"):
+            cfg = FN_CFG_ATTR.search(attr.strip())
+            if cfg:
+                FN_CFG[name] = cfg.group(1)
+    return names
 
 
 def cfg_of(path):
@@ -179,7 +199,7 @@ def check(pairs, against):
         names = listed(list_file)
         name_set = set(names)
         expected = found = gated = 0
-        missing = []
+        missing, gated_fns = [], []
         for stem, entry in inv[target].items():
             prefix = f"{stem}::" if stem else ""
             compiled = any(n.startswith(prefix) for n in name_set) if stem else True
@@ -193,6 +213,9 @@ def check(pairs, against):
                     found += 1
                 elif entry["cfg"] and not compiled:
                     gated += 1
+                elif fn in FN_CFG:
+                    gated += 1
+                    gated_fns.append(f"{prefix}{fn} [{FN_CFG[fn]}]")
                 else:
                     missing.append(f"{prefix}{fn}")
         gated_files = sorted(
@@ -204,7 +227,7 @@ def check(pairs, against):
             f"{target}: {len(names)} tests listed; source declares {expected}, "
             f"{found} found, {gated} behind a cfg this build left out, {len(missing)} missing"
         )
-        for g in gated_files:
+        for g in gated_files + gated_fns:
             print(f"  gated out: {g}")
         for m in missing:
             print(f"  MISSING: {m}")
