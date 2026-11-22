@@ -24,7 +24,9 @@ process started on port 0; a run that fails to start never writes it, and MCP an
 refuse the flag. `tests/non_interactive_run_limits_test.rs` drives the binary. `--server <p>`
 takes `--port`, `--host`, `--server-params` and `--server-handlers` (MCP's `event_handlers`
 shape, as `--client-handlers` is for `--client`); when a `*` rule answers every event the run
-asks no model and needs none (`tests/cli_server_direct_test.rs`). `--server` and `--client`
+asks no model and needs none (`tests/cli_server_direct_test.rs`), and a rule the protocol
+refuses (an action it cannot execute) fails the run at once with that reason, before any model
+is looked for. `--server` and `--client`
 take a protocol *name*, resolved exactly as MCP's `start_server` / `start_client` resolve one
 (`resolve_name`: the canonical name, or a stack name or alias only one protocol declares; an
 alias several share is refused with their names, free text with suggestions —
@@ -33,3 +35,12 @@ flag's detail and the examples (`tests/cli_help_test.rs`). The test
 fixture helpers built on it are `crates/netget-fixture` (Rust, depends only on `serde_json`) and
 `sdk/python/netget_fixture` (stdlib, plus a pytest plugin); `tests/fixture_helpers_test.rs`
 runs both against this tree's binary and needs `python3` with pytest. Neither is published.
+
+## Flags that print and exit
+
+`--docs` prints every compiled protocol's documentation. `--dump-protocol-catalog <DIR>`
+(hidden from `--help`) writes `<DIR>/catalog.json`, the input of netget.net's protocol pages:
+every protocol in both registries, with its quick start, from `src/protocol/catalog.rs`. It is
+a build step for the website, described in `site/AGENTS.md`, and
+`tests/protocol_catalog_test.rs` holds its schema, its coverage of both registries and the
+quick starts it composes.
