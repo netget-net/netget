@@ -278,3 +278,12 @@ marking, the cap — and watching it fail; the default was verified by putting 1
 the regression test fail. `tests/tcp_server_bounds_ratchet_test.rs` fails the build if either bound
 is removed from the source, and `tests/accept_bounded_test.rs` covers the shared cap mechanism
 itself, including that a busy connection is never reported as idle.
+
+## Transport faults
+
+`metadata()` declares `.transport_faults()`: a rule's `reset`, `truncate_bytes` and `slow_drip`
+(`src/faults/mod.rs`) act on this server's connections, because each accepted stream is wrapped
+in `capture::tcp::CapturedStream` with `.with_fault_slot(…)` before it is split. A fault covers
+what is written from the event that fired it until the next event on the connection, so put it
+on the `telnet_message_received` rule to cut a reply line. `tests/fault_injection_test.rs` cuts
+a `send_telnet_line` at five bytes.
