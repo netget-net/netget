@@ -18,6 +18,18 @@ is not a pcap is never overwritten, and a `capture` read from an *action* (the m
 `open_server`, a `.netget` file, a replayed session) may only name a file inside the capture
 directory. `tests/capture_pcap_test.rs` reads NetGet's files back with `tshark`.
 
+**`CapturedStream` is also the seam for a rule's transport faults** (`src/faults/`), because it is
+the one shared wrapper a server's bytes pass through. A server that calls
+`.with_fault_slot(state, server_id, connection_id)` on it registers the connection in
+`AppState::faults` (`src/faults/transport.rs`) and declares `.transport_faults()` in `metadata()`
+— `tcp`, `telnet`, `http` and `redis` today. With nothing armed a write costs one atomic load and
+the bytes are untouched. With a fault armed the wrapper writes at most `truncate_bytes` and closes,
+paces `slow_drip` with a timer between chunks of a twentieth of a second's worth, and on `reset`
+sets `SO_LINGER` 0 before dropping the socket so the close is a RST (recorded as `RST|ACK` in the
+pcap). It closes the socket itself, taking it out of the wrapper, and wakes the task parked
+reading so the protocol runs its own close path at once. `dns` adopted capture but answers mostly
+over UDP and does not take a slot.
+
 The dashboard's `[ wireshark ]` modal (`src/tui/wireshark.rs`, described in
 `src/tui/AGENTS.md`) offers the file this module writes; MCP's `capture` parameter is in
 `src/mcp_stdio/AGENTS.md`.
