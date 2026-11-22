@@ -17,7 +17,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio \
-//!       --test mcp_handler_and_intercept_scope_test
+//!       --test inprocess -- mcp_handler_and_intercept_scope_test::
 
 #![cfg(feature = "mcp-stdio")]
 

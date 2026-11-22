@@ -70,7 +70,7 @@
 //! or remove the call cycle. A dependency's incidental parse limit is not the local bound.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test recursive_decoder_depth_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- recursive_decoder_depth_test::
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

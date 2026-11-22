@@ -6,7 +6,6 @@
 //! 3. Mocked responses are returned correctly
 //! 4. Call count verification works
 
-#[path = ""]
 mod tests {
     use serde_json::json;
     use std::time::Duration;
@@ -14,8 +13,7 @@ mod tests {
     use tokio::net::TcpStream;
     use tokio::time::sleep;
 
-    #[path = "helpers/mod.rs"]
-    mod helpers;
+    use crate::helpers;
     use helpers::common::E2EResult;
     use helpers::netget::NetGetConfig;
 

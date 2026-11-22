@@ -7,7 +7,7 @@
 //! loops; nothing here depends on a model).
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp,telnet --test client_handle_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --features tcp,telnet --test inprocess -- client_handle_test:: --test-threads=100
 
 use std::time::Duration;
 

@@ -1,10 +1,9 @@
 //! Real wrapper ownership, exercised with inert shell/sleep fixtures only.
 #![cfg(unix)]
 
-#[path = "helpers/wrapper_lifecycle.rs"]
-mod fixture;
-#[path = "e2e/netget_wrapper.rs"]
-mod netget_wrapper;
+use crate::e2e::netget_wrapper;
+use crate::helpers::self_exec;
+use crate::helpers::wrapper_lifecycle as fixture;
 
 use netget_wrapper::child_guard;
 use netget_wrapper::NetGetWrapper;
@@ -37,7 +36,10 @@ fn hard_killed_e2e_parent_cannot_leave_child() {
         )));
         fixture::announce_and_wait(&marker, pid);
     }
-    fixture::assert_parent_death_cleans_child("hard_killed_e2e_parent_cannot_leave_child");
+    fixture::assert_parent_death_cleans_child(&self_exec::test_path(
+        module_path!(),
+        "hard_killed_e2e_parent_cannot_leave_child",
+    ));
 }
 
 #[tokio::test]

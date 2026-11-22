@@ -25,7 +25,7 @@
 //!
 //! ```bash
 //! ./cargo-isolated.sh test --no-default-features --features mcp-stdio,mcp-http,sqlite,terminal-snapshot \
-//!     --test app_state_contention_test -- --ignored --nocapture
+//!     --test inprocess -- app_state_contention_test:: --ignored --nocapture
 //! ```
 //!
 //! A debug build is what the review measured (a release build of this crate doubles the target

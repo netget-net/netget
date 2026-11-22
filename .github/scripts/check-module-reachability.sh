@@ -97,7 +97,10 @@ never compiles them. Tests inside them never run; lints and rustfmt never see th
   echo
   echo "Fix each one:"
   echo "  * a file beside a mod.rs        -> add 'mod <name>;' (feature-gated as its siblings are)"
-  echo "  * a whole directory under tests/ -> add a 'tests/<name>.rs' root that #[path]s it in"
+  echo "  * a tests/<name>.rs file         -> add 'mod <name>;' to its group root (tests/ratchets.rs,"
+  echo "                                      inprocess.rs, cli.rs, tui.rs or portable.rs; tests/AGENTS.md,"
+  echo "                                      or run python3 scripts/fold_test_file.py tests/<name>.rs)"
+  echo "  * a whole directory under tests/ -> declare it as a module of one of those roots"
   echo "  * genuinely dead                 -> delete it, or add it to $ALLOWLIST_FILE with a reason"
   echo
   status=1

@@ -5,7 +5,7 @@
 //! handshake, tool discovery, and non-LLM tool calls work.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,tcp --test mcp_stdio_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,tcp --test inprocess -- mcp_stdio_test:: --test-threads=100
 
 #![cfg(feature = "mcp-stdio")]
 

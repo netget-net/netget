@@ -1,6 +1,6 @@
 //! CPU-only checks for test harness selection and deadlines. No models are contacted.
 #![allow(dead_code, unused_imports)]
-mod helpers;
+use crate::helpers;
 
 use helpers::common::{live_ollama_opt_in, retry_with_backoff};
 use std::time::{Duration, Instant};

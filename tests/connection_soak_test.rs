@@ -102,7 +102,7 @@
 //! ```text
 //! CARGO_TARGET_DIR=/tmp/vsoak ./cargo-isolated.sh test \
 //!     --no-default-features --features tcp,http,dns,redis \
-//!     --test connection_soak_test -- --ignored --test-threads=1 --nocapture
+//!     --test inprocess -- connection_soak_test:: --ignored --test-threads=1 --nocapture
 //! ```
 
 use std::time::Duration;

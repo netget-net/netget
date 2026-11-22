@@ -11,7 +11,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!       --test fixture_helpers_test
+//!       --test cli -- fixture_helpers_test::
 
 use netget_fixture::{Error, NetGet};
 use serde_json::json;

@@ -19,7 +19,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test startup_param_defaults_test
+//!       --test ratchets -- startup_param_defaults_test::
 
 use netget::llm::actions::ParameterDefinition;
 use netget::protocol::StartupParams;

@@ -83,7 +83,7 @@ if [ "$E2E_ONLY" = false ]; then
 
     echo -e "${YELLOW}Running startup_examples_validation_test...${NC}"
     echo "─────────────────────────────────────────────────────────────────"
-    if ./cargo-isolated.sh test $FEATURE_FLAGS --test startup_examples_validation_test -- --test-threads=100 --nocapture; then
+    if ./cargo-isolated.sh test $FEATURE_FLAGS --test ratchets -- startup_examples_validation_test:: --test-threads=100 --nocapture; then
         echo -e "${GREEN}✓ Static validation tests passed${NC}"
         PASSED_TESTS+=("Static validation")
     else
@@ -126,7 +126,7 @@ if [ "$STATIC_ONLY" = false ]; then
 
         for protocol in "${PROTOCOLS[@]}"; do
             echo -e "${BLUE}Testing protocol: $protocol${NC}"
-            if ./cargo-isolated.sh test --test examples -- "${protocol}_examples_test" \
+            if ./cargo-isolated.sh test --test cli -- "examples::${protocol}_examples_test" \
                 --test-threads=100 --nocapture; then
                 echo -e "${GREEN}✓ $protocol example tests passed${NC}"
                 PASSED_TESTS+=("$protocol E2E")
@@ -142,8 +142,8 @@ if [ "$STATIC_ONLY" = false ]; then
         echo "─────────────────────────────────────────────────────────────────"
 
         # Run all tests in the examples module (includes both example_test_* and test_all_protocols_*)
-        # Using --test examples runs all tests in tests/examples/
-        if ./cargo-isolated.sh test $FEATURE_FLAGS --test examples -- --test-threads=100 --nocapture; then
+        # The `examples::` filter selects every test in tests/examples/ (a module of the cli binary)
+        if ./cargo-isolated.sh test $FEATURE_FLAGS --test cli -- examples:: --test-threads=100 --nocapture; then
             echo -e "${GREEN}✓ E2E example tests passed${NC}"
             PASSED_TESTS+=("E2E examples")
         else

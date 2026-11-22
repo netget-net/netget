@@ -13,10 +13,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!       --test capture_pcap_test -- --test-threads=8
+//!       --test inprocess -- capture_pcap_test:: --test-threads=8
 
-#[path = "helpers/pcap_oracle.rs"]
-mod pcap_oracle;
+use crate::helpers::pcap_oracle;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

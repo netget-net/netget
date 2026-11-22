@@ -15,7 +15,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test request_only_declaration_test
+//!       --test ratchets -- request_only_declaration_test::
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

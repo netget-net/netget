@@ -13,8 +13,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
-#[path = "../helpers/child_guard.rs"]
-pub(crate) mod child_guard;
+pub(crate) use crate::helpers::child_guard;
 
 /// Information about a created server
 #[derive(Debug, Clone)]

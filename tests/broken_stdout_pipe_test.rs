@@ -32,7 +32,7 @@
 // The shared harness, for the mock model netget refuses to start without and for the child
 // reaper. A hand-rolled spawn with no backend exits within a second and the test then passes
 // for entirely the wrong reason.
-mod helpers;
+use crate::helpers;
 
 use helpers::mock_builder::MockLlmBuilder;
 use helpers::mock_ollama::MockOllamaServer;

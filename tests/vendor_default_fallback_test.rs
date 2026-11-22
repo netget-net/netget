@@ -48,7 +48,7 @@
 //! subject is a URL.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test vendor_default_fallback_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- vendor_default_fallback_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
