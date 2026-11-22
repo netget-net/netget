@@ -1169,6 +1169,8 @@ pub mod lorawan;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lpd;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod lsp;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod lwm2m;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod matrix;

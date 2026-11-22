@@ -346,6 +346,7 @@ pub mod libp2p;
 pub mod lmtp;
 pub mod lorawan;
 pub mod lpd;
+pub mod lsp;
 pub mod matrix;
 pub mod mbus;
 pub mod milter;

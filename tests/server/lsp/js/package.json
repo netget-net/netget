@@ -1,0 +1,10 @@
+{
+  "name": "netget-lsp-peer",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Pinned vscode-languageserver-protocol client used as an independent LSP peer by NetGet's tests",
+  "license": "MIT",
+  "dependencies": {
+    "vscode-languageserver-protocol": "3.18.6"
+  }
+}

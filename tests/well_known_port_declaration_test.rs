@@ -47,6 +47,10 @@ const NO_WELL_KNOWN_PORT: &[(&str, &str)] = &[
         "MessagePack-RPC registers no port: each application picks its own (Neovim listens wherever --listen says)",
     ),
     (
+        "lsp",
+        "LSP registers no port: editors spawn their language server or are told where it listens, and each server that offers TCP takes its port as an argument",
+    ),
+    (
         "capnp_rpc",
         "Cap'n Proto RPC registers no port: each application's schema and deployment choose one",
     ),

@@ -374,6 +374,8 @@ impl ServerRegistry {
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::lpd::actions::LpdProtocol::new()));
         #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::lsp::actions::LspProtocol::new()));
+        #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::inetd::actions::EchoProtocol::new()));
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
@@ -1756,6 +1758,7 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("EPP", "a native build (not the browser)"),
     ("LMTP", "a native build (not the browser)"),
     ("LPD", "a native build (not the browser)"),
+    ("LSP", "a native build (not the browser)"),
     ("Echo", "a native build (not the browser)"),
     ("Discard", "a native build (not the browser)"),
     ("Daytime", "a native build (not the browser)"),

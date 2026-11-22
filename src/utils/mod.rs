@@ -4,6 +4,7 @@ pub mod bencode;
 pub mod bson_depth;
 pub mod cbor_depth;
 pub mod clock;
+pub mod content_length;
 pub mod display;
 pub mod dns_screen;
 pub mod file_io;

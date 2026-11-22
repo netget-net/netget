@@ -257,6 +257,7 @@ pub mod libp2p;
 pub mod lmtp;
 pub mod lorawan;
 pub mod lpd;
+pub mod lsp;
 #[cfg(unix)]
 pub mod m3ua;
 pub mod matrix;
