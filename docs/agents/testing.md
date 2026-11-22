@@ -123,26 +123,40 @@ Bind to localhost only (127.0.0.1 / ::1); never contact external endpoints.
 # Single protocol: select its suite by module path (every protocol is compiled in)
 ./cargo-isolated.sh test --test server -- server::tcp::e2e_test --test-threads=100
 
-# Full sweep: the top-level targets in batches (each test binary links every protocol,
-# ~870 MB; all ~230 at once is ~200 GB), then the protocol suites.
+# One top-level test file: its group binary, its file stem as the filter
+./cargo-isolated.sh test --test inprocess -- pipe_test:: --test-threads=32
+
+# Full sweep: every target but the protocol suites, four binaries at a time with each batch's
+# executables deleted, then the protocol suites.
 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 scripts/test_batches.sh > /tmp/sweep.txt 2>&1
 ./cargo-isolated.sh test --test server --test client -- --test-threads=32 >> /tmp/sweep.txt 2>&1
 ```
 
-**Never build every test target at once.** With every protocol in every build, each of the
-~230 test binaries is ~870 MB unoptimised (debug info off), so a plain `cargo test` needs
-~200 GB and filled this machine's disk in October 2026. `scripts/test_batches.sh` builds ten
-at a time and deletes each batch's executables; CI's `test` job runs it, split five ways with
-`SHARD=i/5` (`TARGETS` names an explicit list, as the `ratchets` job does, and anything after
-`--` goes to every test binary).
+**A `tests/*.rs` file is a module of a group binary, not a test target.** Every test binary
+links the whole library, ~870 MB unoptimised (debug info off). When each of the 268 files was a
+binary of its own, a plain `cargo test` needed ~200 GB and filled this machine's disk in October
+2026. `Cargo.toml` sets `autotests = false` and lists 19 `[[test]]` targets: five group binaries
+(`ratchets`, `inprocess`, `cli`, `tui`, `portable`), the suites (`server`, `client`, `eval`,
+`llm_live`, `terminal_snapshot`), and nine files that change or measure process-wide state and
+so get a binary each. `tests/AGENTS.md` is the map: which group a file belongs in, what may not
+share a binary, how to add a file (one `mod <stem>;` line in `tests/<group>.rs`, or
+`python3 scripts/fold_test_file.py tests/<file>.rs`) and where CI runs each target.
+`tests/test_target_groups_test.rs` fails on a file no root declares and names the root to add
+it to. A libtest filter is a substring and applies to every binary a command names, so name the
+group with the filter: `pipe_test::` alone also selects `cli`'s `broken_stdout_pipe_test::`.
+
+`scripts/test_batches.sh` reads the targets from `Cargo.toml` (`TARGETS` names an explicit list,
+`EXCLUDE` leaves some out, and anything after `--` goes to every test binary), builds four at a
+time and deletes each batch's executables. CI's `test` job runs it once per large group
+(`inprocess`, `cli`) and once for the rest (`EXCLUDE="inprocess cli"`).
 
 **Checking the library alone peaks at ~12 GB of memory** (clippy, measured October 2026), which
 is most of a 16 GB hosted runner. The heavy CI jobs add 16 GB of swap first; without it the
 runner does not fail, it "loses communication with the server".
 
 **`--test-threads=100` is right for one protocol and wrong for the whole tree**, and the
-failure is not a test failure. `--all-features` builds ~29 test binaries that each link the
-whole 137-protocol library; at 100 threads the run was **killed by the OS for memory pressure**
+failure is not a test failure. In September 2026 an `--all-features` run built ~29 test binaries
+that each linked the whole 137-protocol library; at 100 threads the run was **killed by the OS for memory pressure**
 on a 96 GB machine (September 2026). "3GB+ RAM", which this section used to say, is off by an
 order of magnitude. At 32 threads the same sweep is **172 targets, 3768 passed, 0 failed**.
 
