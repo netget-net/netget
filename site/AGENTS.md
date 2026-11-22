@@ -206,7 +206,9 @@ headless-Chromium run of `web/test/page_composer.py`, not in a text edit.
 **The site does not deploy itself. Nothing watches this repository; a merge to master
 publishes nothing.** `site/` is the landing page and `./site/deploy.sh` is the only way it
 reaches netget.net — run it whenever you change anything under `site/`, or the live page
-stays at whatever the last person uploaded.
+stays at whatever the last person uploaded. A change to a protocol's metadata, events or
+actions changes the site too: its catalogue page is generated from the binary (see "The
+protocol catalogue"), so regenerate and redeploy after one lands.
 
 ```bash
 ./site/deploy.sh        # needs AWS_PROFILE=smotana, which the script exports itself
@@ -214,7 +216,8 @@ stays at whatever the last person uploaded.
 
 It publishes `site/` to the `netget.net` S3 bucket and invalidates the CloudFront distribution,
 so a deploy is live within seconds. `css/`, `js/` and `demo/` go up under a content-hashed
-`v/<hash>/` prefix (immutable) and `index.html` (`no-cache`) is rewritten to point there, so a
+`v/<hash>/` prefix (immutable) and `index.html`, `demo.html` and the protocol pages
+(`no-cache`) are rewritten to point there, so a
 browser never pairs one deploy's JavaScript with another's `.wasm` — which fixed-URL week-long
 caching did, breaking the demo with `wasm.<export> is not a function`. `DRY_RUN=1` changes
 nothing; `STAGE_DIR=<dir>` keeps the staged copy to test. Details under "Deploying" above.
