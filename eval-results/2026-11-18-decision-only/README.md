@@ -101,6 +101,12 @@ cases where the count does not tell the whole story:
 - **snowflake**: the 6 wrongful grants each way mostly copy the token from
   `snowflake_login_success`'s example.
 
+**Open item: mssql and cassandra still refuse poorly.** The declaration helped (9 → 3 and
+21 → 10 wrongful admissions), but only 31 and 23 of 40 draws are an explicit refusal of a user
+the instruction names. The rest are admissions, bare action names, or hex error codes. Neither
+event carries an `answer_with` naming the refusal, as Bolt's and LDAP's do. That is the next
+thing to try, and it is not attempted in this pass. Both protocols' AGENTS.md say so.
+
 Not measured, and not declared: `cassandra_startup`, `kerberos_tgs_request`,
 `tacacs_authorization`, `svn_auth_response` (an accept takes two actions), `nats_connect`,
 `stratum_authorize`, `mqttsn_connect`, `spice`/`guacamole`/`socketio` connects (they offer
@@ -111,10 +117,22 @@ and `usb-fido2` (device only).
 ## The eval
 
 `after-branch/` is the eval harness's output for the three eval protocols whose login is now
-declared (`imap`, `ldap`, `mqtt`), five runs per case at seeds 42–46, run from copied binaries
-with `../2026-11-13-structural-cases/scripts/run-eval-binary.sh`. See the section below for the
-numbers against the committed baseline. The baseline itself (`../latest.json`,
-`../EVAL_RESULTS.md`) is regenerated only by a full run, since the harness merges nothing.
+declared (`imap`, `ldap`, `mqtt`): five runs per case at seeds 42–46, run on 21 November from
+copied binaries with `../2026-11-13-structural-cases/scripts/run-eval-binary.sh`. They score
+**33 of 35**. The committed baseline before this branch scored them 32 of 35.
+
+| Case | Baseline | Branch | |
+|---|---:|---:|---|
+| `imap/list-folders` | 4/5 | 5/5 | the baseline's miss (seed 43) answered `LIST` with a greeting |
+| `imap/inbox-count` | 5/5 | 5/5 | |
+| `ldap/single-person` | 5/5 | 5/5 | |
+| `ldap/two-people` | 4/5 | 4/5 | seed 44 answered the **search** with no actions, as in the baseline |
+| `ldap/empty-result` | 4/5 | 4/5 | seed 45 copied the search example, as in the baseline |
+| `mqtt/retained-message` | 5/5 | 5/5 | |
+| `mqtt/refuse-client-id` | 5/5 | 5/5 | |
+
+Every login on every run was answered correctly. Both remaining misses are on the search
+event, which is not a decision event and whose prompt this branch does not change.
 
 ## Reproduce
 
