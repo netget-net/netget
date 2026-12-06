@@ -73,6 +73,12 @@ pub struct BridgeRequest {
     /// Present for server event conversations; unchanged across retries of that event.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event: Option<BridgeEventContext>,
+    /// The JSON Schema of the answer, when this conversation's answers are schema-constrained
+    /// ([`crate::llm::answer_schema`]): the envelope `{"actions": [...]}` with one branch per
+    /// entry of `actions`. It is what an HTTP backend is sent as `format` or
+    /// `response_format`; a host whose model decodes under a schema can pass it on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer_schema: Option<serde_json::Value>,
     /// Where the answer goes. Dropping it without answering fails the request.
     #[serde(skip)]
     pub reply: oneshot::Sender<Result<BridgeReply, String>>,
@@ -144,7 +150,7 @@ impl LlmBridge {
         tools: Vec<serde_json::Value>,
         offered: &[ActionDefinition],
     ) -> (u64, oneshot::Receiver<Result<BridgeReply, String>>) {
-        self.submit_with_event(kind, model, messages, tools, offered, None)
+        self.submit_with_event(kind, model, messages, tools, offered, None, None)
     }
 
     /// Submit an event request without requiring the host to parse event data out of prose.
@@ -156,6 +162,7 @@ impl LlmBridge {
         tools: Vec<serde_json::Value>,
         offered: &[ActionDefinition],
         event: Option<BridgeEventContext>,
+        answer_schema: Option<serde_json::Value>,
     ) -> (u64, oneshot::Receiver<Result<BridgeReply, String>>) {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (reply, rx) = oneshot::channel();
@@ -167,6 +174,7 @@ impl LlmBridge {
             tools,
             actions: offered.iter().map(offered_action).collect(),
             event,
+            answer_schema,
             reply,
         };
         // A closed receiver means no host; the request's reply sender is dropped with it,

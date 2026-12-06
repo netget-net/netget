@@ -3925,6 +3925,33 @@ impl AppState {
         inner.clients.get(&client_id).map(|c| c.restart_check)
     }
 
+    /// Set whether a server's answers are schema-constrained (`None` follows the
+    /// process-wide setting). See [`crate::llm::answer_schema`].
+    pub async fn set_server_answer_schema(&self, server_id: ServerId, on: Option<bool>) {
+        if let Some(server) = self.inner.write().await.servers.get_mut(&server_id) {
+            server.answer_schema = on;
+        }
+    }
+
+    /// A server's own `answer_schema` choice; `None` when it made none, or is unknown.
+    pub async fn server_answer_schema(&self, server_id: ServerId) -> Option<bool> {
+        let inner = self.inner.read().await;
+        inner.servers.get(&server_id).and_then(|s| s.answer_schema)
+    }
+
+    /// See [`Self::set_server_answer_schema`].
+    pub async fn set_client_answer_schema(&self, client_id: ClientId, on: Option<bool>) {
+        if let Some(client) = self.inner.write().await.clients.get_mut(&client_id) {
+            client.answer_schema = on;
+        }
+    }
+
+    /// A client's own `answer_schema` choice; `None` when it made none, or is unknown.
+    pub async fn client_answer_schema(&self, client_id: ClientId) -> Option<bool> {
+        let inner = self.inner.read().await;
+        inner.clients.get(&client_id).and_then(|c| c.answer_schema)
+    }
+
     /// An instance's history and batching settings as `(history entries, batching)`.
     pub async fn server_conversation_settings(&self, server_id: ServerId) -> Option<(u16, bool)> {
         let inner = self.inner.read().await;

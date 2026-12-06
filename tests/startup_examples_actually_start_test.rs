@@ -233,6 +233,7 @@ fn form_from_example(example: &serde_json::Value) -> Result<ServerForm, String> 
         batching,
         memoize_ttl_secs: None,
         memoize_across_connections: None,
+        answer_schema: None,
         // No startup example records a capture; one that did would write a file here.
         capture: None,
     })

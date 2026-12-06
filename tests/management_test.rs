@@ -365,6 +365,7 @@ async fn update_client_hot_changes_instruction() {
         batching: false,
         exchange_history: Default::default(),
         memo: Default::default(),
+        answer_schema: None,
         restart_check: true,
         restart_opening: None,
     };

@@ -416,6 +416,13 @@ session with, the model is asked once whether its instruction calls for that, an
 dropped unless it names a trigger found in both the instruction and the message
 (`src/client/restart_check.rs`; root `AGENTS.md`, "A client that starts its instruction over").
 
+`answer_schema` (on `start_server`, `start_client`, `update_server`, `update_client`) is
+hot-applied and survives a restart: `true` or `false` turns schema-constrained answers on or
+off for that instance, and omitting it follows the process-wide `--llm-answer-schema`
+(`src/llm/AGENTS.md`). It is applied right after the instance is created, so a client that
+answers its connect event inside `connect()` answers that one event under the process-wide
+setting.
+
 ## Reusing the model's answers (`export_rules`, memoisation)
 
 Both features live in `src/llm/answer_reuse.rs` (shared) and `src/llm/rule_export.rs`, and

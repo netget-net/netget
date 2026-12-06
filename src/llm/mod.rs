@@ -6,6 +6,7 @@
 pub mod action_helper;
 pub mod actions; // Centralized helper for LLM calls
 pub mod agent_queue; // Agent-answered LLM request queue (MCP --llm-agent mode)
+pub mod answer_schema; // The JSON Schema of an answer, built from the actions offered
 pub mod answer_reuse; // Memoisation and record -> rules: reusing the model's answers
 pub mod backend_error; // Backend failures (model not installed, unreachable) vs bad model output
 pub mod bridge; // Requests handed to a host (the browser page) that owns the model
