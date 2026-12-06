@@ -126,7 +126,7 @@ Bind to localhost only (127.0.0.1 / ::1); never contact external endpoints.
 # One top-level test file: its group binary, its file stem as the filter
 ./cargo-isolated.sh test --test inprocess -- pipe_test:: --test-threads=32
 
-# Full sweep: every target but the protocol suites, four binaries at a time with each batch's
+# Full sweep: every target but the protocol suites, two binaries at a time with each batch's
 # executables deleted, then the protocol suites.
 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 scripts/test_batches.sh > /tmp/sweep.txt 2>&1
 ./cargo-isolated.sh test --test server --test client -- --test-threads=32 >> /tmp/sweep.txt 2>&1
@@ -146,7 +146,7 @@ it to. A libtest filter is a substring and applies to every binary a command nam
 group with the filter: `pipe_test::` alone also selects `cli`'s `broken_stdout_pipe_test::`.
 
 `scripts/test_batches.sh` reads the targets from `Cargo.toml` (`TARGETS` names an explicit list,
-`EXCLUDE` leaves some out, and anything after `--` goes to every test binary), builds four at a
+`EXCLUDE` leaves some out, and anything after `--` goes to every test binary), builds two at a
 time and deletes each batch's executables. CI's `test` job runs it once per large group
 (`inprocess`, `cli`) and once for the rest (`EXCLUDE="inprocess cli"`).
 

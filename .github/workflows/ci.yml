@@ -1442,7 +1442,7 @@ jobs:
 
       # Every protocol is in every test binary (~870 MB each), so the files under tests/ are
       # modules of a few group binaries (Cargo.toml's [[test]] entries). The script still
-      # builds four targets at a time and deletes each batch's executables, which matters
+      # builds two targets at a time and deletes each batch's executables, which matters
       # for `rest`: its dozen small targets would otherwise sit on the disk together.
       #
       # 32 threads, not the 100 the one-file binaries ran with: a file's tests used to share

@@ -6,7 +6,7 @@
 # library — about 870 MB unoptimised even without debug info. The ~260 files under tests/ are
 # modules of a few group binaries for that reason (Cargo.toml's [[test]] entries,
 # tests/AGENTS.md), which leaves under twenty targets; built together they are still ~15 GB of
-# executables on top of the shared ~7 GB of dependencies. A batch of 4 needs ~3.5 GB.
+# executables on top of the shared ~7 GB of dependencies. A batch of 2 needs ~1.8 GB.
 #
 # Usage: scripts/test_batches.sh [cargo test options] [-- libtest options]
 #   e.g. scripts/test_batches.sh --locked --no-default-features --features mcp-stdio,sqlite \
@@ -17,12 +17,12 @@
 #        EXCLUDE   space-separated target names to leave out of that list
 #        SHARD     i/N — run only every Nth target starting at the i-th (1-based), so N CI jobs
 #                  split the list between them
-#        BATCH (default 4), TEST_THREADS (default 32), CARGO_TARGET_DIR (default target).
+#        BATCH (default 2), TEST_THREADS (default 32), CARGO_TARGET_DIR (default target).
 # Exits non-zero if any batch failed; every batch still runs.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-batch=${BATCH:-4}
+batch=${BATCH:-2}
 threads=${TEST_THREADS:-32}
 deps="${CARGO_TARGET_DIR:-target}/debug/deps"
 
