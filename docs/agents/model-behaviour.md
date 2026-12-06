@@ -118,3 +118,14 @@ actions beside accept and refuse (quoting the instruction's login sentence in th
 left 3 of 80), and on none of 120 without them, while an instruction refusing the user was
 still refused 40 of 40 (`eval-results/2026-11-13-structural-cases/`). Use it where the event is
 one yes/no question, not where the model should be able to remember something about the peer.
+
+## Schema-constrained answers (`--llm-answer-schema`, `answer_schema`)
+
+**What the model can write can be narrowed to what it is offered.** With the setting on, every
+network-event request carries a JSON Schema of the answer built from the offered actions, which
+Ollama and OpenAI-compatible endpoints decode under: no unknown action, no bare action name, no
+comments or prose around the JSON. Only each action's leading required fields are typed: a
+grammar fixes key order, and declaring every field garbled answers whose fields the model wanted
+in another order. The mechanism, the fallback for endpoints that refuse a schema, and the rule
+against tightening it are in `src/llm/AGENTS.md`; the replays and the eval that set the default
+are in `eval-results/2026-11-21-schema-constrained/`.
