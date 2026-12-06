@@ -634,6 +634,10 @@ sha1 = "0.10"  # For info_hash calculation
 # through itself. feed-rs is a separate implementation with its own model, so it is the thing
 # that makes the test evidence.
 feed-rs = "2"
+# Independent JSON Schema validator for tests/answer_schema_registry_test.rs: the schema NetGet
+# builds for a model's answer is checked against every documented example by something other
+# than the code that built it. No default features: no HTTP resolver, no CLI.
+jsonschema = { version = "0.18", default-features = false }
 # XML parser for the webdav server's second-client test, which drives `curl -X PROPFIND` and
 # has to read the DAV:multistatus body back as a tree. Substring-matching a tag name would pass
 # against a body that is not well-formed XML at all, which is precisely the failure an

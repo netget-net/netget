@@ -39,6 +39,9 @@ pub struct MockOllamaServer {
     /// The models this endpoint has installed, when a test said so (see
     /// [`MockOllamaServer::set_installed_models`]).
     installed_models: InstalledModels,
+    /// Whether a JSON Schema in `format` is refused (see
+    /// [`MockOllamaServer::refuse_answer_schema`]).
+    refuses_schema: Arc<std::sync::atomic::AtomicBool>,
     /// Shutdown signal
     _shutdown_tx: oneshot::Sender<()>,
 }
@@ -138,6 +141,9 @@ struct ServerState {
     /// `None`: the default tag list, and every model name is answered. `Some`: exactly these
     /// are listed, and a request naming any other is answered as real Ollama answers it.
     installed_models: InstalledModels,
+    /// Answer a request whose `format` is a JSON Schema the way an Ollama older than 0.5
+    /// does: 400, because its `format` field is a string.
+    refuses_schema: Arc<std::sync::atomic::AtomicBool>,
 }
 
 type InstalledModels = Arc<std::sync::Mutex<Option<Vec<String>>>>;
@@ -363,11 +369,13 @@ impl MockOllamaServer {
         let tags_hits = Arc::new(AtomicUsize::new(0));
         let request_fields: RecordedFields = Default::default();
         let installed_models: InstalledModels = Default::default();
+        let refuses_schema: Arc<std::sync::atomic::AtomicBool> = Default::default();
         let state = ServerState {
             config: config.clone(),
             tags_hits: tags_hits.clone(),
             request_fields: request_fields.clone(),
             installed_models: installed_models.clone(),
+            refuses_schema: refuses_schema.clone(),
         };
 
         // Build router with Ollama-compatible endpoints
@@ -415,6 +423,7 @@ impl MockOllamaServer {
             tags_hits,
             request_fields,
             installed_models,
+            refuses_schema,
             _shutdown_tx,
         })
     }
@@ -433,6 +442,14 @@ impl MockOllamaServer {
             .lock()
             .expect("installed_models poisoned") =
             Some(models.iter().map(|m| m.to_string()).collect());
+    }
+
+    /// Behave like an Ollama that predates structured outputs: a `/api/generate` request
+    /// whose `format` is a JSON Schema object is answered 400 with that Ollama's own error
+    /// (and still recorded in [`Self::recorded_request_fields`]); every other request is
+    /// answered as usual.
+    pub fn refuse_answer_schema(&self) {
+        self.refuses_schema.store(true, Ordering::SeqCst);
     }
 
     /// How many `/api/tags` requests reached this endpoint.
@@ -787,6 +804,18 @@ async fn handle_generate(
     );
     if let Some(response) = missing_model_response(&state, &request.model) {
         return response;
+    }
+    if state.refuses_schema.load(Ordering::SeqCst)
+        && request.format.as_ref().is_some_and(|f| f.is_object())
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "json: cannot unmarshal object into Go struct field \
+                          GenerateRequest.format of type string"
+            })),
+        )
+            .into_response();
     }
     debug!(
         "🔧 Mock Ollama received generate request: model={}, prompt_len={}",
