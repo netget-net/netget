@@ -1,7 +1,9 @@
 //! The Kafka broker's request decode path: `kafka-protocol`'s code-generated request header
-//! and body decoders at the version the request names, and, for Produce, NetGet's
-//! `decode_record_batches`, which decodes each partition's record batches through
-//! `kafka-protocol` with an inflation bound of NetGet's own.
+//! and body decoders at the version the request names, for all twelve APIs the broker
+//! implements; for Produce, NetGet's `decode_record_batches`, which decodes each partition's
+//! record batches through `kafka-protocol` with an inflation bound of NetGet's own; and for
+//! JoinGroup, `kafka::groups::subscription_topics`, which decodes each offered protocol's
+//! metadata as a `ConsumerProtocolSubscription` (a second, nested, peer-chosen encoding).
 //!
 //! The input is one request message — what follows the 4-byte size prefix, which the
 //! connection loop has already checked against `MIN_REQUEST_BYTES` and `MAX_REQUEST_BYTES`.
@@ -46,8 +48,9 @@
 
 use libfuzzer_sys::fuzz_target;
 use netget::server::kafka::kafka_protocol::messages::{
-    ApiKey, ApiVersionsRequest, FetchRequest, MetadataRequest, OffsetCommitRequest, ProduceRequest,
-    RequestHeader,
+    ApiKey, ApiVersionsRequest, FetchRequest, FindCoordinatorRequest, HeartbeatRequest,
+    JoinGroupRequest, LeaveGroupRequest, ListOffsetsRequest, MetadataRequest, OffsetCommitRequest,
+    OffsetFetchRequest, ProduceRequest, RequestHeader, SyncGroupRequest,
 };
 use netget::server::kafka::kafka_protocol::protocol::{Decodable, Encodable};
 use netget::server::kafka::{
@@ -199,6 +202,31 @@ fuzz_target!(|data: &[u8]| {
         }
         ApiKey::OffsetCommit => {
             body::<OffsetCommitRequest>(rest, api_version);
+        }
+        ApiKey::OffsetFetch => {
+            body::<OffsetFetchRequest>(rest, api_version);
+        }
+        ApiKey::ListOffsets => {
+            body::<ListOffsetsRequest>(rest, api_version);
+        }
+        ApiKey::FindCoordinator => {
+            body::<FindCoordinatorRequest>(rest, api_version);
+        }
+        ApiKey::SyncGroup => {
+            body::<SyncGroupRequest>(rest, api_version);
+        }
+        ApiKey::Heartbeat => {
+            body::<HeartbeatRequest>(rest, api_version);
+        }
+        ApiKey::LeaveGroup => {
+            body::<LeaveGroupRequest>(rest, api_version);
+        }
+        ApiKey::JoinGroup => {
+            if let Some(join) = body::<JoinGroupRequest>(rest, api_version) {
+                for protocol in &join.protocols {
+                    let _ = netget::server::kafka::groups::subscription_topics(&protocol.metadata);
+                }
+            }
         }
         ApiKey::Produce => {
             if let Some(produce) = body::<ProduceRequest>(rest, api_version) {
