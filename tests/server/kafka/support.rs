@@ -20,13 +20,32 @@ pub const IO_TIMEOUT: Duration = Duration::from_secs(30);
 /// A model-free broker (an empty instruction really is model-free) answering through
 /// `handlers`, started with `startup_params`.
 pub async fn broker(handlers: Vec<Value>, startup_params: Value) -> (AppState, ServerId, u16) {
+    let (state, id, port, _status) = broker_with_status(handlers, startup_params).await;
+    (state, id, port)
+}
+
+/// Every line the broker wrote to its status stream (INFO and above), oldest first.
+pub type StatusLines = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+/// `broker`, also collecting the status stream.
+pub async fn broker_with_status(
+    handlers: Vec<Value>,
+    startup_params: Value,
+) -> (AppState, ServerId, u16, StatusLines) {
     let state = AppState::new_with_options(false, "http://127.0.0.1:1".to_string());
     state
         .set_llm_client(netget::llm::OllamaClient::new(
             "http://127.0.0.1:1".to_string(),
         ))
         .await;
-    let (tx, _rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let lines: StatusLines = Default::default();
+    let sink = lines.clone();
+    tokio::spawn(async move {
+        while let Some(line) = rx.recv().await {
+            sink.lock().unwrap().push(line);
+        }
+    });
     let id = ServerForm {
         protocol: "kafka".to_string(),
         port: Some(0),
@@ -49,7 +68,7 @@ pub async fn broker(handlers: Vec<Value>, startup_params: Value) -> (AppState, S
     })
     .await
     .expect("the Kafka broker never bound");
-    (state, id, port)
+    (state, id, port, lines)
 }
 
 /// A python script handler for every event.
@@ -67,12 +86,23 @@ pub fn frame<B: Encodable>(
     correlation_id: i32,
     body: &B,
 ) -> Vec<u8> {
+    frame_from("netget-test", api_key, version, correlation_id, body)
+}
+
+/// `frame`, with the client id the request header carries.
+pub fn frame_from<B: Encodable>(
+    client_id: &str,
+    api_key: ApiKey,
+    version: i16,
+    correlation_id: i32,
+    body: &B,
+) -> Vec<u8> {
     let mut buf = Vec::new();
     RequestHeader::default()
         .with_request_api_key(api_key as i16)
         .with_request_api_version(version)
         .with_correlation_id(correlation_id)
-        .with_client_id(Some(StrBytes::from_static_str("netget-test")))
+        .with_client_id(Some(StrBytes::from_string(client_id.to_string())))
         .encode(&mut buf, api_key.request_header_version(version))
         .expect("request header encodes");
     body.encode(&mut buf, version)
@@ -106,6 +136,7 @@ pub struct Conn {
     pub stream: TcpStream,
     next_id: i32,
     oracle: bool,
+    client_id: String,
 }
 
 impl Conn {
@@ -116,12 +147,19 @@ impl Conn {
                 .expect("connect to the broker"),
             next_id: 1,
             oracle: false,
+            client_id: "netget-test".to_string(),
         }
     }
 
     /// Every exchange is also handed to tshark's Kafka dissector.
     pub fn with_oracle(mut self) -> Self {
         self.oracle = true;
+        self
+    }
+
+    /// Every request names `client_id` in its header.
+    pub fn as_client(mut self, client_id: &str) -> Self {
+        self.client_id = client_id.to_string();
         self
     }
 
@@ -133,7 +171,7 @@ impl Conn {
     ) -> R {
         let correlation_id = self.next_id;
         self.next_id += 1;
-        let request = frame(api_key, version, correlation_id, body);
+        let request = frame_from(&self.client_id, api_key, version, correlation_id, body);
         self.stream
             .write_all(&request)
             .await

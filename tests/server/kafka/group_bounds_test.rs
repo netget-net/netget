@@ -10,11 +10,15 @@
 //! | `MAX_UNITS_PER_REQUEST` (64), ListOffsets | 64 partitions asked | the 65th: -1, not asked |
 //! | `MAX_PARTITIONS` (1 024), ListOffsets and OffsetFetch | partition 1 024 asked | 1 025 and -1: UNKNOWN_TOPIC_OR_PARTITION (3), not asked |
 //! | a member's session timeout | heartbeats keep it; it holds the group | silent past its timeout: UNKNOWN_MEMBER_ID (25), and the group takes a new member |
+//! | `MAX_EVENT_TOPICS` (64) | 64 subscribed topics and 64 offered protocols, all described | 65 of each: the first 64 described, `subscribed_topic_count` 65 |
+//! | `MEMBER_ID_CLIENT_PREFIX` (64 characters) | a 64-character client id, whole in the member id | 65 characters: the first 64 |
 //!
 //! The numbers are duplicated here rather than imported, so moving one in `src/` fails this file
 //! rather than silently moving it too.
 
 use std::time::Duration;
+
+use bytes::Bytes;
 
 use netget::server::kafka::kafka_protocol::messages::join_group_request::JoinGroupRequestProtocol;
 use netget::server::kafka::kafka_protocol::messages::leave_group_request::MemberIdentity;
@@ -26,11 +30,12 @@ use netget::server::kafka::kafka_protocol::messages::offset_commit_request::{
 };
 use netget::server::kafka::kafka_protocol::messages::offset_fetch_request::OffsetFetchRequestTopic;
 use netget::server::kafka::kafka_protocol::messages::{
-    ApiKey, HeartbeatRequest, HeartbeatResponse, JoinGroupRequest, JoinGroupResponse,
-    LeaveGroupRequest, LeaveGroupResponse, ListOffsetsRequest, ListOffsetsResponse,
-    OffsetCommitRequest, OffsetCommitResponse, OffsetFetchRequest, OffsetFetchResponse,
+    ApiKey, ConsumerProtocolSubscription, HeartbeatRequest, HeartbeatResponse, JoinGroupRequest,
+    JoinGroupResponse, LeaveGroupRequest, LeaveGroupResponse, ListOffsetsRequest,
+    ListOffsetsResponse, OffsetCommitRequest, OffsetCommitResponse, OffsetFetchRequest,
+    OffsetFetchResponse,
 };
-use netget::server::kafka::kafka_protocol::protocol::StrBytes;
+use netget::server::kafka::kafka_protocol::protocol::{Encodable, StrBytes};
 use serde_json::json;
 
 use super::support::{asked, broker, Conn};
@@ -41,6 +46,8 @@ const MAX_GROUP_ID_LEN: usize = 255;
 const MAX_GROUPS: usize = 1024;
 const MAX_UNITS: i32 = 64;
 const MAX_PARTITIONS: i32 = 1024;
+const MAX_EVENT_TOPICS: usize = 64;
+const MEMBER_ID_CLIENT_PREFIX: usize = 64;
 
 /// Static rules: no script process per event, so a thousand joins stay quick.
 fn rules() -> Vec<serde_json::Value> {
@@ -328,5 +335,85 @@ async fn a_member_that_stops_heartbeating_leaves_its_group_at_its_session_timeou
         0,
         "the expired member's group must take a new one"
     );
+    state.remove_server(id).await;
+}
+
+/// A JoinGroup v3 offering `protocols` protocols, the first subscribing to `topics` topics.
+fn wide_join(group: &str, protocols: usize, topics: usize) -> JoinGroupRequest {
+    let mut subscription = 1i16.to_be_bytes().to_vec();
+    ConsumerProtocolSubscription::default()
+        .with_topics((0..topics).map(|i| s(&format!("t{i}"))).collect())
+        .encode(&mut subscription, 1)
+        .unwrap();
+    join(group, "", MIN_SESSION_TIMEOUT_MS).with_protocols(
+        (0..protocols)
+            .map(|i| {
+                JoinGroupRequestProtocol::default()
+                    .with_name(s(&format!("p{i}")))
+                    .with_metadata(Bytes::from(subscription.clone()))
+            })
+            .collect(),
+    )
+}
+
+#[tokio::test]
+async fn a_join_event_describes_at_most_64_topics_and_64_protocols() {
+    let (state, id, port) = broker(rules(), json!({})).await;
+    let mut conn = Conn::open(port).await;
+    for (group, count) in [
+        ("exactly", MAX_EVENT_TOPICS),
+        ("one-more", MAX_EVENT_TOPICS + 1),
+    ] {
+        let joined: JoinGroupResponse = conn
+            .call(ApiKey::JoinGroup, 3, &wide_join(group, count, count))
+            .await;
+        assert_eq!(joined.error_code, 0, "{group}: the join itself is taken");
+    }
+    let events = asked(&state, id, "kafka_join_group_request").await;
+    assert_eq!(events.len(), 2);
+    for (event, count) in events.iter().zip([MAX_EVENT_TOPICS, MAX_EVENT_TOPICS + 1]) {
+        let topics = event["subscribed_topics"].as_array().unwrap();
+        let protocols = event["protocols"].as_array().unwrap();
+        assert_eq!(topics.len(), MAX_EVENT_TOPICS, "{count} topics subscribed");
+        assert_eq!(
+            protocols.len(),
+            MAX_EVENT_TOPICS,
+            "{count} protocols offered"
+        );
+        assert_eq!(topics[MAX_EVENT_TOPICS - 1], "t63");
+        assert_eq!(protocols[MAX_EVENT_TOPICS - 1], "p63");
+        assert_eq!(
+            event["subscribed_topic_count"], count,
+            "the event says how many there were"
+        );
+    }
+    state.remove_server(id).await;
+}
+
+#[tokio::test]
+async fn a_member_id_carries_at_most_64_characters_of_the_client_id() {
+    let (state, id, port) = broker(rules(), json!({})).await;
+    let fits = "c".repeat(MEMBER_ID_CLIENT_PREFIX);
+    let over = "c".repeat(MEMBER_ID_CLIENT_PREFIX + 1);
+    // `<client id>-<uuid>`: a hyphen and 36 characters after the prefix.
+    let issued = MEMBER_ID_CLIENT_PREFIX + 1 + 36;
+
+    let mut conn = Conn::open(port).await.as_client(&fits);
+    let (code, member) = join_code(&mut conn, "prefix-fits", MIN_SESSION_TIMEOUT_MS).await;
+    assert_eq!(code, 0);
+    assert!(
+        member.starts_with(&format!("{fits}-")),
+        "a 64-character client id is kept whole: {member}"
+    );
+    assert_eq!(member.len(), issued);
+
+    let mut conn = Conn::open(port).await.as_client(&over);
+    let (code, member) = join_code(&mut conn, "prefix-over", MIN_SESSION_TIMEOUT_MS).await;
+    assert_eq!(code, 0);
+    assert!(
+        member.starts_with(&format!("{fits}-")),
+        "a 65-character client id is cut at 64: {member}"
+    );
+    assert_eq!(member.len(), issued);
     state.remove_server(id).await;
 }

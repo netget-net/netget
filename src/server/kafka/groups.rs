@@ -641,7 +641,7 @@ impl KafkaServer {
             }
             Err(code) => response.error_code = code,
         }
-        Log::new(Some(status_tx)).debug(format!(
+        Log::new(Some(status_tx)).info(format!(
             "Kafka SyncGroup '{group}' member '{member_id}' generation {}: error {}",
             request.generation_id, response.error_code
         ));
