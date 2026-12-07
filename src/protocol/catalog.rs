@@ -35,7 +35,7 @@ use crate::state::app_state::AppState;
 
 /// Bumped when a field a consumer reads changes meaning or goes away. Adding a field does not
 /// bump it.
-pub const CATALOG_SCHEMA_VERSION: u32 = 1;
+pub const CATALOG_SCHEMA_VERSION: u32 = 2;
 
 /// The file [`write_catalog`] writes inside the directory it is given.
 pub const CATALOG_FILE_NAME: &str = "catalog.json";
@@ -538,8 +538,12 @@ fn event_json<P: Protocol + ?Sized>(
         "fields": event.parameters.iter().map(parameter_json).collect::<Vec<_>>(),
         "actions": answers,
         "answered_by_any_action": role == Role::Client,
-        "example_answer": event.effective_response_example_from(&fallback),
-        "alternative_examples": event.alternative_examples,
+        "example_answer": example_actions(event, &fallback),
+        "alternative_examples": event
+            .alternative_examples
+            .iter()
+            .filter_map(as_action_list)
+            .collect::<Vec<_>>(),
         "raised_on_every_connection": event.on_every_connection,
         "decision_only": event.decision_only,
     })
@@ -668,12 +672,42 @@ fn is_lifecycle_event(event: &EventType) -> bool {
             .any(|suffix| event.id.ends_with(suffix))
 }
 
-/// The action's `type`, when it is one of `allowed`.
-fn example_type<'a>(example: &'a Value, allowed: &BTreeSet<&str>) -> Option<&'a str> {
-    example
+/// Whether `value` is one action object: a JSON object whose `type` names an action, the
+/// `placeholder` stand-in excepted.
+fn is_action(value: &Value) -> bool {
+    value
         .get("type")
         .and_then(Value::as_str)
-        .filter(|name| allowed.contains(name))
+        .is_some_and(|name| name != "placeholder")
+}
+
+/// A declared example as the list of actions it stands for: one action is a list of one, an
+/// array of actions is the list. `None` for anything else.
+fn as_action_list(example: &Value) -> Option<Vec<Value>> {
+    match example {
+        Value::Array(actions) if !actions.is_empty() && actions.iter().all(is_action) => {
+            Some(actions.clone())
+        }
+        single if is_action(single) => Some(vec![single.clone()]),
+        _ => None,
+    }
+}
+
+/// The actions an event's example answers it with, as a list.
+///
+/// A protocol may declare its example as one action or as an array of them (IMAP's SELECT is
+/// answered with an untagged `EXISTS` and then the tagged `OK`), and a few declare `{}`, which
+/// is no action at all. The page shows `{"actions": <this list>}`, so a declared array is used as
+/// it stands rather than wrapped in a second array, and an example that is not an action is
+/// derived the way a placeholder is (`EventType::effective_response_example_from`) instead of
+/// being printed.
+fn example_actions(event: &EventType, offered: &[ActionDefinition]) -> Vec<Value> {
+    if let Some(actions) = as_action_list(&event.response_example) {
+        return actions;
+    }
+    let mut derived = event.clone();
+    derived.response_example = json!({"type": "placeholder", "event_id": event.id});
+    vec![derived.effective_response_example_from(offered)]
 }
 
 /// `example` with each per-request field the event carries replaced by a reference to it.
@@ -752,7 +786,7 @@ fn server_quick_start(protocol: &dyn crate::llm::actions::Server, interface_boun
 
     // An event qualifies when its example is an action a static rule on it may name: the
     // protocol's response actions and the event's own (`events::handler`'s catalogue).
-    let answerable: Vec<(&EventType, Value)> = events
+    let answerable: Vec<(&EventType, Vec<Value>)> = events
         .iter()
         .filter_map(|event| {
             let fallback = if event.has_no_usable_actions() {
@@ -760,11 +794,16 @@ fn server_quick_start(protocol: &dyn crate::llm::actions::Server, interface_boun
             } else {
                 Vec::new()
             };
-            let example = event.effective_response_example_from(&fallback);
+            let actions = example_actions(event, &fallback);
             let mut allowed = sync_names.clone();
             allowed.extend(event.actions.iter().map(|a| a.name.as_str()));
-            example_type(&example, &allowed)?;
-            Some((event, example))
+            let every_one_allowed = actions.iter().all(|action| {
+                action
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| allowed.contains(name))
+            });
+            every_one_allowed.then_some((event, actions))
         })
         .collect();
     let chosen = answerable
@@ -775,10 +814,13 @@ fn server_quick_start(protocol: &dyn crate::llm::actions::Server, interface_boun
     let mut handlers = Vec::new();
     let mut answered_event = Value::Null;
     match chosen {
-        Some((event, example)) => {
+        Some((event, actions)) => {
             handlers.push(static_rule(
                 &event.id,
-                vec![echo_per_request_fields(example, event)],
+                actions
+                    .iter()
+                    .map(|action| echo_per_request_fields(action, event))
+                    .collect(),
             ));
             handlers.push(static_rule("*", Vec::new()));
             answered_event = json!(event.id);

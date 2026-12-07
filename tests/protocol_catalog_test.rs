@@ -474,7 +474,7 @@ fn role_schema_problems(side: &Value, at: &str, role: &str, problems: &mut Vec<S
                 ("fields", Kind::Array),
                 ("actions", Kind::Array),
                 ("answered_by_any_action", Kind::Bool),
-                ("example_answer", Kind::Object),
+                ("example_answer", Kind::Array),
                 ("alternative_examples", Kind::Array),
                 ("raised_on_every_connection", Kind::Bool),
                 ("decision_only", Kind::Bool),
@@ -484,12 +484,22 @@ fn role_schema_problems(side: &Value, at: &str, role: &str, problems: &mut Vec<S
         for (j, field) in event["fields"].as_array().into_iter().flatten().enumerate() {
             require(field, &format!("{at}.fields[{j}]"), PARAMETER, problems);
         }
-        // An example answer names an action; a placeholder never reaches the page.
-        match event["example_answer"]["type"].as_str() {
-            Some("placeholder") | None => {
-                problems.push(format!("{at}.example_answer is not an action"))
+        // An example answer is the list of actions the page prints as `{"actions": [...]}`:
+        // never empty, never a nested array, never `{}` and never the placeholder.
+        if !is_action_list(&event["example_answer"]) {
+            problems.push(format!("{at}.example_answer is not a list of actions"));
+        }
+        for (j, alternative) in event["alternative_examples"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            if !is_action_list(alternative) {
+                problems.push(format!(
+                    "{at}.alternative_examples[{j}] is not a list of actions"
+                ));
             }
-            Some(_) => {}
         }
         // Every action an event names is one the page documents.
         for name in event["actions"].as_array().into_iter().flatten() {
@@ -524,6 +534,19 @@ fn role_schema_problems(side: &Value, at: &str, role: &str, problems: &mut Vec<S
             problems,
         );
     }
+}
+
+/// Whether `value` is a non-empty array of action objects, each naming an action other than
+/// the `placeholder` stand-in.
+fn is_action_list(value: &Value) -> bool {
+    value.as_array().is_some_and(|actions| {
+        !actions.is_empty()
+            && actions.iter().all(|action| {
+                action["type"]
+                    .as_str()
+                    .is_some_and(|name| name != "placeholder")
+            })
+    })
 }
 
 /// Everything about `catalog`'s shape that `site/build_catalog.py` relies on and is not there.
@@ -654,13 +677,69 @@ fn the_schema_check_notices_a_missing_field_a_wrong_type_and_a_placeholder() {
 
     let mut placeholder = catalog().clone();
     placeholder["protocols"][index]["server"]["events"][0]["example_answer"] =
-        json!({"type": "placeholder", "event_id": "http_request"});
+        json!([{"type": "placeholder", "event_id": "http_request"}]);
     let problems = schema_problems(&placeholder);
     assert!(
         problems
             .iter()
-            .any(|p| p == "http.server.events[0].example_answer is not an action"),
+            .any(|p| p == "http.server.events[0].example_answer is not a list of actions"),
         "{problems:?}"
+    );
+
+    // The other shapes protocols have declared that are not a list of actions: an empty object
+    // (the ident and wireguard clients), an array wrapped in a second array (what wrapping IMAP's
+    // two-action example produces), and nothing at all.
+    for (broken, why) in [
+        (json!([{}]), "empty object"),
+        (json!([[{"type": "send_http_response"}]]), "nested array"),
+        (json!([]), "empty list"),
+        (
+            json!({"type": "send_http_response"}),
+            "one action, not a list",
+        ),
+    ] {
+        let mut catalog = catalog().clone();
+        catalog["protocols"][index]["server"]["events"][0]["example_answer"] = broken;
+        let problems = schema_problems(&catalog);
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.starts_with("http.server.events[0]")
+                    && (p.ends_with("is not a list of actions") || p.contains("wrong type"))),
+            "{why}: {problems:?}"
+        );
+    }
+}
+
+#[test]
+fn an_example_that_is_not_one_action_becomes_a_list_of_actions() {
+    let event = |slug: &str, role: &str, id: &str| -> Value {
+        protocols(catalog())
+            .iter()
+            .find(|e| e["slug"] == json!(slug))
+            .unwrap_or_else(|| panic!("{slug} is in the catalogue"))[role]["events"]
+            .as_array()
+            .expect("events")
+            .iter()
+            .find(|e| e["id"] == json!(id))
+            .unwrap_or_else(|| panic!("{slug} {role} raises {id}"))
+            .clone()
+    };
+    // IMAP declares two actions for a command: both are kept, in order, in one list.
+    let imap = event("imap", "server", "imap_command");
+    let types: Vec<&str> = imap["example_answer"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|a| a["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(types, ["send_imap_exists", "send_imap_response"], "{imap}");
+    // The ident client declares `{}`; the page shows one of the client's own actions instead.
+    let ident = event("ident", "client", "ident_connected");
+    assert_eq!(
+        ident["example_answer"][0]["type"],
+        json!("send_ident_query"),
+        "{ident}"
     );
 }
 

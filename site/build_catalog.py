@@ -31,7 +31,7 @@ SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent
 SITE_URL = "https://netget.net"
 REPO_URL = "https://github.com/netget-net/netget"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 # Pages of the site that exist without this script, for the sitemap.
 STATIC_PAGES = ["", "demo.html"]
 
@@ -460,11 +460,11 @@ def events_html(role, side):
         else:
             out.append('<div class="prose"><p>No documented fields.</p></div>')
         out.append('<p class="eg-label">Example answer</p>')
-        out.append(code_block(anchor(role, "event", e["id"], "example"), pretty({"actions": [e["example_answer"]]})))
+        out.append(code_block(anchor(role, "event", e["id"], "example"), pretty({"actions": e["example_answer"]})))
         for i, alternative in enumerate(e["alternative_examples"]):
             out.append('<p class="eg-label">Or</p>')
             out.append(
-                code_block(anchor(role, "event", e["id"], "alt", i), pretty({"actions": [alternative]}))
+                code_block(anchor(role, "event", e["id"], "alt", i), pretty({"actions": alternative}))
             )
     return "".join(out)
 
