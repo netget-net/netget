@@ -1,6 +1,6 @@
 //! Two independent FTP clients — python3's stdlib `ftplib` and curl's libcurl FTP — each
-//! completing real sessions, transfers included, against NetGet's FTP server, in clear text
-//! and over explicit FTPS.
+//! completing real sessions, transfers included, against NetGet's FTP server, in clear text,
+//! over explicit and implicit FTPS, and across `CCC`.
 //!
 //! `ftplib` is pure Python in the standard library (its TLS is python's `ssl`, OpenSSL) and
 //! libcurl is C; neither shares code with the server (rustls) or with the other. Every test
@@ -33,14 +33,17 @@
 //! | `STOU` | `storbinary("STOU")` | - (curl has no STOU) |
 //! | `ABOR` (server) | `abort()` during an upload, during a download, and with nothing in progress | - (curl sends no ABOR) |
 //! | `AUTH TLS` / `AUTH SSL` (server) | `FTP_TLS.login()` (`AUTH TLS`) | `--ssl-reqd` (`AUTH SSL`) |
-//! | `PBSZ`, `PROT P` (server) | `prot_p()` | `--ssl-reqd` |
+//! | `PBSZ`, `PROT P` (server) | `prot_p()`, explicit and implicit | `--ssl-reqd`, explicit and implicit |
+//! | implicit FTPS (`implicit_tls`) | an `FTP_TLS` subclass wrapping the socket at connect, then the explicit session's verbs; `AUTH TLS` refused `503` | `ftps://`, then the explicit session's verbs |
+//! | `CCC` (server, `allow_ccc`) | `ccc()` (`close_notify` both ways), then `SYST` in the clear, `PBSZ`/`PROT` refused, transfers over TLS data connections | `--ftp-ssl-ccc` in `--ftp-ssl-ccc-mode active` and `passive`, then `PWD` in the clear and transfers over TLS data connections |
 //!
 //! FTPS certificates: both clients verify the server's certificate, given as `cert_path` /
-//! `key_path` and trusted through `cafile` / `--cacert`. Both FTPS sessions run against a
-//! server started with `require_tls`, so neither could have sent a command in the clear.
+//! `key_path` and trusted through `cafile` / `--cacert`. Both explicit FTPS sessions run
+//! against a server started with `require_tls`, so neither could have sent a command in the
+//! clear. A `SYST` rule says back the event's `tls` field, so ftplib's own output shows what
+//! the handler saw: `true` over implicit FTPS, `false` after `CCC`.
 //!
-//! Not implemented, so neither client is asked to: `MODE`s other than stream, `TYPE E`,
-//! implicit FTPS, `CCC`.
+//! Not implemented, so neither client is asked to: `MODE`s other than stream, `TYPE E`.
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,mcp-http,sqlite,terminal-snapshot \
@@ -268,6 +271,16 @@ fn ftp_rules(
             .expect_calls(count(name))
             .and();
     }
+    // SYST says back the event's `tls` field, so a client's own output shows whether the
+    // handler saw the control connection as TLS (implicit FTPS) or clear (after CCC).
+    mock = mock
+        .on_event("ftp_command")
+        .and_event_data_contains("command", "SYST")
+        .respond_with_actions_from_event(|e| {
+            reply(215, &format!("UNIX Type: L8 (tls={})", e["tls"]))
+        })
+        .expect_calls(count("syst"))
+        .and();
     for (name, verb) in [("stor", "STOR "), ("appe", "APPE "), ("stou", "STOU")] {
         mock = mock
             .on_event("ftp_command")
@@ -786,6 +799,230 @@ async fn ftplib_ftps_against_the_ftp_server() -> E2EResult<()> {
     Ok(())
 }
 
+/// Implicit FTPS through ftplib: `FTP_TLS` has no implicit mode, so this subclass wraps the
+/// control socket in TLS the moment `connect()` makes it, before the greeting is read. That is
+/// the whole of implicit FTPS on the client side; everything after is stock `FTP_TLS` (its
+/// `login()` sends no `AUTH` on a socket that is already TLS). `AUTH TLS` is sent by hand to
+/// see it refused.
+const FTPLIB_IMPLICIT_DRIVER: &str = r#"
+import ftplib, io, json, ssl, sys
+
+host, port, cafile = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+out = {}
+
+class ImplicitFTP_TLS(ftplib.FTP_TLS):
+    @property
+    def sock(self):
+        return getattr(self, "_implicit_sock", None)
+
+    @sock.setter
+    def sock(self, value):
+        if value is not None and not isinstance(value, ssl.SSLSocket):
+            value = self.context.wrap_socket(value, server_hostname=self.host)
+        self._implicit_sock = value
+
+ctx = ssl.create_default_context(cafile=cafile)
+f = ImplicitFTP_TLS(context=ctx)
+out["welcome"] = f.connect(host, port, timeout=30)
+out["control_tls"] = f.sock.version()
+out["login"] = f.login("alice", "secret")
+out["syst"] = f.sendcmd("SYST")
+try:
+    f.sendcmd("AUTH TLS")
+    out["auth"] = "no error"
+except ftplib.error_perm as e:
+    out["auth"] = str(e)
+out["prot_p"] = f.prot_p()
+out["nlst"] = f.nlst()
+buf = io.BytesIO()
+out["retr_resp"] = f.retrbinary("RETR notes.txt", buf.write)
+out["retr"] = buf.getvalue().decode()
+buf = io.BytesIO()
+f.retrbinary("RETR blob.bin", buf.write)
+out["blob_hex"] = buf.getvalue().hex()
+out["storbinary"] = f.storbinary("STOR blob.bin", io.BytesIO(bytes.fromhex(sys.argv[4])))
+out["storlines"] = f.storlines("STOR lines.txt", io.BytesIO(b"alpha\nbeta\n"))
+out["quit"] = f.quit()
+json.dump(out, sys.stdout)
+"#;
+
+/// ftplib over implicit FTPS (`implicit_tls`): the control connection TLS from its first byte,
+/// then the same verbs `ftplib_ftps_against_the_ftp_server` drives — `PBSZ 0`, `PROT P`,
+/// listings, text and binary downloads and uploads over TLS data connections — verifying the
+/// server's certificate, with `AUTH TLS` refused as the session is already TLS.
+///
+/// LLM calls: 1 startup + greeting + USER + PASS + SYST + NLST + RETR notes.txt +
+/// RETR blob.bin + STOR ×2 + QUIT = **11**. AUTH, PBSZ and PROT are the server's.
+#[tokio::test]
+async fn ftplib_implicit_ftps_against_the_ftp_server() -> E2EResult<()> {
+    let python = require_python().await?;
+    println!("\n=== E2E: python {python} ftplib, implicit FTPS, against the FTP server ===");
+    let certs = cert_files()?;
+
+    let server = start(
+        serde_json::json!({"cert_path": certs.cert, "key_path": certs.key, "implicit_tls": true}),
+        &[
+            ("greeting", 1),
+            ("user", 1),
+            ("pass", 1),
+            ("syst", 1),
+            ("nlst", 1),
+            ("retr", 1),
+            ("blob", 1),
+            ("stor", 2),
+            ("quit", 1),
+        ],
+    )
+    .await?;
+
+    let p = run_python(
+        FTPLIB_IMPLICIT_DRIVER,
+        &[
+            "127.0.0.1".to_string(),
+            server.port.to_string(),
+            certs.cert.clone(),
+            hex::encode(FTPLIB_BLOB_UP),
+        ],
+    )
+    .await?;
+
+    assert_eq!(p["welcome"], "220 NetGet FTP ready");
+    assert!(
+        p["control_tls"].as_str().unwrap_or("").starts_with("TLSv1"),
+        "{}",
+        p["control_tls"]
+    );
+    assert_eq!(p["login"], "230 logged in");
+    assert_eq!(p["syst"], "215 UNIX Type: L8 (tls=true)");
+    assert_eq!(p["auth"], "503 The control connection is already TLS");
+    assert_eq!(p["prot_p"], "200 Protection level set to P");
+    assert_eq!(p["nlst"], serde_json::json!(NAMES));
+    assert!(p["retr_resp"].as_str().unwrap().starts_with("226"));
+    assert_eq!(p["retr"], NOTES);
+    assert_eq!(p["blob_hex"], hex::encode(BLOB));
+    assert_eq!(
+        p["storbinary"],
+        "226 intact: 10 bytes, text false, hex true"
+    );
+    assert_eq!(p["storlines"], "226 intact: 11 bytes, text true, hex false");
+    assert_eq!(p["quit"], "221 bye");
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+/// `CCC` through ftplib's own `FTP_TLS.ccc()`, which sends `CCC` and then `unwrap()`s the
+/// socket: python's `ssl` sends its `close_notify` and waits for the server's. After it the
+/// session goes on in clear text with `PROT P` still in force.
+const FTPLIB_CCC_DRIVER: &str = r#"
+import ftplib, io, json, ssl, sys
+
+host, port, cafile = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+out = {}
+
+ctx = ssl.create_default_context(cafile=cafile)
+f = ftplib.FTP_TLS(context=ctx)
+f.connect(host, port, timeout=30)
+out["login"] = f.login("alice", "secret")
+out["prot_p"] = f.prot_p()
+out["syst_tls"] = f.sendcmd("SYST")
+out["ccc"] = f.ccc()
+out["syst_clear"] = f.sendcmd("SYST")
+for verb in ["PBSZ 0", "PROT C"]:
+    try:
+        f.sendcmd(verb)
+        out[verb] = "no error"
+    except ftplib.error_perm as e:
+        out[verb] = str(e)
+out["nlst"] = f.nlst()
+buf = io.BytesIO()
+out["retr_resp"] = f.retrbinary("RETR notes.txt", buf.write)
+out["retr"] = buf.getvalue().decode()
+buf = io.BytesIO()
+f.retrbinary("RETR blob.bin", buf.write)
+out["blob_hex"] = buf.getvalue().hex()
+out["storbinary"] = f.storbinary("STOR blob.bin", io.BytesIO(bytes.fromhex(sys.argv[4])))
+out["quit"] = f.quit()
+json.dump(out, sys.stdout)
+"#;
+
+/// ftplib's `ccc()` against a server started with `allow_ccc`: `AUTH TLS`, `PBSZ 0`, `PROT P`,
+/// `CCC` with the TLS session shut down both ways, then `SYST` read by the handler as clear
+/// text, `PBSZ`/`PROT` refused, and listings, downloads and an upload over TLS data
+/// connections.
+///
+/// LLM calls: 1 startup + greeting + USER + PASS + SYST ×2 + NLST + RETR notes.txt +
+/// RETR blob.bin + STOR + QUIT = **11**. AUTH, PBSZ, PROT and CCC are the server's.
+#[tokio::test]
+async fn ftplib_ccc_against_the_ftp_server() -> E2EResult<()> {
+    let python = require_python().await?;
+    println!("\n=== E2E: python {python} ftplib.FTP_TLS.ccc() against the FTP server ===");
+    let certs = cert_files()?;
+
+    let server = start(
+        serde_json::json!({"cert_path": certs.cert, "key_path": certs.key, "allow_ccc": true}),
+        &[
+            ("greeting", 1),
+            ("user", 1),
+            ("pass", 1),
+            ("syst", 2),
+            ("nlst", 1),
+            ("retr", 1),
+            ("blob", 1),
+            ("stor", 1),
+            ("quit", 1),
+        ],
+    )
+    .await?;
+
+    let p = run_python(
+        FTPLIB_CCC_DRIVER,
+        &[
+            "127.0.0.1".to_string(),
+            server.port.to_string(),
+            certs.cert.clone(),
+            hex::encode(FTPLIB_BLOB_UP),
+        ],
+    )
+    .await?;
+
+    assert_eq!(p["login"], "230 logged in");
+    assert_eq!(p["prot_p"], "200 Protection level set to P");
+    assert_eq!(p["syst_tls"], "215 UNIX Type: L8 (tls=true)");
+    assert_eq!(
+        p["ccc"],
+        "200 CCC: the control connection continues in clear text"
+    );
+    assert_eq!(
+        p["syst_clear"], "215 UNIX Type: L8 (tls=false)",
+        "the command after CCC must reach the handler over the cleared connection"
+    );
+    assert_eq!(
+        p["PBSZ 0"],
+        "503 PBSZ is not accepted after CCC; data protection stays as PROT set it"
+    );
+    assert_eq!(
+        p["PROT C"],
+        "503 PROT is not accepted after CCC; data protection stays as PROT set it"
+    );
+    assert_eq!(p["nlst"], serde_json::json!(NAMES));
+    assert!(p["retr_resp"].as_str().unwrap().starts_with("226"));
+    assert_eq!(p["retr"], NOTES);
+    assert_eq!(p["blob_hex"], hex::encode(BLOB));
+    assert_eq!(
+        p["storbinary"],
+        "226 intact: 10 bytes, text false, hex true"
+    );
+    assert_eq!(p["quit"], "221 bye");
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
 type CurlOutcome = (Option<i32>, Vec<u8>, String);
 
 async fn curl(args: Vec<String>) -> E2EResult<CurlOutcome> {
@@ -1098,6 +1335,177 @@ async fn curl_ftps_against_the_ftp_server() -> E2EResult<()> {
         curl(tls(vec!["-T".into(), binary, format!("{base}/curl.bin")])).await?,
         "binary STOR over FTPS",
     );
+    assert!(
+        t.contains("< 226 intact: 12 bytes, text false, hex true"),
+        "{t}"
+    );
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+/// curl `ftps://`: implicit FTPS, the control connection TLS from its first byte, against a
+/// server started with `implicit_tls`, verifying its certificate; the same verbs
+/// `curl_ftps_against_the_ftp_server` drives over explicit FTPS.
+///
+/// LLM calls: 1 startup + 3 × (greeting + USER + PASS + PWD + QUIT) + LIST + SIZE blob.bin +
+/// RETR blob.bin + STOR = **20**. PBSZ and PROT are the server's.
+#[tokio::test]
+async fn curl_implicit_ftps_against_the_ftp_server() -> E2EResult<()> {
+    let version = require_curl().await?;
+    println!("\n=== E2E: {version} ftps:// (implicit) against the FTP server ===");
+    let certs = cert_files()?;
+
+    let server = start(
+        serde_json::json!({"cert_path": certs.cert, "key_path": certs.key, "implicit_tls": true}),
+        &[
+            ("greeting", 3),
+            ("user", 3),
+            ("pass", 3),
+            ("pwd", 3),
+            ("quit", 3),
+            ("list", 1),
+            ("size_blob", 1),
+            ("blob", 1),
+            ("stor", 1),
+        ],
+    )
+    .await?;
+    let base = format!("ftps://127.0.0.1:{}", server.port);
+    let tls = |mut args: Vec<String>| {
+        let mut all = vec![
+            "--ssl-reqd".to_string(),
+            "--cacert".to_string(),
+            certs.cert.clone(),
+        ];
+        all.append(&mut args);
+        all
+    };
+    let dir = tempfile::tempdir()?;
+    let binary = dir.path().join("curl.bin");
+    std::fs::write(&binary, CURL_BLOB_UP)?;
+    let binary = binary.to_string_lossy().to_string();
+
+    let (listing, t) = ok(
+        curl(tls(vec![format!("{base}/")])).await?,
+        "LIST over implicit FTPS",
+    );
+    assert!(t.contains("SSL connection using TLSv1."), "{t}");
+    assert!(
+        !t.contains("> AUTH "),
+        "an implicit-FTPS client has no AUTH to send:\n{t}"
+    );
+    assert!(t.contains("< 220 NetGet FTP ready"), "{t}");
+    assert!(t.contains("> PBSZ 0") && t.contains("> PROT P"), "{t}");
+    assert!(t.contains("< 200 Protection level set to P"), "{t}");
+    assert_eq!(text(listing), format!("{}\n{}\n", LS_LINES[0], LS_LINES[1]));
+
+    let (file, t) = ok(
+        curl(tls(vec![format!("{base}/blob.bin")])).await?,
+        "binary RETR over implicit FTPS",
+    );
+    assert!(t.contains("> RETR blob.bin"), "{t}");
+    assert_eq!(file, BLOB);
+
+    let (_, t) = ok(
+        curl(tls(vec!["-T".into(), binary, format!("{base}/curl.bin")])).await?,
+        "binary STOR over implicit FTPS",
+    );
+    assert!(
+        t.contains("< 226 intact: 12 bytes, text false, hex true"),
+        "{t}"
+    );
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+/// curl `--ftp-ssl-ccc`: explicit FTPS, then `CCC` after the login, in both of curl's
+/// `--ftp-ssl-ccc-mode`s — `active`, where curl sends its own `close_notify`, and `passive`
+/// (the default), where it sends none and goes straight on in clear text — against a server
+/// started with `allow_ccc`. The data connections stay TLS after it, as `PROT P` set them.
+///
+/// LLM calls: 1 startup + 3 × (greeting + USER + PASS + PWD + QUIT) + LIST + SIZE blob.bin +
+/// RETR blob.bin + STOR = **20**. AUTH, PBSZ, PROT and CCC are the server's.
+#[tokio::test]
+async fn curl_ccc_against_the_ftp_server() -> E2EResult<()> {
+    let version = require_curl().await?;
+    println!("\n=== E2E: {version} --ftp-ssl-ccc against the FTP server ===");
+    let certs = cert_files()?;
+
+    let server = start(
+        serde_json::json!({"cert_path": certs.cert, "key_path": certs.key, "allow_ccc": true}),
+        &[
+            ("greeting", 3),
+            ("user", 3),
+            ("pass", 3),
+            ("pwd", 3),
+            ("quit", 3),
+            ("list", 1),
+            ("size_blob", 1),
+            ("blob", 1),
+            ("stor", 1),
+        ],
+    )
+    .await?;
+    let base = format!("ftp://127.0.0.1:{}", server.port);
+    let ccc = |mode: &str, mut args: Vec<String>| {
+        let mut all = vec![
+            "--ssl-reqd".to_string(),
+            "--cacert".to_string(),
+            certs.cert.clone(),
+            "--ftp-ssl-ccc".to_string(),
+            "--ftp-ssl-ccc-mode".to_string(),
+            mode.to_string(),
+        ];
+        all.append(&mut args);
+        all
+    };
+    let cleared = |t: &str| {
+        assert!(t.contains("> AUTH "), "curl never asked for TLS:\n{t}");
+        assert!(t.contains("> PROT P"), "{t}");
+        assert!(t.contains("> CCC"), "curl sent no CCC:\n{t}");
+        assert!(
+            t.contains("< 200 CCC: the control connection continues in clear text"),
+            "{t}"
+        );
+        // The PWD after the CCC is answered over the cleared control connection.
+        assert!(t.contains("< 257 "), "{t}");
+    };
+
+    let (listing, t) = ok(
+        curl(ccc("active", vec![format!("{base}/")])).await?,
+        "LIST after CCC (active)",
+    );
+    cleared(&t);
+    assert_eq!(text(listing), format!("{}\n{}\n", LS_LINES[0], LS_LINES[1]));
+
+    let (file, t) = ok(
+        curl(ccc("passive", vec![format!("{base}/blob.bin")])).await?,
+        "binary RETR after CCC (passive)",
+    );
+    cleared(&t);
+    assert!(t.contains("> RETR blob.bin"), "{t}");
+    assert_eq!(file, BLOB);
+
+    // An upload after CCC: STOR's verdict comes back on the clear connection.
+    let dir = tempfile::tempdir()?;
+    let binary = dir.path().join("curl.bin");
+    std::fs::write(&binary, CURL_BLOB_UP)?;
+    let binary = binary.to_string_lossy().to_string();
+    let (_, t) = ok(
+        curl(ccc(
+            "active",
+            vec!["-T".into(), binary, format!("{base}/curl.bin")],
+        ))
+        .await?,
+        "binary STOR after CCC (active)",
+    );
+    cleared(&t);
     assert!(
         t.contains("< 226 intact: 12 bytes, text false, hex true"),
         "{t}"
