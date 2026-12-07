@@ -13,10 +13,12 @@ use std::time::{Duration, Instant};
 use netget::server::kafka::kafka_protocol::messages::metadata_request::MetadataRequestTopic;
 use netget::server::kafka::kafka_protocol::messages::{ApiKey, MetadataRequest, MetadataResponse};
 use netget::server::kafka::kafka_protocol::protocol::StrBytes;
-use netget::server::kafka::MAX_METADATA_TOPICS;
 use serde_json::json;
 
 use super::support::{asked, broker, script, Conn};
+
+/// The broker's `MAX_METADATA_TOPICS`, written out so that widening the bound fails this test.
+const MAX_METADATA_TOPICS: usize = 1024;
 
 /// Describes every topic it is asked about, one partition each.
 const HANDLER: &str = r#"import json,sys
@@ -52,7 +54,6 @@ fn codes(response: &MetadataResponse) -> Vec<(String, i16)> {
 
 #[tokio::test]
 async fn a_metadata_request_describes_1024_topics_and_answers_the_rest_unasked() {
-    assert_eq!(MAX_METADATA_TOPICS, 1024);
     let (state, id, port) = broker(vec![script(HANDLER)], json!({})).await;
     let mut conn = Conn::open(port).await;
 

@@ -404,8 +404,21 @@ pub fn decode_record_batches(
     Ok(records)
 }
 
-/// Cap on how much of a request is hex-dumped at TRACE level.
-const MAX_TRACE_HEX_BYTES: usize = 4096;
+/// Cap on how much of a request or response is hex-dumped at TRACE level. The dump is built
+/// before the log level is consulted, so this bounds every request, whatever the level:
+/// `hex::encode` doubles its input, and a whole 100 MiB request would be a 200 MiB `String`.
+pub const MAX_TRACE_HEX_BYTES: usize = 4096;
+
+/// The TRACE line for `frame`: its length and the hex of at most [`MAX_TRACE_HEX_BYTES`] of it.
+/// `pub` for `tests/server/kafka/request_bounds_test.rs`.
+pub fn trace_hex(what: &str, frame: &[u8]) -> String {
+    let shown = frame.len().min(MAX_TRACE_HEX_BYTES);
+    format!(
+        "Kafka raw {what}: {} bytes, first {shown} hex: {}",
+        frame.len(),
+        hex::encode(&frame[..shown])
+    )
+}
 
 /// Upper bound on a partition index this broker will talk about. Partition indices
 /// arrive as unvalidated i32s and are used to size and index collections.
@@ -1007,15 +1020,7 @@ impl KafkaServer {
                 message_size, peer_addr
             ));
 
-            // TRACE: hex dump, capped — hex::encode doubles the payload, so a
-            // maximum-size request would otherwise build a 200 MiB String.
-            let hex_len = message_size.min(MAX_TRACE_HEX_BYTES);
-            log.trace(format!(
-                "Kafka raw request: {} bytes, first {} hex: {}",
-                message_size,
-                hex_len,
-                hex::encode(&buffer[..hex_len])
-            ));
+            log.trace(trace_hex("request", &buffer[..message_size]));
 
             // api_key, api_version and correlation_id sit at fixed offsets in every
             // request header version, so they can be read before choosing a header
@@ -1288,13 +1293,7 @@ impl KafkaServer {
 
         let log = Log::new(Some(status_tx));
         log.debug(format!("Kafka sent {} bytes to {}", body.len(), peer_addr));
-        let hex_len = body.len().min(MAX_TRACE_HEX_BYTES);
-        log.trace(format!(
-            "Kafka raw response: {} bytes, first {} hex: {}",
-            body.len(),
-            hex_len,
-            hex::encode(&body[..hex_len])
-        ));
+        log.trace(trace_hex("response", body));
         Ok(())
     }
 

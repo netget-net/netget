@@ -6,6 +6,8 @@
 //! | `MAX_UNITS_PER_REQUEST` (64) | 64 partitions in one Produce, each asked | the 65th: UNKNOWN_SERVER_ERROR (-1), not asked |
 //! | `MAX_RECORDS_PER_FETCH` (1000) | an answer of 1000 records, all sent | 1001: the first 1000 sent |
 //! | `MIN_REQUEST_BYTES` (8) | an 8-byte ApiVersions v99 is answered UNSUPPORTED_VERSION | a 7-byte request: the connection is closed |
+//! | `MAX_TRACE_HEX_BYTES` (4 KiB) | a 4 KiB frame is dumped whole | of 4 KiB + 1 (and of 100 MiB), the first 4 KiB |
+//! | `MAX_REQUEST_BYTES` (100 MiB) | an ApiVersions v99 request of exactly 100 MiB is read whole and answered | a size prefix of 100 MiB + 1: the connection is closed before anything is read |
 //!
 //! | `MAX_FETCH_PAYLOAD_BYTES` (4 MiB of keys and values) | an answer of exactly 4 MiB, sent whole | one byte more: the record that crosses it is not sent |
 //!
@@ -345,4 +347,64 @@ async fn a_request_shorter_than_its_fixed_header_closes_the_connection() {
         .unwrap_or(0);
     assert_eq!(n, 0, "a 7-byte request must get no answer");
     state.remove_server(id).await;
+}
+
+/// `MAX_REQUEST_BYTES` on both sides. The request is an ApiVersions at a version the broker
+/// does not implement, which is answered from its 8-byte fixed header, padded to the size under
+/// test: the broker must read all of it before it answers, so an answer proves the size was
+/// taken.
+#[tokio::test]
+async fn a_request_of_exactly_100_mib_is_read_and_one_byte_more_is_refused() {
+    const MAX_REQUEST_BYTES: usize = 100 * MIB;
+    let (state, id, port) = broker().await;
+
+    let mut request = 18i16.to_be_bytes().to_vec();
+    request.extend(99i16.to_be_bytes());
+    request.extend(11i32.to_be_bytes());
+    request.resize(MAX_REQUEST_BYTES, 0);
+    let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let body = exchange(&mut c, &request).await;
+    assert_eq!(
+        &body[..4],
+        &11i32.to_be_bytes(),
+        "a request of exactly MAX_REQUEST_BYTES is read whole and answered"
+    );
+    drop(request);
+
+    // One byte more: only the size prefix is sent. The broker must refuse it from the prefix,
+    // not wait for (or allocate) the body.
+    let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    c.write_all(&((MAX_REQUEST_BYTES + 1) as i32).to_be_bytes())
+        .await
+        .unwrap();
+    let mut buf = [0u8; 16];
+    let n = tokio::time::timeout(Duration::from_secs(10), c.read(&mut buf))
+        .await
+        .expect("a size prefix past MAX_REQUEST_BYTES must close the connection at once")
+        .unwrap_or(0);
+    assert_eq!(n, 0, "a request past MAX_REQUEST_BYTES gets no answer");
+    state.remove_server(id).await;
+}
+
+/// `MAX_TRACE_HEX_BYTES`: what the TRACE line for one request or response holds. It is built
+/// for every frame whatever the log level, which is what makes it a bound rather than a
+/// logging nicety, so it is tested where it is built.
+#[test]
+fn the_trace_dump_shows_at_most_4_kib_of_a_frame() {
+    const MAX_TRACE_HEX_BYTES: usize = 4096;
+    let line = |len: usize| netget::server::kafka::trace_hex("request", &vec![0xab; len]);
+    let hex_digits = |line: &str| line.rsplit(' ').next().unwrap().len();
+
+    let whole = line(MAX_TRACE_HEX_BYTES);
+    assert_eq!(hex_digits(&whole), 2 * MAX_TRACE_HEX_BYTES);
+    assert!(whole.starts_with("Kafka raw request: 4096 bytes, first 4096 hex: abab"));
+    for len in [MAX_TRACE_HEX_BYTES + 1, 100 * MIB] {
+        let cut = line(len);
+        assert_eq!(
+            hex_digits(&cut),
+            2 * MAX_TRACE_HEX_BYTES,
+            "a {len}-byte frame is dumped to its first 4096 bytes"
+        );
+        assert!(cut.starts_with(&format!("Kafka raw request: {len} bytes, first 4096 hex:")));
+    }
 }
