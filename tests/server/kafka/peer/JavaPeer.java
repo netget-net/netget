@@ -8,6 +8,13 @@
 //     a consumer-group member: subscribe (FindCoordinator, JoinGroup, SyncGroup, OffsetFetch,
 //     ListOffsets when nothing is committed), poll one record, commitSync the next offset,
 //     read the commit back with committed() (OffsetFetch), then close (LeaveGroup).
+//   java ... JavaPeer.java <bootstrap> <topic> linger <group.id>
+//     a consumer-group member with a 6 s session timeout and a 1 s heartbeat interval that
+//     commits nothing: it prints JOINED once it has its assignment and then polls until it is
+//     killed. Only its Heartbeats keep it in the group.
+//   java ... JavaPeer.java <bootstrap> <topic> produce <compression.type> <acks> <value>
+//     produce one record with that compression and acks setting. Needs snappy-java, lz4-java
+//     and zstd-jni on the class path for those codecs (they ship in Kafka's libs/).
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +36,14 @@ public class JavaPeer {
         String topic = args[1];
         if (args.length > 3 && args[2].equals("group")) {
             group(bootstrap, topic, args[3]);
+            return;
+        }
+        if (args.length > 3 && args[2].equals("linger")) {
+            linger(bootstrap, topic, args[3]);
+            return;
+        }
+        if (args.length > 5 && args[2].equals("produce")) {
+            produce(bootstrap, topic, args[3], args[4], args[5]);
             return;
         }
         Properties p = new Properties();
@@ -67,6 +82,52 @@ public class JavaPeer {
         }
         System.err.println("no record consumed within 20s");
         System.exit(3);
+    }
+
+    static void linger(String bootstrap, String topic, String groupId) {
+        Properties c = new Properties();
+        c.put("bootstrap.servers", bootstrap);
+        c.put("group.id", groupId);
+        c.put("enable.auto.commit", "false");
+        c.put("auto.offset.reset", "earliest");
+        c.put("session.timeout.ms", "6000");
+        c.put("heartbeat.interval.ms", "1000");
+        c.put("request.timeout.ms", "10000");
+        c.put("key.deserializer", StringDeserializer.class.getName());
+        c.put("value.deserializer", StringDeserializer.class.getName());
+        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(c)) {
+            consumer.subscribe(List.of(topic));
+            boolean joined = false;
+            while (true) {
+                consumer.poll(Duration.ofMillis(500));
+                if (!joined && !consumer.assignment().isEmpty()) {
+                    joined = true;
+                    System.out.println("JOINED " + consumer.assignment());
+                    System.out.flush();
+                }
+            }
+        }
+    }
+
+    static void produce(String bootstrap, String topic, String compression, String acks, String value)
+            throws Exception {
+        Properties p = new Properties();
+        p.put("bootstrap.servers", bootstrap);
+        p.put("acks", acks);
+        p.put("compression.type", compression);
+        p.put("enable.idempotence", "false");
+        p.put("linger.ms", "0");
+        p.put("max.block.ms", "15000");
+        p.put("request.timeout.ms", "10000");
+        p.put("delivery.timeout.ms", "20000");
+        p.put("key.serializer", StringSerializer.class.getName());
+        p.put("value.serializer", StringSerializer.class.getName());
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(p)) {
+            RecordMetadata m = producer.send(new ProducerRecord<>(topic, 0, "java-key", value)).get();
+            producer.flush();
+            System.out.println("PRODUCED compression=" + compression + " acks=" + acks
+                    + " offset=" + (m.hasOffset() ? Long.toString(m.offset()) : "none"));
+        }
     }
 
     static void group(String bootstrap, String topic, String groupId) {

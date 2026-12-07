@@ -4,7 +4,8 @@ of their own.
 - Apache Kafka's Java client, kafka-clients 3.9.1, and slf4j-api 1.7.36 (Maven Central),
   run by tests/server/kafka/peer/JavaPeer.java as a single-file source program.
 - franz-go 1.18.1, built from tests/server/kafka/peer/franz/ with its go.sum pinned.
-- Apache Kafka 3.9.1 itself (the official release), the real broker the client tests use.
+- Apache Kafka 3.9.1 itself (the official release): the real broker the client tests use, and
+  its `libs/`, whose snappy-java, lz4-java and zstd-jni give the Java producer its codecs.
 
 Every download is checked against a pinned digest. Usage:
   python3 tests/server/kafka/install_peers.py <dir>
