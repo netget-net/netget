@@ -134,6 +134,7 @@ h2 { font-size: 1.3rem; font-weight: 600; letter-spacing: -0.025em; margin-botto
 .copy-btn.copied { color: var(--bg); background: var(--green); border-color: var(--green); }
 .caption { color: var(--muted); font-size: 0.78rem; margin-top: 0.5rem; overflow-wrap: anywhere; }
 .caption code { font-size: 0.73rem; }
+.catalog-link { margin: -0.4rem 0 0.9rem; }
 .footer { display: flex; align-items: center; justify-content: center; gap: 0.9rem; padding-block: 1.5rem 2rem; margin-top: 1.5rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.75rem; }
 .footer a { color: var(--muted); text-decoration: none; }
 .sep { color: var(--border); }
