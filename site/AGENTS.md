@@ -81,8 +81,11 @@ metadata changed since the binary was built: rebuild before generating.
 
 Each page's quick start is `netget --server <p> --port N --server-handlers '…'` (and the MCP
 `start_server` arguments) with two static rules: the protocol's first request event answered
-with that event's own example action, and `*` answered with nothing, so the command needs no
-model. A per-request field in the example (`query_id`, `id`, `tag`: `answer_reuse::PER_REQUEST_FIELDS`)
+with that event's own example actions, and `*` answered with nothing, so the command needs no
+model. An event's example is always a list of actions in the dump (`example_answer`): a protocol
+may declare one action or several (IMAP answers a command with an untagged line, then the
+tagged one), and a declared example that is no action at all (`{}`) is replaced by one derived
+from the event's own actions, as a placeholder is. A per-request field in the example (`query_id`, `id`, `tag`: `answer_reuse::PER_REQUEST_FIELDS`)
 becomes `{{event.<field>}}` where the event carries it, or a DNS client would discard every
 answer. A well-known port below 1024 is shown plus 8000 (DNS on 8053). A client's quick start
 sends its first action's example on its connect event. All of it is composed in
