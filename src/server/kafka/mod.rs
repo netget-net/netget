@@ -232,6 +232,12 @@ impl std::fmt::Display for InflationLimit {
 
 impl std::error::Error for InflationLimit {}
 
+/// What a snappy batch from Apache Kafka's Java client starts with: snappy-java's
+/// `SnappyOutputStream` framing (`\x82SNAPPY\0`, then a version and a compatible-version word).
+/// librdkafka writes one raw snappy block with no header; a broker has to read both.
+const XERIAL_SNAPPY_MAGIC: [u8; 8] = [0x82, b'S', b'N', b'A', b'P', b'P', b'Y', 0];
+const XERIAL_SNAPPY_HEADER_LEN: usize = 16;
+
 /// Inflate one batch's records, reading at most `left + 1` bytes of output.
 fn inflate_bounded(
     input: &mut Bytes,
@@ -243,6 +249,30 @@ fn inflate_bounded(
     let budget = left.get();
     let out = match compression {
         Compression::None => input,
+        Compression::Snappy if input.starts_with(&XERIAL_SNAPPY_MAGIC) => {
+            // snappy-java's stream framing, which Apache Kafka's Java client writes: the magic,
+            // two version words, then blocks of a big-endian length and that much raw snappy.
+            let mut blocks = input
+                .get(XERIAL_SNAPPY_HEADER_LEN..)
+                .ok_or_else(|| anyhow::anyhow!("snappy stream header cut short"))?;
+            let mut out = Vec::new();
+            while !blocks.is_empty() {
+                if blocks.len() < 4 {
+                    anyhow::bail!("snappy block length cut short");
+                }
+                let len = u32::from_be_bytes([blocks[0], blocks[1], blocks[2], blocks[3]]) as usize;
+                let block = blocks[4..]
+                    .get(..len)
+                    .ok_or_else(|| anyhow::anyhow!("snappy block cut short"))?;
+                // Checked against what is left before anything is inflated.
+                if snap::raw::decompress_len(block)? > budget.saturating_sub(out.len()) {
+                    return Err(InflationLimit.into());
+                }
+                out.extend_from_slice(&snap::raw::Decoder::new().decompress_vec(block)?);
+                blocks = &blocks[4 + len..];
+            }
+            Bytes::from(out)
+        }
         Compression::Snappy => {
             let n = snap::raw::decompress_len(&input)?;
             if n > budget {

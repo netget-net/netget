@@ -254,3 +254,128 @@ fn a_header_declaring_more_records_than_its_bytes_hold_is_corrupt_before_it_is_d
         assert_eq!(budget, ProduceBudget::per_request(), "{compression:?}");
     }
 }
+
+/// One snappy batch holding one record of `value_len` zero bytes, framed the way snappy-java's
+/// `SnappyOutputStream` writes it — which is what Apache Kafka's Java client produces: the
+/// stream header (`\x82SNAPPY\0`, version 1, compatible version 1), then blocks of a big-endian
+/// length and that much raw snappy. librdkafka and `kafka-protocol`'s own encoder write one raw
+/// block with no header instead, which is what `batch(_, Compression::Snappy)` builds.
+fn xerial_snappy_batch(value_len: usize, block: usize) -> Vec<u8> {
+    let frame = move |input: &mut bytes::BytesMut,
+                      out: &mut Vec<u8>,
+                      _: Compression|
+          -> anyhow::Result<()> {
+        out.extend_from_slice(&[0x82, b'S', b'N', b'A', b'P', b'P', b'Y', 0]);
+        out.extend_from_slice(&1i32.to_be_bytes());
+        out.extend_from_slice(&1i32.to_be_bytes());
+        for chunk in input.chunks(block) {
+            let compressed = snap::raw::Encoder::new().compress_vec(chunk)?;
+            out.extend_from_slice(&(compressed.len() as u32).to_be_bytes());
+            out.extend_from_slice(&compressed);
+        }
+        Ok(())
+    };
+    let mut buf = Vec::new();
+    RecordBatchEncoder::encode_with_custom_compression(
+        &mut buf,
+        &[record(0, Some(Bytes::from(vec![0u8; value_len])))],
+        &RecordEncodeOptions {
+            version: 2,
+            compression: Compression::Snappy,
+        },
+        Some(frame),
+    )
+    .expect("test record batch must encode");
+    buf
+}
+
+#[test]
+fn a_snappy_batch_in_the_java_clients_stream_framing_decodes() {
+    // snappy-java's default block is 32 KiB, so a 100 KiB record crosses several blocks.
+    let value_len = 100 * 1024;
+    let framed = xerial_snappy_batch(value_len, 32 * 1024);
+    let mut budget = ProduceBudget::per_request();
+    let records = decode_record_batches(&framed, &mut budget)
+        .expect("a snappy batch framed as the Java client frames it must decode");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].value.as_ref().map(|v| v.len()), Some(value_len));
+    assert!(
+        budget.inflated_bytes <= MAX_INFLATED_PRODUCE_BYTES - value_len,
+        "what the blocks inflated to is charged to the request's budget"
+    );
+
+    // A raw snappy decoder — all the broker had — cannot read the stream form: the header is
+    // not a snappy block.
+    let mut stream = vec![
+        0x82, b'S', b'N', b'A', b'P', b'P', b'Y', 0, 0, 0, 0, 1, 0, 0, 0, 1,
+    ];
+    let block = snap::raw::Encoder::new().compress_vec(b"record").unwrap();
+    stream.extend_from_slice(&(block.len() as u32).to_be_bytes());
+    stream.extend_from_slice(&block);
+    assert!(snap::raw::Decoder::new().decompress_vec(&stream).is_err());
+
+    // The raw form, as librdkafka writes it, still decodes to the same record.
+    let mut budget = ProduceBudget::per_request();
+    let raw = decode_record_batches(&batch(value_len, Compression::Snappy), &mut budget)
+        .expect("a raw snappy batch decodes");
+    assert_eq!(raw[0].value, records[0].value);
+}
+
+#[test]
+fn a_stream_framed_snappy_batch_is_held_to_the_inflation_budget_across_its_blocks() {
+    // The same overhead a raw snappy batch has: the framing changes the compressed bytes only.
+    let probe = 4 * 1024 * 1024;
+    let overhead = inflated_len(probe, Compression::Snappy) - probe;
+    let exact = MAX_INFLATED_PRODUCE_BYTES - overhead;
+    let block = 1024 * 1024;
+
+    let mut budget = ProduceBudget::per_request();
+    let records = decode_record_batches(&xerial_snappy_batch(exact, block), &mut budget)
+        .expect("blocks inflating to exactly the budget in total must be taken");
+    assert_eq!(records[0].value.as_ref().map(|v| v.len()), Some(exact));
+    assert_eq!(budget.inflated_bytes, 0);
+
+    let mut budget = ProduceBudget::per_request();
+    match decode_record_batches(&xerial_snappy_batch(exact + 1, block), &mut budget) {
+        Err(BatchError::TooLarge) => {}
+        Err(other) => panic!("one byte over, across blocks, refused as {other:?}"),
+        Ok(_) => panic!(
+            "blocks inflating one byte past the {MAX_INFLATED_PRODUCE_BYTES}-byte budget in \
+             total must be MESSAGE_TOO_LARGE"
+        ),
+    }
+
+    // A stream whose last block is shorter than its declared length is corrupt, not a panic.
+    // The batch length and CRC are rewritten so the batch itself is whole and the decoder
+    // reaches the blocks.
+    let mut cut = xerial_snappy_batch(1024, 512);
+    cut.truncate(cut.len() - 3);
+    let length = (cut.len() - 12) as i32;
+    cut[8..12].copy_from_slice(&length.to_be_bytes());
+    let crc = crc32c(&cut[21..]);
+    cut[17..21].copy_from_slice(&crc.to_be_bytes());
+    let mut budget = ProduceBudget::per_request();
+    assert!(
+        matches!(
+            decode_record_batches(&cut, &mut budget),
+            Err(BatchError::Corrupt(_))
+        ),
+        "a snappy block shorter than its declared length is a corrupt batch"
+    );
+}
+
+/// CRC-32C (Castagnoli), bitwise: what a v2 record batch carries over everything after it.
+fn crc32c(data: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in data {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0x82F6_3B78
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
