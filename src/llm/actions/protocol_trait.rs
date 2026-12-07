@@ -235,6 +235,17 @@ pub trait Protocol: Send + Sync {
     ) -> crate::protocol::metadata::PrivilegeRequirement {
         self.metadata().privilege_requirement
     }
+
+    /// The Rust path of the type implementing this protocol, e.g.
+    /// `netget::server::redis::actions::RedisProtocol`.
+    ///
+    /// The protocol catalogue (`crate::protocol::catalog`) reads the module out of it to link
+    /// each protocol's page to its `AGENTS.md`, so no protocol has to say where it lives. Not
+    /// meant to be overridden: the default already answers for the implementing type, through
+    /// a trait object too.
+    fn implementation_type_name(&self) -> &'static str {
+        std::any::type_name::<Self>()
+    }
 }
 
 /// `declared`, unless the startup parameters select the unprivileged UDP test transport
