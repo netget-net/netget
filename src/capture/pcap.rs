@@ -26,6 +26,14 @@ pub const SNAPLEN: u32 = 262_144;
 /// than an IP packet can hold, so larger chunks are split into consecutive segments.
 pub const MAX_SEGMENT_PAYLOAD: usize = 65_000;
 
+/// The maximum segment size the synthesised SYN and SYN-ACK announce. A SYN without options
+/// is what a scanner sends, and Wireshark 5 reports one at Warn severity ("Massive scanner
+/// detected (probably zmap)"); no connecting stack sends one. 65 495 is an IPv4 loopback MSS
+/// and is not below [`MAX_SEGMENT_PAYLOAD`], so no segment in the file exceeds what its
+/// handshake announced.
+pub const SYN_MSS: u16 = 65_495;
+const _: () = assert!(MAX_SEGMENT_PAYLOAD <= SYN_MSS as usize);
+
 /// TCP flag bits.
 pub const FIN: u8 = 0x01;
 pub const SYN: u8 = 0x02;
@@ -109,16 +117,25 @@ pub fn tcp_packet(
     ip_id: u16,
 ) -> Vec<u8> {
     let (src_ip, dst_ip) = same_family(src.ip(), dst.ip());
-    let mut seg = Vec::with_capacity(20 + payload.len());
+    // The synthesised SYN and SYN-ACK carry an MSS option, as a real handshake's do; see
+    // `SYN_MSS`. Four bytes keep the header a whole number of 32-bit words.
+    let mss = SYN_MSS.to_be_bytes();
+    let options: &[u8] = if flags & SYN != 0 {
+        &[2, 4, mss[0], mss[1]]
+    } else {
+        &[]
+    };
+    let mut seg = Vec::with_capacity(20 + options.len() + payload.len());
     seg.extend_from_slice(&src.port().to_be_bytes());
     seg.extend_from_slice(&dst.port().to_be_bytes());
     seg.extend_from_slice(&seq.to_be_bytes());
     let ack_value = if flags & ACK != 0 { ack } else { 0 };
     seg.extend_from_slice(&ack_value.to_be_bytes());
-    seg.push(5 << 4);
+    seg.push((((20 + options.len()) / 4) as u8) << 4);
     seg.push(flags);
     seg.extend_from_slice(&65_535u16.to_be_bytes());
     seg.extend_from_slice(&[0, 0, 0, 0]);
+    seg.extend_from_slice(options);
     seg.extend_from_slice(payload);
     let sum = transport_checksum(src_ip, dst_ip, PROTO_TCP, &seg);
     seg[16..18].copy_from_slice(&sum.to_be_bytes());
