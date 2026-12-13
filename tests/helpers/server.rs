@@ -115,7 +115,6 @@ impl NetGetServer {
     }
 
     /// Check if output contains a specific string
-    #[allow(dead_code)]
     /// Wait until ANY of `needles` appears in the output, or the deadline passes.
     ///
     /// Returns quietly on timeout rather than erroring: callers use it immediately before
@@ -281,7 +280,6 @@ impl NetGetServer {
     /// server.verify_mocks().await?;  // MANDATORY if mocks configured
     /// server.stop().await?;
     /// ```
-    #[allow(dead_code)]
     /// Wait until every mock expectation is satisfied, or `timeout_secs` elapses.
     ///
     /// See `NetGetClient::wait_for_mocks` -- same reasoning, server side. Returns quietly
