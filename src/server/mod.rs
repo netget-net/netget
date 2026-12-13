@@ -1083,6 +1083,8 @@ pub mod ocsp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tsa;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod est;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod afp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod amqp1;

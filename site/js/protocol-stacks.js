@@ -77,6 +77,7 @@ export const protocolStacks = [
     ["elasticsearch", "ETH>IP>TCP>HTTP>ELASTICSEARCH"],
     ["elasticsearch", "ETH>IP>TCP>HTTP>Elasticsearch"],
     ["epp", "ETH>IP>TCP>TLS>EPP"],
+    ["est", "ETH>IP>TCP>TLS>HTTP>EST"],
     ["etcd", "ETH>IP>TCP>GRPC>ETCD"],
     ["etcd", "ETH>IP>TCP>gRPC>etcd"],
     ["ethercat", "ETH>EtherCAT"],

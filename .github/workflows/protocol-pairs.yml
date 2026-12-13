@@ -3018,25 +3018,31 @@ jobs:
 
   pki-pairs:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'pki-pairs')
-    name: OCSP and RFC 3161 TSA, both roles, with OpenSSL, GnuTLS, pyca/cryptography and rfc3161-client
+    name: OCSP, RFC 3161 TSA and EST with OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client and globalsign/est
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: Swatinem/rust-cache@v2
         with:
           key: protocol-pairs-${{ github.job }}
-      - name: Install the independent peers (OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client) and the fixture compiler
+      - name: Install the independent peers (OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client, globalsign/est) and the fixture compiler
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends protobuf-compiler openssl gnutls-bin
           python3 -m pip install --disable-pip-version-check -r tests/server/ocsp/peer-requirements.txt
           python3 tests/server/tsa/install_peers.py "$RUNNER_TEMP/tsa-peers" | tee "$RUNNER_TEMP/tsa-env"
           sed -n 's/^export //p' "$RUNNER_TEMP/tsa-env" >> "$GITHUB_ENV"
+          python3 tests/server/est/install_peers.py "$RUNNER_TEMP/est-peers" | tee "$RUNNER_TEMP/est-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/est-env" >> "$GITHUB_ENV"
           openssl version
           ocsptool --version | head -1
       - name: Both roles with mandatory independent peers and bounds
@@ -3046,7 +3052,10 @@ jobs:
             ocsp:: \
             client/ocsp:: \
             tsa:: \
-            client/tsa::; do
+            client/tsa:: \
+            server::est::e2e_test \
+            server::est::protocol_test \
+            server::est::real_client_test; do
             case "$filter" in
               client/*) target=client; filter=${filter#client/} ;;
               *) target=server ;;

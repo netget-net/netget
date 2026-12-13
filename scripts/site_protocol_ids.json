@@ -424,6 +424,7 @@
  "server::acme::actions::AcmeProtocol": "acme",
  "server::ocsp::actions::OcspProtocol": "ocsp",
  "server::tsa::actions::TsaProtocol": "tsa",
+ "server::est::actions::EstProtocol": "est",
  "server::activitypub::actions::ActivityPubProtocol": "activitypub",
  "server::adc::actions::AdcProtocol": "adc",
  "server::adc_peer::actions::AdcPeerProtocol": "adc_peer",
