@@ -105,6 +105,14 @@ Three events, all emitted by `mod.rs`, all carrying `.with_actions(...)`:
 Any other code — including replies (2/3/5/11) — is dropped with a WARN. A server must not
 answer a response.
 
+`radius_access_request` is **not** `EventType::decision_only`, and that was measured rather than
+assumed. Replaying an Access-Request prompt over 120 seeds under "Reject the user bob",
+llama3.1:8b sent an explicit Access-Reject 118 times either way. With the memory and log
+actions on offer, the other two answers were a challenge and a memory-only answer (which this
+server answers with Access-Reject), so nobody was admitted. Without them, both were an
+Access-Accept copying the action's example (`eval-results/2026-11-18-decision-only/`).
+Narrowing the offer made the dangerous answer likelier here, so the memory actions stay.
+
 Actions: `send_access_accept`, `send_access_reject`, `send_access_challenge`,
 `send_accounting_response`. Parameters are structured throughout; the only encoded fields are
 `state` / `class` / vendor `value`, each paired with an explicit `*_encoding` of `"utf8"`

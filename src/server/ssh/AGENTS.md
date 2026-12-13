@@ -166,6 +166,14 @@ static handlers run in-process at **zero** LLM calls. Only unhandled events reac
 | `ssh_shell_command` | Enter pressed, or `ssh host <cmd>`          | `command`, `first_input`, `empty_input`, `control` |
 | `sftp_operation`    | an SFTP request arrives                     | `operation`, `path`, `handle`, `offset`, `length` |
 
+**`ssh_auth` is offered `ssh_auth_decision` and nothing else.** It is declared
+`EventType::decision_only`, so `call_llm` puts no memory, connection-memory or log action beside
+it and the prompt leaves out its memory section. Replaying the login prompt over 40 seeds,
+llama3.1:8b answered with `set_memory` alone once under "accepts any login" (a denial on the
+wire) and once under an instruction refusing the user; offered only `ssh_auth_decision`, it
+decided 40 of 40 correctly both ways (`eval-results/2026-11-18-decision-only/`).
+`tests/decision_only_prompt_test.rs` pins the offered set for every `decision_only` event.
+
 `auth_type` is exactly `"password"` or `"publickey"`. It previously carried a formatted string
 (`"password (user='x', password='y')"`), which broke every handler comparing it against
 `"password"` and contradicted its own documented description; the password now travels in its

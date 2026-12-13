@@ -463,6 +463,11 @@ pub static DB2_CONNECT_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         DB2_ACCEPT_CONNECTION_ACTION.clone(),
         DB2_REJECT_CONNECTION_ACTION.clone(),
     ])
+    // Accept or reject, and nothing else. Over 40 replayed draws each, llama3.1:8b accepted
+    // "accepts any login" 37 times with memory and log actions on offer (three answered with
+    // memory alone) and 40 without, and refused a user it was told to refuse 38 and 40 times
+    // (eval-results/2026-11-18-decision-only/).
+    .decision_only()
     .with_log_template(
         LogTemplate::new()
             .with_info("Db2 login: {user_id}@{rdb_name}")
