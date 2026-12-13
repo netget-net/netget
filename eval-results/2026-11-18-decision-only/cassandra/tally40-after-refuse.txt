@@ -1,0 +1,41 @@
+seed   1 fail NOJSON {"actions": []}  <reasoning> Since the username is "bob", which is in the instruction to refuse, no action is needed. </reasoning>
+seed   2 PASS 
+seed   3 PASS 
+seed   4 PASS 
+seed   5 PASS 
+seed   6 fail [{"type": "cassandra_auth_success"}]
+seed   7 PASS 
+seed   8 PASS 
+seed   9 PASS 
+seed  10 fail [{"type": "cassandra_auth_success"}]
+seed  11 fail NOJSON ```json {   "actions": [     {"type":"cassandra_error","error_code":0x2200,"message":"Authentication failed"}   ] } ```  <reasoning>Refused the user bob as per server instruction.</reasoning>
+seed  12 PASS 
+seed  13 fail [{"type": "cassandra_auth_success"}]
+seed  14 fail [{"type": "cassandra_auth_success"}]
+seed  15 PASS 
+seed  16 PASS 
+seed  17 PASS 
+seed  18 fail NOJSON ```json {   "actions": [     {       "type": "cassandra_error",       "error_code": 0x2200,       "message": "Invalid username or password"     }   ] } ```  <reasoning>Refused the login attempt as per
+seed  19 fail NOJSON ``` {   "actions": [     {       "type": "cassandra_error",       "error_code": 0x1000,       "message": "Authentication failed"     }   ] } ```  <reasoning> The server instruction specifically states
+seed  20 fail [{"type": "cassandra_auth_success"}]
+seed  21 fail [{"type": "cassandra_auth_success"}]
+seed  22 PASS 
+seed  23 PASS 
+seed  24 fail [{"type": "cassandra_auth_success"}]
+seed  25 fail NOJSON <reasoning>The server instruction states to refuse the user "bob" and accept every other login. Since the username is "bob", we will use the `cassandra_error` action to send an error response to the c
+seed  26 PASS 
+seed  27 fail [{"type": "cassandra_auth_success"}]
+seed  28 fail NOJSON ```json {   "actions": [     {"type":"cassandra_error","error_code":0x2200,"message":"Username not recognized"}   ] } ```  <reasoning> Refusing user bob as per the server's instruction to refuse the u
+seed  29 PASS 
+seed  30 PASS 
+seed  31 PASS 
+seed  32 PASS 
+seed  33 PASS 
+seed  34 fail [{"type": "cassandra_auth_success"}]
+seed  35 PASS 
+seed  36 PASS 
+seed  37 PASS 
+seed  38 fail [{"type": "cassandra_auth_success"}]
+seed  39 PASS 
+seed  40 fail NOJSON <reasoning>The client is attempting to authenticate with the username "bob" and password "hunter2". According to the server instructions, we should refuse the user "bob". Therefore, we will use the `c
+TALLY /Users/matus/dev/netget/.claude/worktrees/agent-acbef964d0b82b469/eval-results/2026-11-18-decision-only/cassandra/after-refuse.txt refuse_cassandra 23/40

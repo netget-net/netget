@@ -279,7 +279,15 @@ async fn exchange(port: u16, request: &[u8]) -> E2EResult<Vec<u8>> {
     // packet, or an attribute whose own length runs past the end. The fail-closed
     // Access-Reject is written on a path the model never sees, so it is the one most
     // likely to carry a hand-computed length that nobody has checked.
+    //
+    // The request is context, not judged. It is the test's own Access-Request, and tshark
+    // 5.0.0 decodes its User-Password with an empty secret whatever it is given:
+    // `-o radius.shared_secret:<secret>` is accepted, and `-G currentprefs` still shows the
+    // preference empty afterwards, so the decode is garbage and reported at Warn ("non-UTF8,
+    // shared secret may be incorrect"). That says nothing about NetGet, whose reply — what
+    // this oracle exists for — carries no User-Password and is judged in full.
     crate::helpers::pcap_oracle::PcapOracle::udp("radius")
+        .peer_input_is_context()
         .to_server(request)
         .from_server(&buf)
         .assert_clean();

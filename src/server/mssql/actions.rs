@@ -671,6 +671,12 @@ pub static MSSQL_LOGIN_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         MSSQL_LOGIN_ACK_ACTION.clone(),
         MSSQL_ERROR_RESPONSE_ACTION.clone(),
     ])
+    // The two answers and nothing else. Over 40 replayed draws each, llama3.1:8b admitted a
+    // user it was told to refuse on 9 with memory and log actions beside these and on 3
+    // without them (6 more answered with bare action names, which NetGet does not execute);
+    // "accepts any login" was admitted 40 of 40 either way
+    // (eval-results/2026-11-18-decision-only/).
+    .decision_only()
     .with_log_template(
         LogTemplate::new()
             .with_info("{client_ip} MSSQL login attempt user={username} db={database}")

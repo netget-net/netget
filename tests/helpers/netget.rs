@@ -300,7 +300,6 @@ impl NetGetConfig {
     }
 
     /// Enable or disable Ollama lock for concurrent testing
-    #[allow(dead_code)]
     /// Set maximum concurrent LLM requests (for testing concurrent request handling)
     #[allow(dead_code)]
     pub fn with_llm_max_concurrent(mut self, max_concurrent: usize) -> Self {

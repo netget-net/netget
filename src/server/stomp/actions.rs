@@ -653,6 +653,11 @@ pub static STOMP_CONNECT_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         send_stomp_error_action(),
         close_connection_action(),
     ])
+    // Admit or refuse, and nothing else: no memory or log action beside these. Over 40
+    // replayed draws each, llama3.1:8b admitted a login it was told to refuse on 10 with those
+    // actions on offer and on 7 without; "accepts any login" was admitted 40 of 40 either way
+    // (eval-results/2026-11-18-decision-only/).
+    .decision_only()
     .with_alternative_example(json!({
         "type": "send_stomp_error",
         "message": "authentication failed",

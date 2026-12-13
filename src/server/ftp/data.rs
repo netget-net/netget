@@ -136,8 +136,11 @@ pub struct DataState {
     pub control_tls: bool,
     /// `PBSZ` has been answered, which RFC 4217 §9 requires before `PROT`.
     pub pbsz: bool,
-    /// `PROT P`: every data connection is TLS.
+    /// `PROT P`, or an implicit-TLS connection: every data connection is TLS.
     pub protect: bool,
+    /// `CCC` cleared the control connection. RFC 4217 §5: no further `PBSZ` or `PROT`, and
+    /// data connections stay as `PROT` set them.
+    pub cleared: bool,
 }
 
 impl Default for DataState {
@@ -151,6 +154,7 @@ impl Default for DataState {
             control_tls: false,
             pbsz: false,
             protect: false,
+            cleared: false,
         }
     }
 }
@@ -190,6 +194,7 @@ pub enum Verb {
     Auth,
     Pbsz,
     Prot,
+    Ccc,
     /// Everything else: answered by the handler on the control connection.
     Other,
 }
@@ -221,6 +226,7 @@ impl Verb {
             "AUTH" => Verb::Auth,
             "PBSZ" => Verb::Pbsz,
             "PROT" => Verb::Prot,
+            "CCC" => Verb::Ccc,
             _ => Verb::Other,
         }
     }
@@ -379,6 +385,9 @@ fn answer_rest(arg: &str, state: &mut DataState) -> SetupReply {
 /// `PBSZ` (RFC 4217 §8-9): meaningful only once the control connection is TLS, and always 0
 /// for TLS, which is a stream.
 fn answer_pbsz(arg: &str, state: &mut DataState) -> SetupReply {
+    if state.cleared {
+        return after_ccc("PBSZ");
+    }
     if !state.control_tls {
         return setup_reply("refused_sequence", "503 PBSZ needs AUTH TLS first".into());
     }
@@ -389,8 +398,21 @@ fn answer_pbsz(arg: &str, state: &mut DataState) -> SetupReply {
     setup_reply("server_answer", "200 PBSZ=0".into())
 }
 
+/// RFC 4217 §5: once `CCC` has cleared the control connection the server accepts no further
+/// `PBSZ` or `PROT`, and "all subsequent data transfers must be protected with the current PROT
+/// settings".
+fn after_ccc(verb: &str) -> SetupReply {
+    setup_reply(
+        "refused_sequence",
+        format!("503 {verb} is not accepted after CCC; data protection stays as PROT set it"),
+    )
+}
+
 /// `PROT C` / `PROT P` (RFC 4217 §9): clear or TLS-protected data connections.
 fn answer_prot(arg: &str, state: &mut DataState) -> SetupReply {
+    if state.cleared {
+        return after_ccc("PROT");
+    }
     if !state.control_tls {
         return setup_reply("refused_sequence", "503 PROT needs AUTH TLS first".into());
     }

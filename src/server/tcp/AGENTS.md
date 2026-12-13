@@ -411,3 +411,15 @@ EOF. Each was verified by removing the thing it tests — the deadline, the busy
 and watching it fail. `tests/tcp_server_bounds_ratchet_test.rs` fails the build if either bound
 is removed from the source, and `tests/accept_bounded_test.rs` covers the shared cap mechanism
 itself, including that a busy connection is never reported as idle.
+
+## Transport faults
+
+`metadata()` declares `.transport_faults()`: a rule's `reset`, `truncate_bytes` and `slow_drip`
+(`src/faults/mod.rs`) act on this server's connections. The accepted stream is wrapped in
+`capture::tcp::CapturedStream` with `.with_fault_slot(&app_state, server_id, connection_id)`
+before it is split, and both halves go through that wrapper, so a fired fault cuts, paces or
+resets what `send_tcp_data` writes without any code here. After such a close the reader task
+reads end of stream and runs the ordinary close path. `drop` leaves the connection open and
+silent (`decision=model_no_actions` is the same wire outcome); `fail` takes the half-close
+described under "Half-Close Is a Failure Signal". `tests/fault_injection_test.rs` asserts
+each from the peer's side.
