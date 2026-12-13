@@ -134,6 +134,40 @@ copied binaries with `../2026-11-13-structural-cases/scripts/run-eval-binary.sh`
 Every login on every run was answered correctly. Both remaining misses are on the search
 event, which is not a decision event and whose prompt this branch does not change.
 
+### The full eval, and the regenerated baseline
+
+`full-branch/` is the whole suite on this branch (merged with master as of 6 December), five
+runs per case at seeds 42–46, run on 7 December: **512 of 540 runs (94.8%)**. It is also the new
+`../latest.json` and `../EVAL_RESULTS.md`. The baseline it replaces is the 13 November run,
+**496 of 525 (94.5%)**. The run count differs because `docker` is installed again: its three
+cases add 15 runs, all passing. On the 105 cases both runs attempted, the score is 497 against
+496. `../2026-11-13-structural-cases/scripts/lane3-compare.py` prints the per-case table.
+
+This branch changes the login prompt of three eval protocols and nothing else the eval reaches.
+Those seven cases score 32 of 35, the same as the baseline:
+
+| Case | Baseline | Branch |
+|---|---:|---:|
+| `imap/list-folders` | 4/5 | 5/5 |
+| `imap/inbox-count` | 5/5 | 4/5 |
+| `ldap/*` (three cases) | 13/15 | 13/15 |
+| `mqtt/*` (two cases) | 10/10 | 10/10 |
+
+The `imap/inbox-count` miss (seed 45) is a login. NetGet's log shows the LOGIN arriving and,
+15 s later, the connection closing with no reply line, and imaplib reports `unexpected
+response: b''`. That is consistent with the model answering `close_connection`, one of the two
+actions `imap_auth` offers. The answer itself is not in the log, because the event carries a
+password and credential privacy suppresses the model's output. The replay of the same
+instruction says this is a rare draw rather than a regression. Extended to seeds 41–120
+(`imap/tally41-120-*-accept.txt`), "Accept any login" was accepted 80 of 80 both with memory
+on offer and without, so 120 of 120 before and 119 of 120 after over all 120 seeds.
+
+Every other move in the per-case table is in a case whose prompt this branch does not touch.
+Those moves come from master's own changes since 13 November and from single draws. The large
+ones are `nostr/accept-film-note` (5 → 1, `client_left_before_model_answered`: nak's short
+built-in timeout, a known harness trap), `ftp/working-directory` (4 → 2) and `nostr/serve-notes`
+(3 → 5).
+
 ## Reproduce
 
 ```bash
@@ -154,5 +188,7 @@ on this branch.
 
 One directory per protocol: the four captured requests (`*.req.json`) and prompts (`*.txt`), and
 one `tally40-*` file per replay (a line per seed, the actions of every miss, a `TALLY` line).
-There is also `tally41-120-*-refuse.txt` for MQTT, RADIUS and Kerberos. `bolt/` holds the tool
-check only. `scripts/` holds the replay, scorers, runners and table.
+There is also `tally41-120-*-refuse.txt` for MQTT, RADIUS and Kerberos, and
+`tally41-120-*-accept.txt` for IMAP. `bolt/` holds the tool check only. `scripts/` holds the
+replay, scorers, runners and table. `after-branch/` and `full-branch/` are the eval harness's
+output (above).
