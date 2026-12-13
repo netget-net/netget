@@ -26,17 +26,28 @@
 //!   process committed, and fetched from there. A broker that acknowledged commits and lost
 //!   them would make the second run print offset 0.
 //!
+//! **Heartbeat** has its own two tests, for kcat and the Java client: a member that has gone
+//! quiet apart from Heartbeats still holds its group 9 s later with a 6 s session timeout, and
+//! loses it once its process is killed. The handler pauses 0.3 s before answering a fetch with nothing,
+//! because the broker does not hold an empty fetch for `max_wait_ms` and a member at the end
+//! of the topic would otherwise ask again at once.
+//!
 //! Every peer is required: `kcat` on `PATH` and `NETGET_KAFKA_PEERS` for the Java client and
 //! franz-go (`tests/server/kafka/install_peers.py`). Nothing skips.
 
 use std::process::Stdio;
 use std::time::Duration;
 
+use netget::server::kafka::kafka_protocol::messages::join_group_request::JoinGroupRequestProtocol;
+use netget::server::kafka::kafka_protocol::messages::{
+    ApiKey, JoinGroupRequest, JoinGroupResponse,
+};
+use netget::server::kafka::kafka_protocol::protocol::StrBytes;
 use netget::state::app_state::AppState;
 use netget::state::ServerId;
 use serde_json::{json, Value};
 
-use super::support::{asked, broker, script};
+use super::support::{asked, broker_with_status, script, Conn, StatusLines};
 
 const TOPIC: &str = "orders";
 /// Records 0..RECORDS exist; the log end offset is RECORDS.
@@ -45,7 +56,7 @@ const RECORDS: i64 = 5;
 /// One handler for every event, with the committed offsets kept in `state_file`.
 fn handler(state_file: &std::path::Path) -> Value {
     let code = format!(
-        r#"import json,sys,os
+        r#"import json,sys,os,time
 S={state:?}
 R={records}
 i=json.load(sys.stdin); t=i['event_type_id']; e=i['event']
@@ -75,6 +86,7 @@ elif t=='kafka_list_offsets_request':
 elif t=='kafka_fetch_request':
   o=e['fetch_offset']
   recs=[{{'offset':o,'key':'k%d' % o,'value':'record at offset %d' % o}}] if 0<=o<R else []
+  if not recs: time.sleep(0.3)
   a=[{{'type':'fetch_response','topic':e['topic'],'partition':e['partition'],'records':recs}}]
 print(json.dumps({{'actions':a}}))"#,
         state = state_file.display().to_string(),
@@ -84,11 +96,11 @@ print(json.dumps({{'actions':a}}))"#,
     script(&code)
 }
 
-async fn group_broker() -> (AppState, ServerId, u16, tempfile::TempDir) {
+async fn group_broker() -> (AppState, ServerId, u16, tempfile::TempDir, StatusLines) {
     let dir = tempfile::tempdir().expect("temp dir for the offset store");
-    let (state, id, port) =
-        broker(vec![handler(&dir.path().join("offsets.json"))], json!({})).await;
-    (state, id, port, dir)
+    let (state, id, port, status) =
+        broker_with_status(vec![handler(&dir.path().join("offsets.json"))], json!({})).await;
+    (state, id, port, dir, status)
 }
 
 fn peers() -> std::path::PathBuf {
@@ -137,7 +149,13 @@ async fn commits(state: &AppState, id: ServerId, group: &str) -> Vec<Value> {
 }
 
 /// What every client's pair of runs must have left in the broker's events.
-async fn assert_group_session(state: &AppState, id: ServerId, group: &str, what: &str) {
+async fn assert_group_session(
+    state: &AppState,
+    id: ServerId,
+    status: &StatusLines,
+    group: &str,
+    what: &str,
+) {
     let joins: Vec<Value> = asked(state, id, "kafka_join_group_request")
         .await
         .into_iter()
@@ -187,11 +205,40 @@ async fn assert_group_session(state: &AppState, id: ServerId, group: &str, what:
             .any(|f| f["partitions"] == json!([{"topic": TOPIC, "partition": 0}])),
         "{what}: no OffsetFetch named {TOPIC}/0: {fetches:?}"
     );
+
+    // With nothing committed, the first run resolves its start with ListOffsets.
+    let list_offsets = asked(state, id, "kafka_list_offsets_request").await;
+    assert!(
+        list_offsets
+            .iter()
+            .any(|l| l["topic"] == TOPIC && l["partition"] == 0),
+        "{what}: no ListOffsets for {TOPIC}/0: {list_offsets:?}"
+    );
+
+    // SyncGroup and LeaveGroup are answered by Rust and raise no event; the broker's status
+    // lines say each run sent them. Two accepted syncs and two leaves, one per process.
+    let lines = status.lock().unwrap().clone();
+    let synced = lines
+        .iter()
+        .filter(|l| l.contains(&format!("Kafka SyncGroup '{group}'")) && l.ends_with("error 0"))
+        .count();
+    assert!(
+        synced >= 2,
+        "{what}: expected an accepted SyncGroup from each run: {lines:?}"
+    );
+    let left = lines
+        .iter()
+        .filter(|l| l.contains(&format!("Kafka LeaveGroup '{group}'")))
+        .count();
+    assert!(
+        left >= 2,
+        "{what}: expected a LeaveGroup from each run: {lines:?}"
+    );
 }
 
 #[tokio::test]
 async fn kcat_commits_on_close_and_the_next_member_resumes_from_it() {
-    let (state, id, port, _dir) = group_broker().await;
+    let (state, id, port, _dir, status) = group_broker().await;
     let group = "kcat-group";
     let kcat = |what: &'static str| {
         let mut c = tokio::process::Command::new("kcat");
@@ -225,13 +272,13 @@ async fn kcat_commits_on_close_and_the_next_member_resumes_from_it() {
         "kcat's second member must resume from the offset the first committed on close; \
          offset 0 again means the commit was lost: {second}"
     );
-    assert_group_session(&state, id, group, "kcat").await;
+    assert_group_session(&state, id, &status, group, "kcat").await;
     state.remove_server(id).await;
 }
 
 #[tokio::test]
 async fn apache_kafkas_java_client_commits_reads_back_and_resumes() {
-    let (state, id, port, _dir) = group_broker().await;
+    let (state, id, port, _dir, status) = group_broker().await;
     let group = "java-group";
     let dir = peers();
     let classpath = format!(
@@ -274,7 +321,7 @@ async fn apache_kafkas_java_client_commits_reads_back_and_resumes() {
         "the second Java member must resume from the committed offset: {second}"
     );
     assert!(second.contains("FETCHED_COMMITTED offset=2"), "{second}");
-    assert_group_session(&state, id, group, "Java").await;
+    assert_group_session(&state, id, &status, group, "Java").await;
     let commits = commits(&state, id, group).await;
     assert_eq!(commits[0]["metadata"], "java-commit", "{commits:?}");
     state.remove_server(id).await;
@@ -282,7 +329,7 @@ async fn apache_kafkas_java_client_commits_reads_back_and_resumes() {
 
 #[tokio::test]
 async fn franz_go_commits_reads_back_and_resumes() {
-    let (state, id, port, _dir) = group_broker().await;
+    let (state, id, port, _dir, status) = group_broker().await;
     let group = "franz-group";
     let franz = |what: &'static str| {
         let mut c = tokio::process::Command::new(peers().join("franz-peer"));
@@ -311,6 +358,184 @@ async fn franz_go_commits_reads_back_and_resumes() {
         second.contains("CONSUMED offset=1 key=k1 value=record at offset 1"),
         "the second franz-go member must resume from the committed offset: {second}"
     );
-    assert_group_session(&state, id, group, "franz-go").await;
+    assert_group_session(&state, id, &status, group, "franz-go").await;
+    state.remove_server(id).await;
+}
+
+/// The session timeout the lingering members ask for: the broker's minimum.
+const LINGER_SESSION_MS: u64 = 6_000;
+
+/// JoinGroup v3 from a newcomer with no member id: 81 while the group has a live member, 0
+/// once it has none (the handler admits everyone).
+async fn newcomer_join_code(port: u16, group: &str) -> i16 {
+    let request = JoinGroupRequest::default()
+        .with_group_id(StrBytes::from_string(group.to_string()).into())
+        .with_session_timeout_ms(LINGER_SESSION_MS as i32)
+        .with_rebalance_timeout_ms(30_000)
+        .with_member_id(StrBytes::from_static_str(""))
+        .with_protocol_type(StrBytes::from_static_str("consumer"))
+        .with_protocols(vec![
+            JoinGroupRequestProtocol::default().with_name(StrBytes::from_static_str("range"))
+        ]);
+    let response: JoinGroupResponse = Conn::open(port)
+        .await
+        .call(ApiKey::JoinGroup, 3, &request)
+        .await;
+    response.error_code
+}
+
+/// Heartbeat is answered by Rust and raises no event, so what shows a client sends it is what
+/// it is for. `member` joins with a 6 s session timeout and a 1 s heartbeat interval. Once it
+/// has gone 2 s without an OffsetCommit or a SyncGroup (the other two things that refresh a
+/// session), it must still hold its group 9 s later — a member the broker has not heard from
+/// for 6 s is dropped (`group_bounds_test.rs`) — with no commit or SyncGroup in between, both
+/// asserted. Then the process is killed, so no LeaveGroup is sent, and the group must be free
+/// again once its session has run out.
+async fn heartbeats_keep_the_member(
+    mut member: tokio::process::Command,
+    group: &str,
+    what: &str,
+    state: &AppState,
+    id: ServerId,
+    port: u16,
+    status: &StatusLines,
+) {
+    member
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let mut child = member.spawn().unwrap_or_else(|e| {
+        panic!(
+            "{what} could not run ({e}). The Heartbeat evidence needs it; install it rather \
+             than skipping"
+        )
+    });
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let joined = asked(state, id, "kafka_join_group_request")
+                .await
+                .iter()
+                .any(|j| j["group_id"] == group);
+            if joined {
+                break;
+            }
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "{what} exited before joining {group}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what} did not join {group} within 60s"));
+
+    // A commit refreshes the session too, as in Kafka's own coordinator, and kcat was seen
+    // committing with enable.auto.commit=false alone. So wait until the member has been quiet
+    // apart from Heartbeats for 2 s, and measure the session from there.
+    let syncs = || {
+        status
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.contains(&format!("Kafka SyncGroup '{group}'")))
+            .count()
+    };
+    let mut quiet = (commits(state, id, group).await.len(), syncs());
+    let mut since = tokio::time::Instant::now();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while since.elapsed() < Duration::from_secs(2) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let now = (commits(state, id, group).await.len(), syncs());
+            if now != quiet {
+                quiet = now;
+                since = tokio::time::Instant::now();
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what} kept committing or rejoining for 60s"));
+    println!(
+        "[{what}] quiet after {} commit(s) and {} SyncGroup(s)",
+        quiet.0, quiet.1
+    );
+
+    tokio::time::sleep(Duration::from_millis(LINGER_SESSION_MS + 3_000)).await;
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "{what} exited while it was meant to stay in the group"
+    );
+    assert_eq!(
+        newcomer_join_code(port, group).await,
+        81,
+        "{what}: 9s after its last commit or SyncGroup, with a 6s session timeout, the member \
+         must still hold its group, which only its Heartbeats can have done"
+    );
+    assert_eq!(
+        (commits(state, id, group).await.len(), syncs()),
+        quiet,
+        "{what} committed or synced again inside the window that was meant to hold only \
+         Heartbeats"
+    );
+
+    child.kill().await.expect("kill the lingering member");
+    tokio::time::sleep(Duration::from_millis(LINGER_SESSION_MS + 1_500)).await;
+    assert_eq!(
+        newcomer_join_code(port, group).await,
+        0,
+        "{what}: once the process is gone its Heartbeats stop, and the group must be free \
+         after the session timeout"
+    );
+}
+
+#[tokio::test]
+async fn kcats_heartbeats_keep_its_member_past_the_session_timeout() {
+    let (state, id, port, _dir, status) = group_broker().await;
+    let group = "kcat-linger";
+    let mut kcat = tokio::process::Command::new("kcat");
+    kcat.args([
+        "-b",
+        &format!("127.0.0.1:{port}"),
+        "-G",
+        group,
+        "-X",
+        "auto.offset.reset=earliest",
+        "-X",
+        "session.timeout.ms=6000",
+        "-X",
+        "heartbeat.interval.ms=1000",
+        "-X",
+        "enable.auto.commit=false",
+        "-X",
+        "enable.auto.offset.store=false",
+        TOPIC,
+    ]);
+    heartbeats_keep_the_member(kcat, group, "kcat", &state, id, port, &status).await;
+    state.remove_server(id).await;
+}
+
+#[tokio::test]
+async fn the_java_clients_heartbeats_keep_its_member_past_the_session_timeout() {
+    let (state, id, port, _dir, status) = group_broker().await;
+    let group = "java-linger";
+    let dir = peers();
+    let mut java = tokio::process::Command::new("java");
+    java.args([
+        "-cp",
+        &format!(
+            "{}:{}",
+            dir.join("kafka-clients-3.9.1.jar").display(),
+            dir.join("slf4j-api-1.7.36.jar").display()
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/server/kafka/peer/JavaPeer.java"
+        ),
+        &format!("127.0.0.1:{port}"),
+        TOPIC,
+        "linger",
+        group,
+    ]);
+    heartbeats_keep_the_member(java, group, "the Java client", &state, id, port, &status).await;
     state.remove_server(id).await;
 }
