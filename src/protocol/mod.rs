@@ -4,6 +4,9 @@
 //! Protocol behavior is controlled by the LLM based on the chosen protocol and instructions.
 
 pub mod binding_defaults;
+// The dump the website's protocol pages are generated from; a build step, not for the browser.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod catalog;
 pub mod client_registry;
 pub mod connect_context;
 pub mod default_port;
