@@ -222,6 +222,11 @@ pub static KERBEROS_AS_REQUEST_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         require_preauth_action(),
         refuse_action(),
     ])
+    // Its three answers and nothing else: no memory or log action beside them. Over 120
+    // replayed draws, llama3.1:8b refused a user it was told to refuse 119 times with those
+    // actions on offer and 119 without (one ticket issued each way), and issued a ticket
+    // under "accept any login" 40 of 40 both ways (eval-results/2026-11-18-decision-only/).
+    .decision_only()
 });
 
 pub static KERBEROS_TGS_REQUEST_EVENT: LazyLock<EventType> = LazyLock::new(|| {

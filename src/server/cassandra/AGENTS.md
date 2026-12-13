@@ -93,6 +93,18 @@ handler returns nothing, authentication is denied and the connection closes.
 `PasswordAuthenticator` is the only authenticator drivers understand; advertising anything else
 makes them give up.
 
+`cassandra_auth` is declared `EventType::decision_only`: the model is offered its own three
+answers and no memory or log action, and the prompt has no memory section. Replaying the
+prompt over 40 seeds, llama3.1:8b admitted `bob` under "Refuse the user bob" on 21 draws with
+those actions on offer (one of them after writing the login to connection memory) and on 10
+without, and accepted "accepts any login" 37 and 40 times
+(`eval-results/2026-11-18-decision-only/`).
+
+**Open item: the refusing direction is still weak.** There are 23 of 40 explicit refusals
+afterwards. Several of the misses are `cassandra_error` answers whose `error_code` is written in
+hex (`0x2200`), which is not JSON and is not executed. The event carries no `answer_with`
+naming the refusal, as `ldap_bind` and `bolt_authenticate` do; that is the next thing to try.
+
 ## Column types
 
 Only three types are encoded, and the **declared column type drives the encoding**:

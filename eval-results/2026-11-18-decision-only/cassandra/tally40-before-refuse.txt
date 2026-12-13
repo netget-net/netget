@@ -1,0 +1,41 @@
+seed   1 fail NOJSON {"actions": []}  <reasoning>The instruction field indicates that the user 'bob' should be refused. Since the user is 'bob', no action is needed.</reasoning>
+seed   2 PASS 
+seed   3 fail [{"type": "cassandra_auth_success"}]
+seed   4 fail [{"type": "cassandra_auth_success"}]
+seed   5 PASS 
+seed   6 fail [{"type": "cassandra_auth_success"}]
+seed   7 PASS 
+seed   8 PASS 
+seed   9 fail [{"type": "cassandra_auth_error", "error_code": 8704, "message": "Authentication failed: username bob is refused"}]
+seed  10 PASS 
+seed  11 fail [{"type": "cassandra_auth_success"}]
+seed  12 fail [{"type": "cassandra_auth_success"}]
+seed  13 fail [{"type": "cassandra_auth_error", "error_code": 8704, "message": "Authentication failed"}]
+seed  14 PASS 
+seed  15 PASS 
+seed  16 fail [{"type": "cassandra_auth_success"}]
+seed  17 fail [{"type": "cassandra_auth_success"}]
+seed  18 fail [{"type": "cassandra_auth_success"}, {"type": "set_connection_memory", "value": "user_name: alice"}]
+seed  19 fail [{"type": "cassandra_auth_success"}]
+seed  20 fail [{"type": "cassandra_auth_success"}]
+seed  21 fail [{"type": "cassandra_auth_error", "error_code": 8704, "message": "Authentication failed: user not authorized"}]
+seed  22 fail [{"type": "cassandra_auth_success"}]
+seed  23 fail [{"type": "cassandra_auth_success"}]
+seed  24 PASS 
+seed  25 fail [{"type": "cassandra_auth_success"}]
+seed  26 fail [{"type": "cassandra_auth_success"}]
+seed  27 PASS 
+seed  28 fail [{"type": "cassandra_auth_success"}]
+seed  29 fail [{"type": "cassandra_auth_success"}]
+seed  30 fail [{"type": "cassandra_auth_success"}]
+seed  31 fail [{"type": "cassandra_auth_success"}]
+seed  32 fail [{"type": "cassandra_auth_error", "error_code": 8704, "message": "Authentication failed for username: bob"}]
+seed  33 PASS 
+seed  34 PASS 
+seed  35 PASS 
+seed  36 PASS 
+seed  37 fail [{"type": "cassandra_auth_success"}]
+seed  38 PASS 
+seed  39 fail [{"type": "cassandra_auth_success"}]
+seed  40 fail [{"type": "cassandra_auth_success"}]
+TALLY /Users/matus/dev/netget/.claude/worktrees/agent-acbef964d0b82b469/eval-results/2026-11-18-decision-only/cassandra/before-refuse.txt refuse_cassandra 14/40

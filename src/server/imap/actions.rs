@@ -1326,6 +1326,11 @@ pub static IMAP_AUTH_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         },
     ])
     .with_actions(vec![send_imap_response_action(), close_connection_action()])
+    // The LOGIN verdict and nothing else: no memory or log action beside it. Over 40 replayed
+    // draws each, llama3.1:8b refused a user it was told to refuse 39 times with them on offer
+    // (one answer was no action at all) and 40 without; "Accept any login" was accepted 40 and
+    // 39 times (the miss put a narration in `response`) (eval-results/2026-11-18-decision-only/).
+    .decision_only()
     .with_log_template(
         LogTemplate::new()
             .with_info("IMAP LOGIN {client_ip} user={username}")
