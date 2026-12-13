@@ -4,8 +4,10 @@
 //! without libpcap, an interface or any privilege. It never sees packets, only the bytes
 //! `read()` returned and `write()` accepted, so the IP/TCP/UDP headers are synthesised
 //! from the connection's real 4-tuple ([`pcap`]): a TCP stream opens with SYN, SYN-ACK,
-//! ACK, its sequence numbers advance by exactly the bytes carried, and it closes with a
-//! FIN per direction, so Wireshark's "Follow TCP Stream" reassembles it. The file is
+//! ACK (the SYN and SYN-ACK announcing [`pcap::SYN_MSS`], since Wireshark 5 reports an
+//! option-less SYN as a scanner), its sequence numbers advance by exactly the bytes carried,
+//! and it closes with a FIN per direction, so Wireshark's "Follow TCP Stream" reassembles
+//! it. The file is
 //! classic pcap, `LINKTYPE_RAW`.
 //!
 //! # Turning it on

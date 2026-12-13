@@ -6,6 +6,7 @@
 //! - Static: Execute predefined actions
 //! - LLM: Delegate to LLM (fallback/default)
 
+use crate::faults::{FaultInjected, FiredFault, Outcome};
 use crate::llm::actions::executor::{execute_actions_on_connection, ExecutionResult};
 use crate::llm::actions::protocol_trait::Server;
 use crate::scripting::EventHandlerType;
@@ -59,6 +60,46 @@ pub async fn try_execute_event_handler(
     event_data: Option<serde_json::Value>,
     protocol: Option<&dyn Server>,
 ) -> Result<EventHandlerResult> {
+    try_execute_event_handler_with_faults(
+        state,
+        server_id,
+        connection_id,
+        event_type_id,
+        event_description,
+        event_data,
+        protocol,
+        None,
+    )
+    .await
+    .map(|(result, _fault)| result)
+}
+
+/// [`try_execute_event_handler`], also returning the faults the matched rule injected into
+/// this event (`crate::faults`), and logging each to `status_tx` as well as the file.
+///
+/// The faults are decided here, for every kind of handler:
+///
+/// * a `fail` returns `Err` carrying [`crate::faults::FaultInjected`], which the caller's
+///   fail-closed path answers exactly as it answers a model outage;
+/// * a `drop`, or a transport fault that closes the connection before any byte of the answer,
+///   returns `Handled` with no actions and the handler is not run;
+/// * a delay holds a script's, static rule's or person's answer before it is executed, and an
+///   `llm` rule's event before it is handed back for the model;
+/// * `truncate_bytes` and `slow_drip` are armed on the connection's fault slot
+///   (`crate::faults::transport`) for the bytes the answer writes.
+///
+/// A `Handled` result carries the fired faults in [`ExecutionResult::fault`] too.
+#[allow(clippy::too_many_arguments)]
+pub async fn try_execute_event_handler_with_faults(
+    state: &AppState,
+    server_id: ServerId,
+    connection_id: Option<crate::server::connection::ConnectionId>,
+    event_type_id: &str,
+    event_description: &str,
+    event_data: Option<serde_json::Value>,
+    protocol: Option<&dyn Server>,
+    status_tx: Option<&tokio::sync::mpsc::UnboundedSender<String>>,
+) -> Result<(EventHandlerResult, Option<FiredFault>)> {
     if event_data.as_ref().is_some_and(|value| {
         !crate::utils::json_budget::within_budget(
             value,
@@ -75,6 +116,47 @@ pub async fn try_execute_event_handler(
     let private = event_data
         .as_ref()
         .is_some_and(crate::utils::redact::contains_credentials);
+
+    // The rule and its faults are decided out here, before the request's tracing is
+    // suppressed for a credential-bearing event: a fault line names the rule and the event
+    // id, nothing of the payload.
+    let config = state.get_event_handler_config(server_id).await;
+    let mut fired = config
+        .as_ref()
+        .and_then(|config| config.find_rule_for(event_type_id, event_data.as_ref()))
+        .and_then(|rule| {
+            rule.faults
+                .as_ref()
+                .and_then(|faults| faults.decide(&rule.describe()))
+        });
+    // A new event on the connection ends whatever the last one armed; a fault that shapes
+    // this event's answer is armed for the bytes written from here on.
+    let shaping = fired
+        .as_ref()
+        .and_then(|fault| fault.transport)
+        .filter(|transport| !transport.closes_before_answer());
+    let wants_transport = fired.as_ref().is_some_and(|f| f.transport.is_some());
+    let reachable = match connection_id {
+        Some(connection_id) => {
+            state.faults.begin_event(server_id, connection_id, shaping);
+            wants_transport && state.faults.reaches(server_id, connection_id)
+        }
+        None => false,
+    };
+    if let Some(fault) = fired.as_mut() {
+        fault.transport_applied = fault.transport.is_none() || reachable;
+        let subject = match connection_id {
+            Some(connection_id) => format!(
+                "'{event_type_id}' (server #{}, connection {connection_id})",
+                server_id.as_u32()
+            ),
+            None => format!("'{event_type_id}' (server #{})", server_id.as_u32()),
+        };
+        for line in fault.log_lines(&subject) {
+            crate::logging::emit::Log::new(status_tx).info(line);
+        }
+    }
+
     let run = try_execute_event_handler_inner(
         state,
         server_id,
@@ -84,15 +166,23 @@ pub async fn try_execute_event_handler(
         event_data,
         protocol,
         private,
+        config,
+        fired.clone(),
     );
-    if private {
+    let result = if private {
         use tracing::instrument::WithSubscriber;
         run.with_subscriber(tracing::subscriber::NoSubscriber::default())
             .await
-            .map_err(|_| anyhow::anyhow!("credential-bearing handler failed; diagnostics hidden"))
+            .map_err(|e| match FaultInjected::find(&e) {
+                // An injected failure carries nothing of the event; its category is what the
+                // protocol's fail-closed path reads.
+                Some(injected) => anyhow::Error::new(injected.clone()),
+                None => anyhow::anyhow!("credential-bearing handler failed; diagnostics hidden"),
+            })
     } else {
         run.await
-    }
+    }?;
+    Ok((result, fired))
 }
 
 /// The `language` values a script handler accepts, as the prompt and errors state them.
@@ -160,10 +250,9 @@ async fn try_execute_event_handler_inner(
     event_data: Option<serde_json::Value>,
     protocol: Option<&dyn Server>,
     private_payloads: bool,
+    event_handler_config: Option<crate::scripting::EventHandlerConfig>,
+    fired: Option<FiredFault>,
 ) -> Result<EventHandlerResult> {
-    // Get event handler configuration
-    let event_handler_config = state.get_event_handler_config(server_id).await;
-
     let Some(config) = event_handler_config else {
         // No event handler configuration - use LLM
         return Ok(EventHandlerResult::FallbackToLlm { instruction: None });
@@ -176,7 +265,33 @@ async fn try_execute_event_handler_inner(
         return Ok(EventHandlerResult::FallbackToLlm { instruction: None });
     };
 
-    match handler_type {
+    // A fault that decides the event by itself: nothing answers it, so the handler is not
+    // run — no script is spawned, nobody is asked, no model call is made.
+    if let Some(fault) = fired.as_ref().filter(|fault| fault.replaces_answer()) {
+        if let Some(delay) = fault.delay {
+            tokio::time::sleep(delay).await;
+        }
+        if let Some(Outcome::Fail(category)) = fault.outcome {
+            return Err(anyhow::Error::new(FaultInjected {
+                category,
+                fired: fault.clone(),
+            }));
+        }
+        if fault.closes_connection_first() {
+            if let (Some(connection_id), Some(transport)) = (connection_id, fault.transport) {
+                state
+                    .faults
+                    .close_now(server_id, connection_id, transport.reset);
+            }
+        }
+        let mut result = ExecutionResult::new();
+        result.fault = Some(fault.clone());
+        return Ok(EventHandlerResult::Handled(result));
+    }
+    // How long the answer is held before it is executed.
+    let hold = fired.as_ref().and_then(|fault| fault.delay);
+
+    let mut outcome = match handler_type {
         EventHandlerType::Llm { instruction } => {
             // LLM handler explicitly configured with instruction: hand it back to the
             // caller, which adds it to this event's prompt.
@@ -209,6 +324,7 @@ async fn try_execute_event_handler_inner(
                 scope.as_deref(),
                 protocol,
                 private_payloads,
+                hold,
             )
             .await
         }
@@ -224,6 +340,7 @@ async fn try_execute_event_handler_inner(
                 actions,
                 event_data.as_ref(),
                 protocol,
+                hold,
             )
             .await
         }
@@ -251,9 +368,26 @@ async fn try_execute_event_handler_inner(
                 &actions,
                 event_data.as_ref(),
                 protocol,
+                hold,
             )
             .await
         }
+    }?;
+
+    match &mut outcome {
+        // The handler's actions were held before they were executed; say so on the result.
+        EventHandlerResult::Handled(result) => result.fault = fired,
+        // The model answers this one (an `llm` rule, or a script that could not): the event
+        // is held here, so the answer reaches the peer no sooner than the delay.
+        EventHandlerResult::FallbackToLlm { .. } => hold_answer(hold).await,
+    }
+    Ok(outcome)
+}
+
+/// Hold an answer for an injected delay before it is executed.
+async fn hold_answer(hold: Option<std::time::Duration>) {
+    if let Some(delay) = hold {
+        tokio::time::sleep(delay).await;
     }
 }
 
@@ -385,6 +519,38 @@ pub async fn try_execute_client_event_handler_with_privacy(
     event_data: Option<serde_json::Value>,
     private_payloads: bool,
 ) -> Result<ClientEventHandlerResult> {
+    try_execute_client_event_handler_with_faults(
+        state,
+        client_id,
+        event_type_id,
+        event_description,
+        event_data,
+        private_payloads,
+        None,
+    )
+    .await
+    .map(|(result, _fault)| result)
+}
+
+/// The client dispatcher, also returning the faults the matched rule injected into this event
+/// (`crate::faults`) and logging each to `status_tx` as well as the file.
+///
+/// A client has the protocol-independent faults: a delay holds the handler's actions (or the
+/// event, for an `llm` rule) before they are handed to the client's loop, a `drop` returns no
+/// actions without running the handler, and a `fail` returns `Err` carrying
+/// [`crate::faults::FaultInjected`] — what the client's loop does when its model fails.
+/// Transport faults act on a server's connections and are refused for a client when its rules
+/// are parsed.
+#[allow(clippy::too_many_arguments)]
+pub async fn try_execute_client_event_handler_with_faults(
+    state: &AppState,
+    client_id: crate::state::ClientId,
+    event_type_id: &str,
+    event_description: &str,
+    event_data: Option<serde_json::Value>,
+    private_payloads: bool,
+    status_tx: Option<&tokio::sync::mpsc::UnboundedSender<String>>,
+) -> Result<(ClientEventHandlerResult, Option<FiredFault>)> {
     if event_data.as_ref().is_some_and(|value| {
         !crate::utils::json_budget::within_budget(
             value,
@@ -402,6 +568,26 @@ pub async fn try_execute_client_event_handler_with_privacy(
         || event_data
             .as_ref()
             .is_some_and(crate::utils::redact::contains_credentials);
+
+    // Decided before the request's tracing is suppressed; see the server dispatcher.
+    let config = state.get_client_event_handler_config(client_id).await;
+    let mut fired = config
+        .as_ref()
+        .and_then(|config| config.find_rule_for(event_type_id, event_data.as_ref()))
+        .and_then(|rule| {
+            rule.faults
+                .as_ref()
+                .and_then(|faults| faults.decide(&rule.describe()))
+        });
+    if let Some(fault) = fired.as_mut() {
+        // No client has a transport fault seam; one configured past the parser cannot act.
+        fault.transport_applied = fault.transport.is_none();
+        let subject = format!("'{event_type_id}' (client #{})", client_id.as_u32());
+        for line in fault.log_lines(&subject) {
+            crate::logging::emit::Log::new(status_tx).info(line);
+        }
+    }
+
     let run = try_execute_client_event_handler_inner(
         state,
         client_id,
@@ -409,17 +595,21 @@ pub async fn try_execute_client_event_handler_with_privacy(
         event_description,
         event_data,
         private_payloads,
+        config,
+        fired.clone(),
     );
-    if private_payloads {
+    let result = if private_payloads {
         use tracing::instrument::WithSubscriber;
         run.with_subscriber(tracing::subscriber::NoSubscriber::default())
             .await
             .map_err(crate::utils::redact::hide_error_details)
     } else {
         run.await
-    }
+    }?;
+    Ok((result, fired))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn try_execute_client_event_handler_inner(
     state: &AppState,
     client_id: crate::state::ClientId,
@@ -427,8 +617,10 @@ async fn try_execute_client_event_handler_inner(
     event_description: &str,
     event_data: Option<serde_json::Value>,
     private_payloads: bool,
+    config: Option<crate::scripting::EventHandlerConfig>,
+    fired: Option<FiredFault>,
 ) -> Result<ClientEventHandlerResult> {
-    let Some(config) = state.get_client_event_handler_config(client_id).await else {
+    let Some(config) = config else {
         return Ok(ClientEventHandlerResult::FallbackToLlm { instruction: None });
     };
 
@@ -440,6 +632,45 @@ async fn try_execute_client_event_handler_inner(
         return Ok(ClientEventHandlerResult::FallbackToLlm { instruction: None });
     };
 
+    // A fault that decides the event by itself: the handler is not run.
+    if let Some(fault) = fired.as_ref().filter(|fault| fault.outcome.is_some()) {
+        hold_answer(fault.delay).await;
+        return match fault.outcome {
+            Some(Outcome::Fail(category)) => Err(anyhow::Error::new(FaultInjected {
+                category,
+                fired: fault.clone(),
+            })),
+            _ => Ok(ClientEventHandlerResult::Handled {
+                actions: Vec::new(),
+            }),
+        };
+    }
+
+    let outcome = dispatch_client_handler(
+        state,
+        client_id,
+        event_type_id,
+        event_description,
+        event_data,
+        private_payloads,
+        handler_type,
+    )
+    .await?;
+    // The client's own loop executes what is returned, so holding the return holds the answer.
+    hold_answer(fired.as_ref().and_then(|fault| fault.delay)).await;
+    Ok(outcome)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_client_handler(
+    state: &AppState,
+    client_id: crate::state::ClientId,
+    event_type_id: &str,
+    event_description: &str,
+    event_data: Option<serde_json::Value>,
+    private_payloads: bool,
+    handler_type: &EventHandlerType,
+) -> Result<ClientEventHandlerResult> {
     match handler_type {
         EventHandlerType::Llm { instruction } => Ok(ClientEventHandlerResult::FallbackToLlm {
             instruction: Some(instruction.to_string()),
@@ -646,6 +877,7 @@ async fn execute_script_handler(
     scope: Option<&str>,
     protocol: Option<&dyn Server>,
     private_payloads: bool,
+    hold: Option<std::time::Duration>,
 ) -> Result<EventHandlerResult> {
     // Get server info to build script input
     let server_info = state.get_server(server_id).await;
@@ -804,7 +1036,8 @@ async fn execute_script_handler(
                 )
                 .await;
 
-            // Execute the script's actions with server context
+            // Execute the script's actions with server context, after any injected delay
+            hold_answer(hold).await;
             let result = execute_actions_on_connection(
                 response.actions,
                 state,
@@ -848,6 +1081,7 @@ async fn execute_static_handler(
     actions: &[serde_json::Value],
     event_data: Option<&serde_json::Value>,
     protocol: Option<&dyn Server>,
+    hold: Option<std::time::Duration>,
 ) -> Result<EventHandlerResult> {
     debug!(
         "Static handler executing for event '{}' ({} actions)",
@@ -872,7 +1106,9 @@ async fn execute_static_handler(
         }
     };
 
-    // Execute the static actions with server context, and the connection for its own memory
+    // Execute the static actions with server context, and the connection for its own memory,
+    // after any injected delay
+    hold_answer(hold).await;
     let result = execute_actions_on_connection(
         actions,
         state,

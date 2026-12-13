@@ -36,6 +36,11 @@
 //!    formatting them as an offset-prefixed hex dump for another binary to parse
 //!    back is a second place to get the offsets wrong.
 //!
+//! The SYN and SYN-ACK carry an MSS option. Wireshark 5 reports a SYN with no TCP options
+//! at Warn severity ("Massive scanner detected (probably zmap)"), which failed every
+//! oracle test on the machine the day it was upgraded; no connecting stack sends one, so
+//! the handshake is made realistic rather than the message ignored.
+//!
 //! # What counts as a failure
 //!
 //! * any **Expert Info at Warn severity or above** on any packet — this is where
@@ -1159,16 +1164,28 @@ fn tcp_segment(
     flags: u8,
     payload: &[u8],
 ) -> Vec<u8> {
-    let mut seg = Vec::with_capacity(20 + payload.len());
+    // A SYN or SYN-ACK carries an MSS option, as every real stack's does. Wireshark 5 reports
+    // an option-less SYN at Warn severity as a scanner ("Massive scanner detected (probably
+    // zmap)"), and it is right to: no connecting stack sends one. 65 495 is an IPv4 loopback
+    // MSS, above the 32 KiB this oracle puts in one segment. The option is four bytes, so the
+    // header stays a whole number of 32-bit words.
+    let options: &[u8] = if flags & 0x02 != 0 {
+        &[2, 4, 0xff, 0xd7] // kind 2 (MSS), length 4, 65 495
+    } else {
+        &[]
+    };
+    let data_offset_words = (20 + options.len()) / 4;
+    let mut seg = Vec::with_capacity(20 + options.len() + payload.len());
     seg.extend_from_slice(&sport.to_be_bytes());
     seg.extend_from_slice(&dport.to_be_bytes());
     seg.extend_from_slice(&seq.to_be_bytes());
     seg.extend_from_slice(&ack.to_be_bytes());
-    seg.push(5 << 4); // data offset 5 words, no options
+    seg.push((data_offset_words as u8) << 4);
     seg.push(flags);
     seg.extend_from_slice(&65535u16.to_be_bytes()); // window
     seg.extend_from_slice(&[0, 0]); // checksum placeholder
     seg.extend_from_slice(&[0, 0]); // urgent pointer
+    seg.extend_from_slice(options);
     seg.extend_from_slice(payload);
     let mut buf = pseudo_header(src, dst, 6, seg.len());
     buf.extend_from_slice(&seg);

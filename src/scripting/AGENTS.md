@@ -60,7 +60,7 @@ it costs no model call, is reproducible, and returns in milliseconds.
 | `executor.rs` | Spawns the interpreter, feeds stdin, drains stdout/stderr, enforces the timeout |
 | `manager.rs` | Routes an event to a script when the config handles that context; falls back to LLM |
 | `types.rs` | `ScriptLanguage`, `ScriptConfig`, `ScriptSource`, `ScriptInput`, `ScriptResponse`, response parsing |
-| `event_handler.rs` | `EventHandler` / `EventHandlerType` (`llm` \| `script` \| `static` \| `manual`), pattern matching, and the optional `match` conditions on event fields (`matches_event`, `find_handler_for`) |
+| `event_handler.rs` | `EventHandler` / `EventHandlerType` (`llm` \| `script` \| `static` \| `manual`), pattern matching, the optional `match` conditions on event fields (`matches_event`, `find_handler_for`), and the optional `faults` a rule injects into its answers (`find_rule_for`; the faults themselves are `src/faults/mod.rs`) |
 | `environment.rs` | Detection, on first use, of which interpreters are installed |
 | `resident.rs` | Long-lived (persistent) script processes — opt-in `"resident": true`, keeps in-process state across events |
 | `highlight.rs` | Syntax highlighting of script source for the TUI |
@@ -252,6 +252,16 @@ template would be rewritten or rejected. The resolver borrows only the spelling.
 This closes the gap that forced request/response UDP protocols — DNS `query_id`,
 DHCP/BOOTP `xid`, SNMP `request-id`, STUN transaction id, NTP origin timestamp — to use a
 script handler purely to copy one integer.
+
+## Faults on a rule
+
+A rule may carry `faults` beside its handler, and they apply to whatever the handler is: a
+script whose rule has `{"delay_ms": 500}` still runs, and its actions are held half a second
+before they are executed; one whose rule fires a `drop` or a `fail` is **not run at all** for
+that event (no interpreter is spawned, and a resident script does not see the event). A script
+that fails falls back to the model as before, and the delay then holds the event before the
+model is asked. Keys, schedules, the transport faults and which servers honour them are in
+`src/faults/mod.rs` and `src/mcp_stdio/AGENTS.md` ("Fault injection").
 
 ## Concurrency notes
 

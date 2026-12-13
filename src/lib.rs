@@ -19,6 +19,7 @@ pub mod client;
 pub mod display;
 pub mod docs;
 pub mod events;
+pub mod faults;
 pub mod llm;
 pub mod logging;
 #[cfg(any(feature = "mcp-stdio", feature = "mcp-http"))]

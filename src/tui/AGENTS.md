@@ -39,7 +39,9 @@ grid** — every cell as wide as the widest label, as many per row as fit — an
 conversation on that connection**: one row per message in `←` and per message out `→`,
 oldest first, the latest few with an "… N earlier" row that lifts the cap, each row opening
 the full entry, then `[ send message ]`; `[ + <proto> client ]` at the foot), `rules` (each rule with delete /
-↑ / ↓ beside it and `+ add rule` below), `config` (each setting opens the form); a client
+↑ / ↓ beside it and `+ add rule` below; a rule that injects faults ends in `⚡` and their summary,
+`EventHandler::fault_marker`, and the routing editor carries a rule's `faults` through an edit
+unchanged, having no field for them), `config` (each setting opens the form); a client
 has `send` (its verbs) and `connections` (each attempt with its conversation and
 `[ send message ]`) instead of `peers`. `cards::payload_summary` turns a request or an
 action into the text that crossed the wire (`data`, `text`, `command`, `GET /path`, …)

@@ -653,6 +653,7 @@ fn a_rule_is_validated_against_the_recording_instance() {
         request: json!({"data": "bye", "encoding": "utf8"}),
         response: vec![json!({"type": "disconnect"})],
         answered_by: Some("model".into()),
+        fault: None,
     };
     let on_client = rule_export::derive_rules(&[entry(false)]);
     assert_eq!(on_client.rules.len(), 1, "{on_client:#?}");
@@ -681,6 +682,7 @@ fn a_header_that_decided_the_answer_stays_and_silence_is_skipped() {
             "headers": {"host": format!("127.0.0.1:{}", 4000 + id), "accept": accept}}),
         response: response.as_array().unwrap().clone(),
         answered_by: Some("model".into()),
+        fault: None,
     };
     let reply = |body: &str| json!([{"type": "send_http_response", "status": 200, "body": body}]);
     let derived = rule_export::derive_rules(&[
@@ -724,6 +726,7 @@ fn undeterminable_answers_are_reported_rather_than_guessed() {
         request,
         response: response.as_array().unwrap().clone(),
         answered_by: Some(by.into()),
+        fault: None,
     };
     let get = |path: &str| json!({"method": "GET", "path": path, "body": ""});
     let reply = |body: &str| json!([{"type": "send_http_response", "status": 200, "body": body}]);
