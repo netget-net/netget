@@ -1,9 +1,11 @@
 # Kafka Protocol E2E Test Documentation
 
-**Location**: `tests/server/kafka/e2e_test.rs`
-**Runtime**: ~1-2 s
-**LLM calls**: 7 (budget < 10)
-**Client library**: none — see below
+**Location**: `tests/server/kafka/` — this file opens with `e2e_test.rs` (the mocked round trip:
+~1-2 s, 7 LLM calls) and then takes each other file in turn.
+**Third-party clients**: kcat (librdkafka), Apache Kafka's Java client and franz-go, in
+`real_client_test.rs`, `flexible_versions_test.rs`, `consumer_group_test.rs` and
+`producer_options_test.rs`. Everything else speaks through `kafka-protocol`'s client-side
+codecs (`support.rs`), and none of those suites asks a model.
 
 ## How these tests avoid asserting NetGet against itself
 
@@ -110,13 +112,14 @@ Both tests end with `server.verify_mocks().await?` and `server.stop().await?`.
 
 ## Not covered
 
-- Any real client — in this file. See `real_client_test.rs` and `flexible_versions_test.rs`.
-- Compressed record batches from a real producer. The decoder path is NetGet's bounded
-  `inflate_bounded` for gzip, snappy, lz4 and zstd; `inflation_bound_test.rs` drives it with
-  `kafka-protocol`'s own encoder, not with a third-party producer.
-- `acks=0`, where the broker deliberately writes no response.
-- Consumer groups — in this file. See `consumer_group_test.rs` (three real clients) and
-  `group_protocol_test.rs` (every group API under the oracle).
+Each of these is covered elsewhere, not in `e2e_test.rs`:
+
+- Any real client: `real_client_test.rs` and `flexible_versions_test.rs`.
+- Compressed record batches and `acks=0` from a real producer: `producer_options_test.rs`
+  (kcat and the Java client). `inflation_bound_test.rs` drives the bounded decoder with
+  `kafka-protocol`'s own encoder.
+- Consumer groups: `consumer_group_test.rs` (three real clients) and `group_protocol_test.rs`
+  (every group API under the oracle).
 
 ## `connection_task_cleanup_test.rs` — teardown reaps what the connection owned
 
@@ -174,18 +177,20 @@ Four things about the invocation are load-bearing, and three of them cost a debu
   message, so `-K :` never splits a key off it: the first version of this test passed a temp
   file and the record arrived with `key: null` and a value of `order-1:{...}\n`, delimiter and
   trailing newline included. Line splitting and key splitting only happen on stdin.
-- **`-o 0`, an absolute offset, not `-o beginning`.** Resolving `beginning` needs ListOffsets,
-  which this broker does not implement — and an unsupported API key closes the connection
-  rather than erroring, so the symptom would be a hang, not a message.
+- **`-o 0`, an absolute offset, not `-o beginning`.** Resolving `beginning` is a ListOffsets
+  request, which raises a `kafka_list_offsets_request` this test's mock has no rule for.
+  (`consumer_group_test.rs` is where a real client's ListOffsets is answered.)
 - **`brokers` is omitted from `metadata_response`,** so the server advertises itself. librdkafka
   connects to the address the metadata names; a fabricated `localhost:9092` sends it somewhere
   that does not exist.
 - **`expect_at_least`, never `expect_calls`.** librdkafka refreshes metadata on its own schedule
   and each `kcat` run is a fresh client, so the metadata and fetch counts are not predictable.
 
-Still unproven here: compressed batches from a real producer, transactions, TLS/SASL, and
-multi-broker metadata. The Java client and franz-go are in `flexible_versions_test.rs`, below;
-consumer groups, kcat's included, are in `consumer_group_test.rs`.
+Not implemented, so unproven by any client: transactions and idempotent producers, TLS/SASL,
+groups of more than one member. Multi-broker metadata is the handler's to answer and no test
+drives a client across two brokers. The Java client and franz-go are in
+`flexible_versions_test.rs`, below; consumer groups, kcat's included, in
+`consumer_group_test.rs`; compressed and `acks=0` batches in `producer_options_test.rs`.
 
 ## Flexible versions (`flexible_versions_test.rs`)
 
@@ -225,8 +230,11 @@ dies with a stack overflow on the bomb.
 handler), `MAX_UNITS_PER_REQUEST` (64 partitions in one Produce all reach the handler; of 65,
 the 65th is answered -1 unasked), `MAX_RECORDS_PER_FETCH` (an answer of 1000 records is sent
 whole, of 1001 the first 1000) and `MIN_REQUEST_BYTES` (an 8-byte ApiVersions at an unsupported version is answered, a 7-byte
-request closes the connection), and `MAX_FETCH_PAYLOAD_BYTES` (below). What the handler was
-asked is read from the access log. The deadlines and the connection cap are in
+request closes the connection), `MAX_REQUEST_BYTES` (a request of exactly 100 MiB is read and
+answered, a size prefix one byte larger closes the connection before anything is read),
+`MAX_TRACE_HEX_BYTES` (the TRACE line of a 4 KiB frame holds all of it, of a larger one its
+first 4 KiB) and `MAX_FETCH_PAYLOAD_BYTES` (below). What the handler was asked is read from
+the access log. The deadlines and the connection cap are in
 `connection_bounds_test.rs`, the event-description bounds `MAX_EVENT_RECORDS` (20) and
 `MAX_EVENT_VALUE_BYTES` (1 024, text and hex) in `event_description_bound_test.rs`, and the
 group bounds in `group_bounds_test.rs`.
@@ -234,14 +242,15 @@ group bounds in `group_bounds_test.rs`.
 ## Stable condition 3: the fuzz target, and the bombs it carries
 
 Condition 2 is `e2e_test.rs`'s oracle (above). `fuzz/fuzz_targets/kafka_request.rs` drives
-the broker's decode path — `kafka-protocol`'s header and body decoders for the five APIs at the
-version the request names, decode → encode → decode asserted equal (except a body carrying
+the broker's decode path — `kafka-protocol`'s header and body decoders for all twelve APIs the
+broker accepts, at the version the request names, decode → encode → decode asserted equal (except a body carrying
 an unknown tagged field whose tag is 2^31 or more: `kafka-protocol` keys it by a negative `i32`,
 counts it when encoding and does not write it, so the re-encoding does not decode — the crate's
 defect, which the broker cannot reach because it never encodes a request; found by this target
 on 13 November 2026, kept in the corpus as `apiversions_v3_tag_past_i32_max`), and for Produce
 `kafka::decode_record_batches`, each batch a second time with its CRC-32C fixed so the search
-reaches the decompressors (a legacy message gets its CRC-32 fixed the same way). Its corpus carries `produce_v2_legacy_nesting_bomb` (above) and `produce_gzip_inflation_bomb`, a 64 KiB gzip batch
+reaches the decompressors (a legacy message gets its CRC-32 fixed the same way), and for
+JoinGroup each protocol's metadata through `kafka::groups::subscription_topics`. Its corpus carries `produce_v2_legacy_nesting_bomb` (above) and `produce_gzip_inflation_bomb`, a 64 KiB gzip batch
 of 64 MiB of zeros. Writing it is what showed that `kafka-protocol`'s gzip, zstd and lz4
 decompressors have no output bound, so the broker inflated that batch in full;
 `MAX_INFLATED_PRODUCE_BYTES` (16 MiB per request, MESSAGE_TOO_LARGE past it; the reasoning for
@@ -252,8 +261,14 @@ request's batches. The same file pins `MAX_PRODUCE_RECORDS` (100 000 records per
 MESSAGE_TOO_LARGE past it) uncompressed and gzip: exactly the bound taken, one record more
 refused at no cost to the budget, the bound shared across batches, and a header declaring
 `i32::MAX` records — more than its bytes can hold — refused as corrupt before the batch is
-decoded (its CRC is deliberately wrong, so only the screen's own error can pass). Rebuilt and run 300 s on 13 November 2026 (`-s none`, macOS, from the 14 seeds): 78 434 executions, clean, peak RSS 1.1 GB. The run before it, on 1 November 2026: 5 510 executions, no crash, peak
-RSS 841 MB.
+decoded (its CRC is deliberately wrong, so only the screen's own error can pass). The corpus
+also has a seed per group API, size lies on a JoinGroup's protocol and subscription-topic
+counts, and two Produce seeds in snappy-java's stream framing, all written by
+`fuzz/seed_corpus.py`. Run 300 s on 7 December 2026 from a **dev** (unoptimized) instrumented
+build (`cargo fuzz build --dev -s none`; a release build of the whole library does not finish
+inside a 90-minute build slot on this machine), from the 25 seeds: 7 161 executions, no crash,
+443 new units, peak RSS 511 MB. Earlier runs, release builds: 13 November 2026 from 14 seeds,
+78 434 executions, clean, peak RSS 1.1 GB; 1 November 2026, 5 510 executions, no crash.
 
 ## Consumer groups against real clients (`consumer_group_test.rs`)
 
@@ -267,11 +282,26 @@ consume **offset 1**: it asked where the group was and fetched from there, so a 
 acknowledged commits and lost them fails it. librdkafka commits on close, so for kcat the
 resume is the client-side evidence.
 
+**Heartbeat, for kcat and the Java client** (`JavaPeer.java ... linger <id>`): a member
+joins with a 6 s session timeout and a 1 s heartbeat interval. An OffsetCommit and a SyncGroup
+refresh a session too (as in Kafka's own coordinator), and kcat was seen committing with
+`enable.auto.commit=false` alone, so the test waits until the member has gone 2 s
+without either, then requires it to still hold its group 9 s later — a newcomer's JoinGroup is
+answered `GROUP_MAX_SIZE_REACHED` — with no commit or SyncGroup in between (asserted), so only
+its Heartbeats can have refreshed the session. Then its process is killed, so no LeaveGroup is sent, and once the
+session runs out the newcomer is admitted. franz-go is not in this pair: the two clients
+already cover the verb, and the group tests above run franz-go through every other one.
+
 The handler is a python script that plays the offset store (a JSON file in a temp dir) —
 the broker stores nothing. The access log is read for what the broker decoded: a join from
 each run with `subscribed_topics` decoded from the member's subscription, the commit's offset,
-member and generation, and an OffsetFetch naming the partition. Every peer is mandatory
-(`kcat` on `PATH`, `NETGET_KAFKA_PEERS` for the other two).
+member and generation, an OffsetFetch naming the partition and a ListOffsets for it. SyncGroup
+and LeaveGroup are answered by Rust and raise no event, so the broker's status lines
+(`support::broker_with_status`) are read for them: an accepted SyncGroup and a LeaveGroup from
+each of the two runs. FindCoordinator is implied (a client joins no group without it).
+Heartbeat is not counted per client: the broker logs heartbeats to its file only, and whether
+a short run sends one at all is up to the client's heartbeat interval. Every peer is mandatory (`kcat` on `PATH`,
+`NETGET_KAFKA_PEERS` for the other two).
 
 ## The group APIs on the wire (`group_protocol_test.rs`)
 
@@ -297,7 +327,10 @@ Both sides of each: session timeout 5 999 / 6 000 and 1 800 000 / 1 800 001 ms; 
 256 bytes on JoinGroup, OffsetFetch and OffsetCommit; 1 024 live groups taken, the 1 025th
 COORDINATOR_NOT_AVAILABLE and taken once a group is left; OffsetFetch and ListOffsets
 describing 64 partitions and answering the 65th -1 unasked, partition 1 024 asked and 1 025 /
--1 answered 3; a member kept by heartbeats and expired after its session timeout of silence.
+-1 answered 3; a member kept by heartbeats and expired after its session timeout of silence;
+a JoinGroup offering 64 protocols with 64 subscribed topics described whole and one offering 65
+of each described to its first 64 (with `subscribed_topic_count` 65); a 64-character client id
+kept whole in the member id and a 65-character one cut to 64.
 The handlers are static rules, so a thousand joins cost no script processes.
 
 ## Connection bounds (`connection_bounds_test.rs`)
@@ -324,4 +357,27 @@ the broker sees it; that is why the payload bound is half of it.
 described to the handler and answered from it; of 1 025 the handler is told 1 024 and the
 last is answered -1 unasked. Then 200 000 topics in one request (about 2 MB) must all be
 answered within 15 s — the answer used to look each undescribed topic up in the answer built
-so far, which is quadratic.
+so far, which is quadratic: with the bound and the hash set removed the request took about
+34 minutes. Both tests were checked by that removal.
+
+## Compressed batches and `acks=0` from real producers (`producer_options_test.rs`)
+
+kcat and the Java client (`JavaPeer.java ... produce <codec> <acks> <value>`) each produce a
+record in gzip, snappy, lz4 and zstd, and one with `acks=0`, through
+`tests/helpers/recording_relay.rs` — the handler's Metadata answer names the relay as the
+broker, so every connection a client opens crosses it. For each codec the test decodes the
+client's own Produce request off the relay and asserts its batch carries that codec in its
+attributes and was answered, and that the handler was shown the value inflated; the Java
+client also reports the offset the broker gave it. For `acks=0` the handler is asked (the event
+says `acks` 0) and no frame with that request's correlation id comes back.
+
+Snappy is the one codec the two clients frame differently. librdkafka writes one raw snappy
+block; the Java client writes snappy-java's stream format, which the test asserts it saw. The
+broker read only the raw form until this file was written, so every snappy batch from a Java
+producer was answered `CORRUPT_MESSAGE`. `inflation_bound_test.rs` holds the stream form
+directly: a multi-block batch decodes to the same record as the raw form, blocks inflating to
+exactly the budget in total are taken and one byte more is refused, a block cut short is
+corrupt, and a raw snappy decoder cannot read the stream form at all.
+
+The Java client's codecs come from Kafka's own `libs/` (snappy-java, lz4-java, zstd-jni), which
+`install_peers.py` already unpacks.

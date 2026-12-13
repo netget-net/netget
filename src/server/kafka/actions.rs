@@ -976,12 +976,13 @@ impl Protocol for KafkaProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
-            // Beta since September 2026: librdkafka -- a separate C implementation, not the
-            // kafka-protocol crate this server frames with -- completes a produce and a fetch
-            // against it, and so do Apache Kafka's Java client and franz-go. Not Stable: the
-            // other five conditions have not been worked through, and consumer groups do not
-            // work at all (see notes).
-            .state(DevelopmentState::Beta)
+            // Stable since 13 December 2026, measured against the six conditions in the root
+            // AGENTS.md; src/server/kafka/AGENTS.md ("Maturity: the six conditions") has the
+            // evidence for each, and the one open item (a request decodes to many times its
+            // size) a reviewer should weigh. The rating covers the surface this broker
+            // implements, which is a subset of Kafka: no transactions, no idempotent
+            // producers, no groups of more than one member.
+            .state(DevelopmentState::Stable)
             .well_known_port(9092)
             .implementation(
                 "kafka-protocol v0.14 wire format. Implements ApiVersions v0-3 (answered by Rust), \
@@ -1009,14 +1010,19 @@ impl Protocol for KafkaProtocol {
                  FindCoordinator, JoinGroup with MEMBER_ID_REQUIRED, SyncGroup, OffsetFetch, \
                  ListOffsets, Fetch, OffsetCommit and LeaveGroup, twice in one group — the Java \
                  client and franz-go read their commit back with OffsetFetch, and every client's \
-                 second process resumes from the offset its first committed. None is \
+                 second process resumes from the offset its first committed; kcat and the Java \
+                 client also hold a group on Heartbeats alone past the session timeout. kcat \
+                 and the Java client produce gzip, snappy, lz4 and zstd batches and acks=0 \
+                 (producer_options_test.rs); the Java client's snappy is snappy-java's stream \
+                 framing, which the broker refused as corrupt until this pass. None is \
                  #[ignore]d; all fail rather than skip. Also the pcap oracle over every API, \
                  pre-flexible and flexible (e2e_test.rs, group_protocol_test.rs), and every \
-                 declared bound on both sides (request_bounds_test.rs, group_bounds_test.rs, \
-                 connection_bounds_test.rs, event_description_bound_test.rs, \
-                 inflation_bound_test.rs). UNPROVEN: groups of more than one member (refused \
-                 GROUP_MAX_SIZE_REACHED), compressed batches from a real producer, acks=0, \
-                 transactions, TLS/SASL, multi-broker metadata. FUZZ: \
+                 declared bound on both sides, each checked by removing it \
+                 (request_bounds_test.rs, group_bounds_test.rs, connection_bounds_test.rs, \
+                 event_description_bound_test.rs, metadata_topic_bound_test.rs, \
+                 inflation_bound_test.rs, topic_id_cache_test.rs). UNPROVEN: groups of more \
+                 than one member (refused GROUP_MAX_SIZE_REACHED), transactions, TLS/SASL, \
+                 multi-broker metadata. FUZZ: \
                  fuzz/fuzz_targets/kafka_request.rs drives every request decoder the broker uses, \
                  decode_record_batches (CRC fixed up so the decompressors are reached) and the \
                  JoinGroup subscription decoder, with a legacy nesting bomb and a gzip inflation \
@@ -1035,9 +1041,10 @@ impl Protocol for KafkaProtocol {
                  records and no offsets: a Fetch returns only what the model supplies for that \
                  request, and an OffsetFetch only the offsets the model names (it is told every \
                  commit). Rust keeps only group membership (member id, generation, last \
-                 heartbeat; at most 1024 groups). When the model returns no usable action the \
-                 client gets UNKNOWN_SERVER_ERROR (-1) in the correct response type, never a \
-                 fabricated success.",
+                 heartbeat; at most 1024 groups). A Fetch is answered at once, never held for \
+                 max_wait_ms. When the model returns no usable action the client gets \
+                 UNKNOWN_SERVER_ERROR (-1) in the correct response type, never a fabricated \
+                 success.",
             )
             .max_inbound_bytes(crate::server::kafka::MAX_REQUEST_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Last(crate::protocol::metadata::SESSION_HISTORY_ENTRIES))

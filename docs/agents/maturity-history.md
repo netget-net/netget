@@ -17,7 +17,8 @@ python3 scripts/beta_evidence_table.py --all      # every protocol
 python3 scripts/beta_evidence_table.py --check    # counts; exit 1 on a defective Beta
 ```
 
-Re-derived 21 November 2026: 11 Stable, 64 Beta, 211 Experimental servers.
+Re-derived 21 November 2026: 11 Stable, 64 Beta, 211 Experimental servers; `kafka` went
+Stable on 13 December 2026, which makes it 12 Stable and 63 Beta.
 
 Contents: Stable (who holds it, the coap fuzz target, the six conditions, what the passes
 found, the two-client Betas, the three demotions) · Beta (the October and November
@@ -26,8 +27,8 @@ Incomplete.
 
 ## Stable
 
-**Stable** — **eleven as of 13 November 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
-`doh`, `etcd`, `postgresql`, `websocket` and `mqtt`.** Before
+**Stable** — **twelve as of 13 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
+`doh`, `etcd`, `postgresql`, `websocket`, `mqtt` and `kafka`.** Before
 16 September 2026 there were none, and three protocols had held the rating and lost it, each
 for the same reason: nobody had said what it required, so "Stable" meant whoever set it felt
 good about the code. The bar below is what replaced that, and these eleven are the ones
@@ -227,6 +228,24 @@ re-verified — from Stable; `dot`, `doh`, `etcd`, `postgresql`, `websocket`, `m
   overflow that killed the process — and the fuzz target's header claiming Kafka requests do
   not nest; compressed legacy wrappers are refused before the decoder now, and the corpus
   carries the 20 000-level bomb.
+  **`kafka` went Stable on 13 December 2026**, once it had consumer groups for the clients to
+  commit through: FindCoordinator, JoinGroup, SyncGroup, Heartbeat, LeaveGroup, OffsetFetch
+  and ListOffsets, with every group limited to one member (`GROUP_MAX_SIZE_REACHED` for a
+  second, as Kafka does at `group.max.size=1`) and committed offsets held by the handler, not
+  the broker. kcat, the Java client and franz-go each run twice in one group and the second
+  process resumes from the first's commit (`tests/server/kafka/consumer_group_test.rs`).
+  Condition 1 was again true of a sample: no client had sent a compressed batch, used
+  `acks=0`, or been shown to send a Heartbeat. Writing that test found **every snappy batch
+  from the Java client answered `CORRUPT_MESSAGE`** — snappy-java frames its output in a stream
+  format (`\x82SNAPPY\0`, then length-prefixed blocks) and the broker read only librdkafka's
+  raw block; with the stream form disabled the Java client's snappy produce fails. Condition 4 found an 8 MiB fetch-payload bound that no script, static rule or
+  operator answer could reach (each is held to 8 MiB of JSON first; it is 4 MiB now), and a
+  Metadata request whose undescribed topics were looked up quadratically — 200 000 topics in
+  one 2 MB request held a worker for about 34 minutes of a debug build (`MAX_METADATA_TOPICS`,
+  1 024, and a hash set now). Still open, and in `src/server/kafka/AGENTS.md`: a request
+  decodes to many times its wire size inside the 100 MiB cap. The fuzz run that satisfied
+  condition 3 was a dev (unoptimized) instrumented build, because a release fuzz build of the
+  whole library does not finish inside a 90-minute build slot on this machine.
 
 `grpc` was in this list as a two-client Beta and is no longer one: its expanded streaming
 scope is Experimental. It gained the oracle (grpcurl's success and error calls) and
