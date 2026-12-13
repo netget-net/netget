@@ -628,6 +628,11 @@ pub fn wire_for(protocol: &str) -> Wire {
         ),
         "lldp" => with_note(raw("ether proto 0x88cc", "lldp"), L2_ETHER_ONLY_NOTE),
         "eapol" => with_note(raw("ether proto 0x888e", "eapol"), L2_ETHER_ONLY_NOTE),
+        // Discovery on EtherType 0x8863, the PPP session on 0x8864.
+        "pppoe" => with_note(
+            raw("ether proto 0x8863 or ether proto 0x8864", "pppoed || pppoes"),
+            L2_ETHER_ONLY_NOTE,
+        ),
         // DCP and the cyclic RT frames ride EtherType 0x8892; PNIO-CM is DCE/RPC on UDP 34964,
         // which `pn_io` claims by interface UUID once `dcerpc` recognises the datagram.
         "profinet" => with_note(

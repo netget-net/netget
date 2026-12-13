@@ -1186,6 +1186,13 @@ jobs:
       #       and SSUBSCRIBE and SPUBLISH are Redis 7.0 commands that jammy's 6.0.16 redis-cli
       #       does not hold a subscription open for. It passes, BLOCKING, in `Test (suites)` on
       #       ubuntu-24.04 through server::redis::, beside the four above.
+      #   pppoe::real_client_test, client/pppoe::real_server_test
+      #       Not yet run here. The peers (pppd 2.5 with the kernel PPPoE driver, rp-pppoe 4's
+      #       pppoe and pppoe-server) run in a container built by
+      #       tests/server/pppoe/peer/install.sh that needs /dev/ppp from a rootful runtime and
+      #       must reach the host's loopback (host.containers.internal); a runner's bridge
+      #       network cannot reach 127.0.0.1, so this needs the runtime set up for it first.
+      #       They pass locally on macOS through a rootful podman machine connection.
       - name: Real-client evidence (advisory groups)
         id: evidence-advisory
         if: ${{ !cancelled() && steps.evidence-build.outcome == 'success' }}
@@ -1197,7 +1204,8 @@ jobs:
           failed=""
           for filter in \
             redis::resp3_test redis::pubsub_test redis::cluster_test redis::keys_oracle_test \
-            redis::verb_coverage_test client/redis::cluster_real_server_test ; do
+            redis::verb_coverage_test client/redis::cluster_real_server_test \
+            pppoe::real_client_test client/pppoe::real_server_test ; do
             echo "::group::$filter"
             .github/scripts/run-evidence-group.sh advisory "$filter" || failed="$failed $filter"
             echo "::endgroup::"
