@@ -298,6 +298,7 @@ export const protocolStacks = [
     ["torrent-peer", "ETH>IP>TCP>BitTorrent-PeerWire"],
     ["torrent-tracker", "ETH>IP>TCP>HTTP>BitTorrent-Tracker"],
     ["tr069", "ETH>IP>TCP>HTTP>CWMP"],
+    ["tsa", "ETH>IP>TCP>HTTP>TSA"],
     ["tuntap", "TUN/TAP>IP"],
     ["turn", "ETH>IP>UDP>STUN/TURN"],
     ["turn", "ETH>IP>UDP>TURN"],

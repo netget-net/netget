@@ -207,6 +207,8 @@ pub mod acme;
 
 pub mod ocsp;
 
+pub mod tsa;
+
 pub mod fix;
 
 pub mod wamp;

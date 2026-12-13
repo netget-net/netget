@@ -9448,6 +9448,7 @@ dependencies = [
  "chacha20poly1305",
  "chrono",
  "clap",
+ "cms",
  "coap",
  "coap-lite",
  "cosmic-text",

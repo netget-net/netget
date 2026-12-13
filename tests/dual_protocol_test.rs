@@ -91,6 +91,7 @@ fn golden_duals_map() {
         "DICOM",
         "ACME",
         "OCSP",
+        "TSA",
         "FIX",
         "WAMP",
         "RTMP",

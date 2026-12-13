@@ -3018,7 +3018,7 @@ jobs:
 
   pki-pairs:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'pki-pairs')
-    name: OCSP responder and client with OpenSSL, GnuTLS and pyca/cryptography
+    name: OCSP and RFC 3161 TSA, both roles, with OpenSSL, GnuTLS, pyca/cryptography and rfc3161-client
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -3030,11 +3030,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: protocol-pairs-${{ github.job }}
-      - name: Install the independent peers (OpenSSL, GnuTLS, pyca/cryptography) and the fixture compiler
+      - name: Install the independent peers (OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client) and the fixture compiler
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends protobuf-compiler openssl gnutls-bin
           python3 -m pip install --disable-pip-version-check -r tests/server/ocsp/peer-requirements.txt
+          python3 tests/server/tsa/install_peers.py "$RUNNER_TEMP/tsa-peers" | tee "$RUNNER_TEMP/tsa-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/tsa-env" >> "$GITHUB_ENV"
           openssl version
           ocsptool --version | head -1
       - name: Both roles with mandatory independent peers and bounds
@@ -3042,7 +3044,9 @@ jobs:
           set -euo pipefail
           for filter in \
             ocsp:: \
-            client/ocsp::; do
+            client/ocsp:: \
+            tsa:: \
+            client/tsa::; do
             case "$filter" in
               client/*) target=client; filter=${filter#client/} ;;
               *) target=server ;;
