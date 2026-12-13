@@ -1820,14 +1820,16 @@ impl EventHandler {
             // `event_data_contains` (or a misspelt `match`) makes a rule meant for some events
             // answer all of them. Refuse it, as the serde form of `EventHandler` does.
             if let Some(object) = handler_json.as_object() {
-                if let Some(unknown) = object
-                    .keys()
-                    .find(|key| !matches!(key.as_str(), "event_pattern" | "match" | "handler"))
-                {
+                if let Some(unknown) = object.keys().find(|key| {
+                    !matches!(
+                        key.as_str(),
+                        "event_pattern" | "match" | "handler" | "faults"
+                    )
+                }) {
                     anyhow::bail!(
                         "Unknown key '{}' in an event handler; a handler has `event_pattern`, \
-                         an optional `match` (event field paths to the values they must equal) \
-                         and `handler`",
+                         an optional `match` (event field paths to the values they must equal), \
+                         `handler`, and optional `faults` to inject into its answers",
                         unknown
                     );
                 }
@@ -1976,8 +1978,29 @@ impl EventHandler {
                 ),
             };
 
-            config
-                .add_handler(EventHandler::new(event_pattern, handler_type).with_match(data_match));
+            // Optional faults to inject into the rule's answers. Unknown keys, values out of
+            // range and transport faults this protocol cannot honour are refused here, naming
+            // the key, rather than accepted and ignored.
+            let faults = match handler_json.get("faults") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(value) => {
+                    let faults = crate::faults::FaultSet::parse(value).map_err(|e| {
+                        anyhow::anyhow!(
+                            "Invalid 'faults' in the event handler for {}: {}",
+                            describe_pattern(&event_pattern),
+                            e
+                        )
+                    })?;
+                    validate_transport_faults(&event_pattern, &faults, owner)?;
+                    Some(faults)
+                }
+            };
+
+            config.add_handler(
+                EventHandler::new(event_pattern, handler_type)
+                    .with_match(data_match)
+                    .with_faults(faults),
+            );
         }
 
         Ok(config)
@@ -2828,6 +2851,88 @@ pub enum HandlerOwner<'a> {
     Server(&'a str),
     /// A client of this protocol (any name the client registry resolves).
     Client(&'a str),
+}
+
+/// The servers a rule's transport faults can act on: those that declare
+/// `.transport_faults()` in their `metadata()`.
+pub fn transport_fault_protocols() -> Vec<String> {
+    let mut names: Vec<String> = crate::protocol::server_registry::registry()
+        .all_protocols()
+        .into_iter()
+        .filter(|(_, protocol)| protocol.metadata().transport_faults)
+        .map(|(name, _)| name.to_ascii_lowercase())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Refuse a transport fault (`reset`, `truncate_bytes`, `slow_drip`) on anything but a server
+/// whose protocol declares it can honour one. The connection's bytes travel on a path shared
+/// code sees only where the protocol wrapped its stream for it, so anywhere else the fault
+/// would be accepted and do nothing.
+fn validate_transport_faults(
+    pattern: &crate::scripting::EventPattern,
+    faults: &crate::faults::FaultSet,
+    owner: Option<HandlerOwner<'_>>,
+) -> Result<()> {
+    let keys = faults.transport_keys();
+    let Some(key) = keys.first() else {
+        return Ok(());
+    };
+    let supported = || {
+        let names = transport_fault_protocols();
+        if names.is_empty() {
+            "no server in this build".to_string()
+        } else {
+            names.join(", ")
+        }
+    };
+    let everywhere = "delay_ms, delay_ms_range, drop and fail work on every protocol";
+    match owner {
+        Some(HandlerOwner::Server(protocol_name)) => {
+            let protocol = crate::protocol::server_registry::registry()
+                .resolve(protocol_name)
+                .ok();
+            if protocol
+                .as_ref()
+                .is_some_and(|protocol| protocol.metadata().transport_faults)
+            {
+                return Ok(());
+            }
+            let name = protocol_name.to_ascii_lowercase();
+            anyhow::bail!(
+                "Invalid 'faults' in the event handler for {}: '{}' is a transport fault and \
+                 the {} server cannot honour it (its bytes do not pass through the fault \
+                 seam). Transport faults ({}) are supported by: {}. {}.",
+                describe_pattern(pattern),
+                key,
+                name,
+                crate::faults::TRANSPORT_FAULT_KEYS.join(", "),
+                supported(),
+                everywhere
+            )
+        }
+        Some(HandlerOwner::Client(protocol_name)) => anyhow::bail!(
+            "Invalid 'faults' in the event handler for {}: '{}' is a transport fault, and \
+             transport faults ({}) act on a server's connections; the {} client cannot honour \
+             one. {}.",
+            describe_pattern(pattern),
+            key,
+            crate::faults::TRANSPORT_FAULT_KEYS.join(", "),
+            protocol_name,
+            everywhere
+        ),
+        None => anyhow::bail!(
+            "Invalid 'faults' in the event handler for {}: '{}' is a transport fault, which \
+             only some servers can honour ({}), and these handlers were parsed without saying \
+             which protocol they are for. {}.",
+            describe_pattern(pattern),
+            key,
+            supported(),
+            everywhere
+        ),
+    }
 }
 
 /// Render an event pattern for an error message.

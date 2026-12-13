@@ -163,6 +163,32 @@ targeted stress runs.** If a test hangs, fix the hang rather than serializing th
 
 `./test-e2e.sh <protocol>` runs mocked; `./test-e2e.sh --use-ollama <protocol>` uses a real model.
 
+## The pcap oracle and a new tshark
+
+`tests/helpers/pcap_oracle.rs` wraps a test's bytes in a hand-built Ethernet/IP/TCP capture and
+fails on any tshark Expert Info at Warn or above; `tests/capture_pcap_test.rs` holds NetGet's own
+capture writer (`src/capture/pcap.rs`) to the same rule. **Both rules move with Wireshark.**
+Wireshark 5.0 added a scanner heuristic that reports a SYN with no TCP options as "(Probable)
+Massive scanner detected (probably zmap)" at Warn, and the day it was installed every oracle
+test failed on packet #1 — on every branch, with no change in NetGet. The synthetic SYN and
+SYN-ACK in both places now carry an MSS option (65 495, an IPv4 loopback MSS above any segment
+either writes), which is what a real handshake has. Wireshark 5 still raises a Note that the SYN
+has no SACK-permitted option; Notes are reported, not failed.
+
+When an oracle test fails on a frame the test did not write — packet #1 is the helper's own SYN
+— check `tshark --version` before suspecting the protocol, and make the synthetic frames more
+realistic rather than ignoring the new message: Wireshark is reporting something a real capture
+would not contain.
+
+The second Wireshark 5 change could not be met that way. The RADIUS dissector decodes a
+request's User-Password with `radius.shared_secret`, and tshark 5.0.0 ignores the preference:
+`-o radius.shared_secret:<secret>` is accepted, `-G currentprefs` still shows it empty, and the
+decode comes out as exactly `MD5("" + authenticator)` XOR the ciphertext, reported at Warn
+("non-UTF8, shared secret may be incorrect"). The Warn is on the test's own Access-Request, so
+`tests/server/radius/e2e_test.rs` marks the request `.peer_input_is_context()` and the server's
+reply is still judged in full. Do not add a preference knob to the oracle for this until a
+tshark is shown to honour it; one that does nothing is worse than none.
+
 ## Terminal (PTY) tests
 
 `tests/terminal_snapshot/` drives the real binary through a pty. Four traps cost a full debugging

@@ -235,6 +235,8 @@ impl Protocol for RedisProtocol {
             .max_inbound_bytes(crate::server::redis::MAX_PENDING_FRAME_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Last(crate::protocol::metadata::SESSION_HISTORY_ENTRIES))
             .batching(crate::protocol::metadata::BatchingMode::Unsupported)
+            // Every connection is wrapped with `CapturedStream::with_fault_slot` (mod.rs).
+            .transport_faults()
             .build()
     }
     fn description(&self) -> &'static str {

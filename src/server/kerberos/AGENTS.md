@@ -24,6 +24,14 @@ the service (`client_known`, `service_known`), `preauth` (`verified`/`none`), th
 expiry for TGS, and the configured ceilings. **No key, password, salt or nonce is ever in an
 event**, and no action parameter can carry one.
 
+`kerberos_as_request` is declared `EventType::decision_only`: it is offered its three answers and
+no memory or log action, and the prompt has no memory section. Replaying the AS-REQ prompt over
+120 seeds, llama3.1:8b refused a user it was told to refuse 119 times either way (one ticket
+issued with memory on offer, one without), and issued a ticket under "accept any login" 40 of
+40 both ways (`eval-results/2026-11-18-decision-only/`). `kerberos_tgs_request` is not
+declared: it is a service-ticket policy question about an already authenticated client, and
+was not measured.
+
 - `kerberos_issue_ticket {lifetime_secs?, renewable?, renewable_lifetime_secs?, forwardable?,
   proxiable?, ok_as_delegate?}` — every field narrows. Flags you do not set are not granted.
 - `kerberos_require_preauth` — KDC_ERR_PREAUTH_REQUIRED with PA-ETYPE-INFO2 (salt per enctype).

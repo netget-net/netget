@@ -37,7 +37,7 @@ pub fn access_log_line(entry: &AccessLogEntry, now_ms: u64, with_owner: bool) ->
         String::new()
     };
     format!(
-        "- **#{}** [{}s ago]{} {} — {} → {}{}\n",
+        "- **#{}** [{}s ago]{} {} — {} → {}{}{}\n",
         entry.id,
         age,
         owner,
@@ -49,7 +49,51 @@ pub fn access_log_line(entry: &AccessLogEntry, now_ms: u64, with_owner: bool) ->
             .as_deref()
             .map(|by| format!(" (answered by {by})"))
             .unwrap_or_default(),
+        entry
+            .fault
+            .as_ref()
+            .map(|fault| format!(" ⚡ fault injected: {}", describe_fault(fault)))
+            .unwrap_or_default(),
     )
+}
+
+/// An access-log entry's `fault` on one line: `delay 3000ms, fail (overloaded)`.
+pub fn describe_fault(fault: &serde_json::Value) -> String {
+    let fired: Vec<String> = fault
+        .get("fired")
+        .and_then(|kinds| kinds.as_array())
+        .map(|kinds| {
+            kinds
+                .iter()
+                .filter_map(|kind| kind.as_str())
+                .map(|kind| match kind {
+                    "delay" => match fault.get("delay_ms").and_then(|ms| ms.as_u64()) {
+                        Some(ms) => format!("delay {ms}ms"),
+                        None => "delay".to_string(),
+                    },
+                    "fail" => match fault.get("fail").and_then(|category| category.as_str()) {
+                        Some(category) => format!("fail ({category})"),
+                        None => "fail".to_string(),
+                    },
+                    "truncate" => match fault.get("truncate_bytes").and_then(|n| n.as_u64()) {
+                        Some(n) => format!("truncate after {n} bytes"),
+                        None => "truncate".to_string(),
+                    },
+                    "slow_drip" => match fault.get("slow_drip").and_then(|rate| rate.as_u64()) {
+                        Some(rate) => format!("slow drip {rate} B/s"),
+                        None => "slow drip".to_string(),
+                    },
+                    "not_applied" => "transport fault not applied (no connection)".to_string(),
+                    other => other.to_string(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if fired.is_empty() {
+        fault.to_string()
+    } else {
+        fired.join(", ")
+    }
 }
 
 /// One handler as an operator reads it: `pattern → kind: detail`.
@@ -97,10 +141,14 @@ pub fn handlers_section(config: Option<&EventHandlerConfig>) -> String {
     let mut out = String::from("\n### Event handlers (first match wins)\n\n");
     for (index, handler) in handlers.iter().enumerate() {
         out.push_str(&format!(
-            "{}. `{}` → {}\n",
+            "{}. `{}` → {}{}\n",
             index + 1,
             handler.describe(),
-            describe_handler_type(&handler.handler)
+            describe_handler_type(&handler.handler),
+            match &handler.faults {
+                Some(faults) => format!(" — injects faults: {}", faults.summary()),
+                None => String::new(),
+            }
         ));
     }
     if !handlers

@@ -14,7 +14,11 @@ Rust serves, without the handler:
   `WWW-Authenticate: Basic`. Sessions expire after `session_timeout_secs` (1800) of inactivity;
   `GET`/`DELETE` on them; 64 at most. HTTP Basic goes through the same login event, and an
   accepted credential is remembered (keyed hash) for the session timeout. `auth: none` turns
-  authentication off.
+  authentication off. `redfish_login` is declared `EventType::decision_only`: it is offered
+  accept and reject and no memory or log action, and the prompt has no memory section.
+  Replaying the login prompt over 40 seeds, llama3.1:8b decided 40 of 40 correctly under
+  "accepts any login" and under an instruction refusing the user, with those actions on offer
+  and without (`eval-results/2026-11-18-decision-only/`).
 - TaskService: a `redfish_task` answer creates a task (202, `Location` = task monitor,
   `Retry-After`); the monitor answers 202 while it runs and the operation's own answer (the
   task's `result`, or 204) once `complete_after_secs` (2) pass; `Tasks/{id}` shows its state and

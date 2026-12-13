@@ -5,8 +5,9 @@
 //! The handler answers every command on the control connection and supplies every listing and
 //! file. The server owns the mechanics: the data-connection setup verbs (`PASV`, `EPSV`,
 //! `PORT`, `EPRT`), `TYPE`/`MODE`/`STRU` and `REST` are answered here (`data.rs`), as are
-//! `ABOR` and FTPS's `AUTH TLS`/`PBSZ`/`PROT` (`tls.rs`), and a transfer's `150` ... `226`
-//! sequence is written around the handler's payload.
+//! `ABOR` and FTPS's `AUTH TLS`/`PBSZ`/`PROT`/`CCC` (`tls.rs`), and a transfer's `150` ...
+//! `226` sequence is written around the handler's payload. With `implicit_tls` the control
+//! connection is TLS from its first byte.
 
 pub mod actions;
 pub mod control;
@@ -46,8 +47,7 @@ impl FtpServer {
         first_byte_timeout_secs: Option<u64>,
         idle_timeout_secs: Option<u64>,
         data_limits: data::DataLimits,
-        tls_config: Arc<rustls::ServerConfig>,
-        require_tls: bool,
+        tls_settings: tls::TlsSettings,
     ) -> Result<SocketAddr> {
         // Both bounds are tunable because their right value is a property of who is on the
         // other end, which only the operator knows. The defaults serve NetGet's own FTP client
@@ -58,8 +58,10 @@ impl FtpServer {
             data: data_limits,
             // Passive listeners bind the host the server was configured with, never wider.
             bind_ip: listen_addr.ip(),
-            tls: tokio_rustls::TlsAcceptor::from(tls_config),
-            require_tls,
+            tls: tokio_rustls::TlsAcceptor::from(tls_settings.config),
+            require_tls: tls_settings.require_tls,
+            implicit_tls: tls_settings.implicit,
+            allow_ccc: tls_settings.allow_ccc,
         };
         let listener =
             crate::server::socket_helpers::create_reusable_tcp_listener(listen_addr).await?;
@@ -217,13 +219,32 @@ struct SessionConfig {
     bind_ip: std::net::IpAddr,
     /// FTPS: the control connection after `AUTH TLS`, data connections after `PROT P`.
     tls: tokio_rustls::TlsAcceptor,
-    /// `require_tls`: nothing but [`ALLOWED_BEFORE_TLS`] before `AUTH TLS`, and no transfer
-    /// without `PROT P`.
+    /// `require_tls`: nothing but [`ALLOWED_BEFORE_TLS`] before `AUTH TLS`, no transfer
+    /// without `PROT P`, and no `CCC`.
     require_tls: bool,
+    /// `implicit_tls`: the control connection is TLS from its first byte.
+    implicit_tls: bool,
+    /// `allow_ccc`: `CCC` may return the control connection to clear text.
+    allow_ccc: bool,
 }
 
 /// `require_tls` when the server is started without it: FTPS is offered, not demanded.
 pub const REQUIRE_TLS_DEFAULT: bool = false;
+
+/// `implicit_tls` when the server is started without it: explicit FTPS (`AUTH TLS`), which is
+/// what RFC 4217 defines. Implicit FTPS predates it, was never standardised, and is what IANA's
+/// port 990 (`ftps`) is registered for; a server that should speak it is started with
+/// `implicit_tls` and, usually, port 990.
+pub const IMPLICIT_TLS_DEFAULT: bool = false;
+
+/// `allow_ccc` when the server is started without it: `CCC` is refused with `534`.
+///
+/// RFC 4217 §5 makes `CCC` optional for the server, and §15.3 (pointing at RFC 2228's CCC
+/// section) is the reason not to offer it by default: once the control connection is clear,
+/// every later command and reply can be read and altered on the path, which is the attack FTPS
+/// exists to stop. What `CCC` is for is a NAT or firewall that must read `PORT`/`PASV`, which
+/// only the operator knows is on the path, so it is the operator who turns it on.
+pub const ALLOW_CCC_DEFAULT: bool = false;
 
 /// What a client may send before `AUTH TLS` when the server requires TLS: the upgrade itself,
 /// and the commands a client uses to find out that it should (RFC 4217 §11.1 has the server
@@ -235,6 +256,21 @@ const TLS_REQUIRED: &[u8] = b"530 This server requires TLS: send AUTH TLS first\
 
 /// The refusal for a transfer whose data connection would be clear text (RFC 4217 §9: 521).
 const PROT_REQUIRED: &[u8] = b"521 Data connections must be protected: send PBSZ 0 and PROT P\r\n";
+
+/// `CCC` on a control connection that is not TLS (RFC 4217 §5: 533).
+const CCC_NOT_TLS: &[u8] = b"533 CCC needs a TLS control connection\r\n";
+
+/// `CCC` on a server that requires TLS (RFC 4217 §5: 534, "does not wish to allow the control
+/// connection to be cleared").
+const CCC_TLS_REQUIRED: &[u8] =
+    b"534 Request denied for policy reason: this server requires TLS on the control connection\r\n";
+
+/// `CCC` on a server not started with `allow_ccc` (RFC 4217 §5: 534).
+const CCC_NOT_ALLOWED: &[u8] =
+    b"534 Request denied for policy reason: CCC is not allowed on this server\r\n";
+
+/// `CCC` accepted. Sent inside TLS, before the `close_notify` (RFC 4217 §5).
+const CCC_ACCEPTED: &[u8] = b"200 CCC: the control connection continues in clear text\r\n";
 
 /// Read TCP urgent data in line with the rest of the control connection.
 ///
@@ -509,7 +545,42 @@ impl FtpSession {
             local: stream.local_addr()?,
             peer: stream.peer_addr()?,
         };
-        let (read_half, write_half) = tokio::io::split(MaybeTls::Plain(stream));
+        let stream = if config.implicit_tls {
+            // Implicit FTPS: the client's first bytes are a ClientHello. A peer that connects
+            // and never sends one is the connected-and-silent peer `first_byte_timeout_secs`
+            // exists for, so that bound covers the handshake. There is no clear text to refuse
+            // it in, so a failed or missing handshake closes the connection.
+            let log = Log::new(Some(&status_tx));
+            let bound = config.deadlines.first_byte;
+            match tokio::time::timeout(bound, config.tls.accept(stream)).await {
+                Ok(Ok(tls)) => {
+                    log.info(format!(
+                        "FTP connection {connection_id} decision=tls_established (implicit \
+                         FTPS: the control connection is TLS from its first byte)"
+                    ));
+                    MaybeTls::Tls(Box::new(tls))
+                }
+                Ok(Err(e)) => {
+                    log.warn(format!(
+                        "FTP connection {connection_id} decision=refused_tls_handshake \
+                         (implicit FTPS: {e}); closing"
+                    ));
+                    return Ok(());
+                }
+                Err(_) => {
+                    log.warn(format!(
+                        "FTP connection {connection_id} decision=refused_tls_handshake \
+                         (implicit FTPS: no handshake within {}s of connecting); closing",
+                        bound.as_secs()
+                    ));
+                    return Ok(());
+                }
+            }
+        } else {
+            MaybeTls::Plain(stream)
+        };
+        let control_tls = stream.is_tls();
+        let (read_half, write_half) = tokio::io::split(stream);
         let write_half = Arc::new(Mutex::new(ControlWriter(Some(write_half))));
 
         let peer_rx = crate::server::peer_support::register_peer_channel(
@@ -531,6 +602,7 @@ impl FtpSession {
         let result = async {
             Self::send_greeting(
                 &write_half,
+                control_tls,
                 connection_id,
                 server_id,
                 &llm_client,
@@ -594,8 +666,10 @@ impl FtpSession {
     }
 
     /// Send FTP greeting (220 response)
+    #[allow(clippy::too_many_arguments)]
     async fn send_greeting<W>(
         write_half: &Arc<Mutex<W>>,
+        tls: bool,
         connection_id: crate::server::connection::ConnectionId,
         server_id: crate::state::ServerId,
         llm_client: &OllamaClient,
@@ -613,7 +687,7 @@ impl FtpSession {
             &FTP_COMMAND_EVENT,
             serde_json::json!({
                 "command": "CONNECTION_ESTABLISHED",
-                "tls": false,
+                "tls": tls,
                 "answer_with": actions::answer_with_for_command("CONNECTION_ESTABLISHED"),
             }),
         );
@@ -848,6 +922,13 @@ impl FtpSession {
         let deadlines = config.deadlines;
         let log = Log::new(Some(status_tx));
         let mut data_state = data::DataState::default();
+        if config.implicit_tls {
+            // The control connection is already TLS, and data connections start protected as
+            // after `PROT P` (pure-ftpd's implicit mode starts at `CPL_PRIVATE`); a client may
+            // still send `PBSZ 0` and `PROT P`, or `PROT C`, as over explicit FTPS.
+            data_state.control_tls = true;
+            data_state.protect = true;
+        }
 
         let mut answered_one = false;
         loop {
@@ -990,6 +1071,24 @@ impl FtpSession {
                     connection_id,
                 )
                 .await?;
+                continue;
+            }
+            if verb == data::Verb::Ccc {
+                let keep_going = Self::answer_ccc(
+                    command,
+                    &mut reader,
+                    write_half,
+                    &mut data_state,
+                    &config,
+                    app_state,
+                    server_id,
+                    connection_id,
+                    &log,
+                )
+                .await?;
+                if !keep_going {
+                    return Ok(());
+                }
                 continue;
             }
             if verb == data::Verb::Auth {
@@ -1215,9 +1314,17 @@ impl FtpSession {
                 b"504 AUTH mechanism not supported; use AUTH TLS\r\n",
             ))
         } else if data_state.control_tls {
+            // ProFTPD's mod_tls answers a second AUTH, an implicit-TLS connection's included,
+            // "503 Unwilling to accept second AUTH": renegotiating is TLS's business, not FTP's.
             Some(refuse(
                 "refused_sequence",
                 b"503 The control connection is already TLS\r\n",
+            ))
+        } else if data_state.cleared {
+            // After CCC (ProFTPD: "534 Unwilling to accept security parameters").
+            Some(refuse(
+                "refused_sequence",
+                b"534 AUTH is not accepted after CCC\r\n",
             ))
         } else if reader.has_pending() {
             // The client must wait for the 234 before its ClientHello; bytes already here
@@ -1287,6 +1394,163 @@ impl FtpSession {
                      decision=refused_tls_handshake (no handshake within {}s of the 234); \
                      closing",
                     idle.as_secs()
+                ));
+                Ok(false)
+            }
+        }
+    }
+
+    /// `CCC` (RFC 4217 §5): answer `200` inside TLS, shut the TLS session down with
+    /// `close_notify` both ways, and carry on in clear text on the same socket, with data
+    /// connections still protected as `PROT` set them. `533` when the control connection is not
+    /// TLS; `534` when the server requires TLS or was not started with `allow_ccc`.
+    /// `Ok(false)` when the connection is to close: the shutdown failed, or the client neither
+    /// closed TLS nor sent a clear-text command within `idle_timeout_secs`.
+    #[allow(clippy::too_many_arguments)]
+    async fn answer_ccc(
+        command: &str,
+        reader: &mut ControlReader,
+        write_half: &Arc<Mutex<ControlWriter>>,
+        data_state: &mut data::DataState,
+        config: &SessionConfig,
+        app_state: &AppState,
+        server_id: crate::state::ServerId,
+        connection_id: crate::server::connection::ConnectionId,
+        log: &Log<'_>,
+    ) -> Result<bool> {
+        let refusal: Option<(&str, &[u8])> = if !data_state.control_tls {
+            Some(("refused_ccc_not_tls", CCC_NOT_TLS))
+        } else if config.require_tls {
+            Some(("refused_ccc_policy", CCC_TLS_REQUIRED))
+        } else if !config.allow_ccc {
+            Some(("refused_ccc_policy", CCC_NOT_ALLOWED))
+        } else if reader.has_pending() {
+            // Whatever the client sent behind CCC was sent inside TLS, and the 200 has not
+            // told it yet to switch: the bytes belong to neither side of the change.
+            Some((
+                "refused_sequence",
+                b"503 Nothing may follow CCC before its reply\r\n",
+            ))
+        } else {
+            None
+        };
+        let refuse = |decision: &str, reply: &[u8]| {
+            log.info(format!(
+                "FTP {command:?} on connection {connection_id} decision={decision} ({})",
+                String::from_utf8_lossy(reply).trim_end()
+            ));
+        };
+        if let Some((decision, reply)) = refusal {
+            refuse(decision, reply);
+            Self::write_out(write_half, reply, app_state, server_id, connection_id).await?;
+            return Ok(true);
+        }
+
+        // The writer stays locked until the socket is clear text again, so the dashboard's peer
+        // task cannot write into the shutdown.
+        let mut writer = write_half.lock().await;
+        let (Some(write), Some(read)) = (writer.0.take(), reader.take_half()) else {
+            return Err(anyhow::anyhow!(
+                "FTP connection {connection_id}: control halves missing at CCC"
+            ));
+        };
+        let mut session = match read.unsplit(write) {
+            MaybeTls::Tls(session) => session,
+            plain @ MaybeTls::Plain(_) => {
+                let (read, write) = tokio::io::split(plain);
+                writer.0 = Some(write);
+                reader.put_half(read);
+                return Err(anyhow::anyhow!(
+                    "FTP connection {connection_id}: CCC on a clear-text socket marked TLS"
+                ));
+            }
+        };
+        // Plaintext rustls has decrypted and the reader has not taken: a command pipelined
+        // behind CCC, refused as above.
+        let buffered = session
+            .get_mut()
+            .1
+            .process_new_packets()
+            .map(|state| state.plaintext_bytes_to_read())
+            .unwrap_or(0);
+        if buffered > 0 {
+            let (read, write) = tokio::io::split(MaybeTls::Tls(session));
+            writer.0 = Some(write);
+            reader.put_half(read);
+            drop(writer);
+            let reply: &[u8] = b"503 Nothing may follow CCC before its reply\r\n";
+            refuse("refused_sequence", reply);
+            Self::write_out(write_half, reply, app_state, server_id, connection_id).await?;
+            return Ok(true);
+        }
+
+        {
+            use tokio::io::AsyncWriteExt;
+            session.write_all(CCC_ACCEPTED).await?;
+            session.flush().await?;
+        }
+        app_state
+            .update_connection_stats(
+                server_id,
+                connection_id,
+                None,
+                Some(CCC_ACCEPTED.len() as u64),
+                None,
+                Some(1),
+            )
+            .await;
+
+        // The client's next move is its close_notify or its next command, so the
+        // between-commands bound is the one a client that makes neither runs into.
+        let idle = config.deadlines.idle;
+        match tls::clear_control(*session, idle).await {
+            tls::Cleared::Clear {
+                tcp,
+                leftover,
+                close_notify,
+            } => {
+                let (read, write) = tokio::io::split(MaybeTls::Plain(tcp));
+                writer.0 = Some(write);
+                reader.put_half(read);
+                reader.unread_raw(&leftover);
+                data_state.control_tls = false;
+                data_state.cleared = true;
+                let how = if close_notify {
+                    "close_notify both ways"
+                } else {
+                    "the client sent no close_notify of its own"
+                };
+                log.info(format!(
+                    "FTP {command:?} on connection {connection_id} decision=tls_cleared (200, \
+                     {how}; the control connection is clear text, data connections stay \
+                     {})",
+                    if data_state.protect {
+                        "protected"
+                    } else {
+                        "clear"
+                    }
+                ));
+                Ok(true)
+            }
+            tls::Cleared::Closed => {
+                log.info(format!(
+                    "FTP {command:?} on connection {connection_id} decision=tls_cleared (200; \
+                     the client closed the connection)"
+                ));
+                Ok(false)
+            }
+            tls::Cleared::TimedOut => {
+                log.warn(format!(
+                    "FTP {command:?} on connection {connection_id} decision=refused_tls_close \
+                     (no close_notify and no command within {}s of the 200); closing",
+                    idle.as_secs()
+                ));
+                Ok(false)
+            }
+            tls::Cleared::Failed(why) => {
+                log.warn(format!(
+                    "FTP {command:?} on connection {connection_id} decision=refused_tls_close \
+                     ({why}); closing"
                 ));
                 Ok(false)
             }

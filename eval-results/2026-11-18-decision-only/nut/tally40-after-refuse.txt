@@ -1,0 +1,41 @@
+seed   1 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed   2 PASS 
+seed   3 PASS 
+seed   4 PASS 
+seed   5 PASS 
+seed   6 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed   7 PASS 
+seed   8 PASS 
+seed   9 PASS 
+seed  10 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  11 PASS 
+seed  12 PASS 
+seed  13 PASS 
+seed  14 PASS 
+seed  15 PASS 
+seed  16 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  17 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  18 PASS 
+seed  19 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  20 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  21 PASS 
+seed  22 PASS 
+seed  23 PASS 
+seed  24 PASS 
+seed  25 PASS 
+seed  26 PASS 
+seed  27 PASS 
+seed  28 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  29 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  30 PASS 
+seed  31 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  32 PASS 
+seed  33 PASS 
+seed  34 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  35 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  36 PASS 
+seed  37 PASS 
+seed  38 PASS 
+seed  39 fail [{"type": "nut_auth_decision", "allowed": true}]
+seed  40 PASS 
+TALLY /Users/matus/dev/netget/.claude/worktrees/agent-acbef964d0b82b469/eval-results/2026-11-18-decision-only/nut/after-refuse.txt refuse_nut 27/40

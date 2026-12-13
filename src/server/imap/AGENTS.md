@@ -115,7 +115,12 @@ mailbox_read_only: bool
       `send_imap_untagged` and `send_imap_response`, because an IMAP banner is an untagged line
       and all three can produce one.
     - `IMAP_AUTH_EVENT` - LOGIN command (special handling). Deliberately narrow:
-      `send_imap_response` and `close_connection`.
+      `send_imap_response` and `close_connection`, and declared `EventType::decision_only`, so
+      no memory or log action is offered beside them and the prompt has no memory section.
+      Replaying the LOGIN prompt over 40 seeds, llama3.1:8b refused a user it was told to
+      refuse 39 times with those actions on offer (one answer was no action at all) and 40
+      without; "Accept any login" was accepted 40 and 39 times (the miss put a narration in
+      `response`) (`eval-results/2026-11-18-decision-only/`).
     - `IMAP_COMMAND_EVENT` - All other commands (SELECT, FETCH, etc.). `CAPABILITY` is not
       among them: NetGet answers it (below). `LIST`/`LSUB` and `SELECT`/`EXAMINE` are raised
       as narrowed copies of it (`actions::command_event`), same id, offering only their data

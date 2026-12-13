@@ -518,6 +518,8 @@ impl Protocol for OspfClientProtocol {
             // Packets are handled one by one inside the client's read loop.
             batching: BatchingMode::Unsupported,
             search_terms: &[],
+            // Transport faults act on a server's connections.
+            transport_faults: false,
         }
     }
     fn description(&self) -> &'static str {

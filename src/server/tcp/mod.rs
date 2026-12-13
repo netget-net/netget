@@ -256,9 +256,15 @@ impl TcpServer {
                         }
 
                         // Split stream. Wrapped first, so packet capture sees every byte
-                        // either half carries (`src/capture/`).
+                        // either half carries (`src/capture/`), and a rule's transport
+                        // faults can act on what is written (`src/faults/`).
                         let stream = crate::capture::tcp::CapturedStream::server(
                             &app_state, server_id, stream,
+                        )
+                        .with_fault_slot(
+                            &app_state,
+                            server_id,
+                            connection_id,
                         );
                         let (read_half, write_half) = tokio::io::split(stream);
                         let write_half_arc = Arc::new(Mutex::new(write_half));
