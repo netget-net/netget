@@ -332,6 +332,7 @@ pub mod bfd;
 pub mod capnp_rpc;
 pub mod clickhouse;
 pub mod consul;
+pub mod dap;
 pub mod dbus;
 pub mod epp;
 pub mod ethercat;

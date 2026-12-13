@@ -1142,6 +1142,8 @@ pub mod clickhouse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod consul;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod dap;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod dbus;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod diameter;

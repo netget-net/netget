@@ -706,6 +706,8 @@ pub mod capnp_rpc;
 pub mod clickhouse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod consul;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dap;
 pub mod db2;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dbus;

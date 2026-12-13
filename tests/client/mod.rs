@@ -240,6 +240,7 @@ pub mod bfd;
 pub mod capnp_rpc;
 pub mod clickhouse;
 pub mod consul;
+pub mod dap;
 pub mod db2;
 pub mod dbus;
 pub mod epp;
