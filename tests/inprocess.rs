@@ -72,6 +72,7 @@ mod event_handler_config_rejection_test;
 mod event_handler_validation_test;
 mod event_logger_test;
 mod fail_open_action_defaults_test;
+mod fault_injection_test;
 mod feedback_actions_test;
 mod fuzz_crash_regression_test;
 mod gnmi_bounds_test;
