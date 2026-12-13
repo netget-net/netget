@@ -107,8 +107,18 @@ pub static CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     .with_parameters(vec![
         parameter("remote_addr", "string", "Server address and port", true),
         parameter("server_name", "string", "The server's name, or empty", true),
-        parameter("server_version", "string", "The server's version, or empty", true),
-        parameter("features", "array", "The features the server advertises, as the request parameter names them", true),
+        parameter(
+            "server_version",
+            "string",
+            "The server's version, or empty",
+            true,
+        ),
+        parameter(
+            "features",
+            "array",
+            "The features the server advertises, as the request parameter names them",
+            true,
+        ),
     ])
     .with_actions(actions())
 });
@@ -147,10 +157,30 @@ pub static DIAGNOSTICS_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         request_action().example,
     )
     .with_parameters(vec![
-        parameter("uri", "string", "The document the diagnostics are for", true),
-        parameter("version", "number", "The document version they are for (0 when the server did not say)", true),
-        parameter("total", "number", "How many diagnostics the server sent; the event carries at most 50", true),
-        parameter("diagnostics", "array", "Each {line, character, end_line, end_character, severity, message, code, source}", true),
+        parameter(
+            "uri",
+            "string",
+            "The document the diagnostics are for",
+            true,
+        ),
+        parameter(
+            "version",
+            "number",
+            "The document version they are for (0 when the server did not say)",
+            true,
+        ),
+        parameter(
+            "total",
+            "number",
+            "How many diagnostics the server sent; the event carries at most 50",
+            true,
+        ),
+        parameter(
+            "diagnostics",
+            "array",
+            "Each {line, character, end_line, end_character, severity, message, code, source}",
+            true,
+        ),
     ])
     .with_actions(actions())
 });
@@ -256,11 +286,8 @@ pub fn request(v: &Value) -> Result<Request> {
         Kind::CodeAction => {
             let (line, character) = position()?;
             let end_line = number(v, "end_line")?.unwrap_or(line);
-            let end_character = number(v, "end_character")?.unwrap_or(if end_line == line {
-                character
-            } else {
-                0
-            });
+            let end_character =
+                number(v, "end_character")?.unwrap_or(if end_line == line { character } else { 0 });
             ensure!(
                 (end_line, end_character) >= (line, character),
                 "the range ends before it starts"
@@ -296,7 +323,10 @@ pub fn request(v: &Value) -> Result<Request> {
 pub fn check(v: &Value) -> Result<()> {
     match v["type"].as_str() {
         Some("lsp_open_document") => {
-            ensure!(!text(v, "uri", MAX_NAME_BYTES)?.is_empty(), "uri must not be empty");
+            ensure!(
+                !text(v, "uri", MAX_NAME_BYTES)?.is_empty(),
+                "uri must not be empty"
+            );
             text(v, "language_id", 64)?;
             text(v, "text", MAX_DOCUMENT_BYTES)?;
         }

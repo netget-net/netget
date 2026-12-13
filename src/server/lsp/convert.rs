@@ -52,7 +52,9 @@ impl<'a> Target<'a> {
             None => match self.uri {
                 Some(uri) => Ok(uri.to_string()),
                 None if self.validating => Ok(String::new()),
-                None => bail!("uri is required here: there is no request whose document it could default to"),
+                None => bail!(
+                    "uri is required here: there is no request whose document it could default to"
+                ),
             },
         }
     }
@@ -111,7 +113,10 @@ fn list<'v>(action: &'v Value, key: &str) -> Result<&'v Vec<Value>> {
         .get(key)
         .and_then(Value::as_array)
         .with_context(|| format!("{key} must be an array"))?;
-    ensure!(items.len() <= MAX_ITEMS, "{key} has more than {MAX_ITEMS} entries");
+    ensure!(
+        items.len() <= MAX_ITEMS,
+        "{key} has more than {MAX_ITEMS} entries"
+    );
     Ok(items)
 }
 
@@ -175,17 +180,60 @@ fn kind(entry: &Value, table: &[&str], fallback: Option<u32>) -> Result<Option<u
 
 /// `CompletionItemKind`, in the specification's order starting at 1.
 const COMPLETION_KINDS: [&str; 25] = [
-    "text", "method", "function", "constructor", "field", "variable", "class", "interface",
-    "module", "property", "unit", "value", "enum", "keyword", "snippet", "color", "file",
-    "reference", "folder", "enum_member", "constant", "struct", "event", "operator",
+    "text",
+    "method",
+    "function",
+    "constructor",
+    "field",
+    "variable",
+    "class",
+    "interface",
+    "module",
+    "property",
+    "unit",
+    "value",
+    "enum",
+    "keyword",
+    "snippet",
+    "color",
+    "file",
+    "reference",
+    "folder",
+    "enum_member",
+    "constant",
+    "struct",
+    "event",
+    "operator",
     "type_parameter",
 ];
 
 /// `SymbolKind`, in the specification's order starting at 1.
 const SYMBOL_KINDS: [&str; 26] = [
-    "file", "module", "namespace", "package", "class", "method", "property", "field",
-    "constructor", "enum", "interface", "function", "variable", "constant", "string", "number",
-    "boolean", "array", "object", "key", "null", "enum_member", "struct", "event", "operator",
+    "file",
+    "module",
+    "namespace",
+    "package",
+    "class",
+    "method",
+    "property",
+    "field",
+    "constructor",
+    "enum",
+    "interface",
+    "function",
+    "variable",
+    "constant",
+    "string",
+    "number",
+    "boolean",
+    "array",
+    "object",
+    "key",
+    "null",
+    "enum_member",
+    "struct",
+    "event",
+    "operator",
     "type_parameter",
 ];
 const SYMBOL_KIND_VARIABLE: u32 = 13;
@@ -204,11 +252,17 @@ pub fn completion(action: &Value) -> Result<Value> {
     let mut items = Vec::new();
     for entry in list(action, "items")? {
         if let Value::String(label) = entry {
-            ensure!(!label.is_empty() && label.len() <= MAX_NAME_BYTES, "a completion label must be 1 to {MAX_NAME_BYTES} bytes");
+            ensure!(
+                !label.is_empty() && label.len() <= MAX_NAME_BYTES,
+                "a completion label must be 1 to {MAX_NAME_BYTES} bytes"
+            );
             items.push(json!({"label": label}));
             continue;
         }
-        ensure!(entry.is_object(), "each completion item must be an object or a label string");
+        ensure!(
+            entry.is_object(),
+            "each completion item must be an object or a label string"
+        );
         let label = required(entry, "label", MAX_NAME_BYTES)?;
         ensure!(!label.is_empty(), "a completion label must not be empty");
         let mut item = Map::new();
@@ -249,7 +303,10 @@ pub fn locations(action: &Value, target: &Target) -> Result<Value> {
 }
 
 fn symbol(entry: &Value, target: &Target, depth: usize, budget: &mut usize) -> Result<Value> {
-    ensure!(depth <= MAX_SYMBOL_DEPTH, "symbols nest deeper than {MAX_SYMBOL_DEPTH}");
+    ensure!(
+        depth <= MAX_SYMBOL_DEPTH,
+        "symbols nest deeper than {MAX_SYMBOL_DEPTH}"
+    );
     ensure!(*budget > 0, "more than {MAX_ITEMS} symbols");
     *budget -= 1;
     let (line, character, end_line, end_character) = span(entry, target, true)?;
@@ -371,7 +428,10 @@ pub fn code_actions(action: &Value, target: &Target) -> Result<Value> {
             item.insert("isPreferred".into(), json!(preferred));
         }
         if entry.get("edits").is_some_and(|v| !v.is_null()) {
-            item.insert("edit".into(), workspace_edit(list(entry, "edits")?, target)?);
+            item.insert(
+                "edit".into(),
+                workspace_edit(list(entry, "edits")?, target)?,
+            );
         }
         out.push(Value::Object(item));
     }
@@ -424,7 +484,9 @@ pub fn diagnostics(action: &Value, target: &Target, source: &str) -> Result<(Str
         });
         match entry.get("code") {
             None | Some(Value::Null) => {}
-            Some(code @ Value::String(s)) if s.len() <= MAX_NAME_BYTES => item["code"] = code.clone(),
+            Some(code @ Value::String(s)) if s.len() <= MAX_NAME_BYTES => {
+                item["code"] = code.clone()
+            }
             Some(code) if code.is_i64() || code.is_u64() => item["code"] = code.clone(),
             Some(_) => bail!("a diagnostic's code must be a short string or an integer"),
         }
@@ -478,12 +540,20 @@ pub fn feature_list(values: &[Value]) -> Result<Vec<String>> {
 
 /// A list of completion trigger characters.
 pub fn trigger_list(values: &[Value]) -> Result<Vec<String>> {
-    ensure!(values.len() <= 32, "more than 32 completion trigger characters");
+    ensure!(
+        values.len() <= 32,
+        "more than 32 completion trigger characters"
+    );
     values
         .iter()
         .map(|value| {
-            let s = value.as_str().context("each trigger character must be a string")?;
-            ensure!(s.chars().count() == 1, "each trigger character must be one character");
+            let s = value
+                .as_str()
+                .context("each trigger character must be a string")?;
+            ensure!(
+                s.chars().count() == 1,
+                "each trigger character must be one character"
+            );
             Ok(s.to_string())
         })
         .collect()

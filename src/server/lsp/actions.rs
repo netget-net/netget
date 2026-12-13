@@ -153,7 +153,9 @@ pub fn action(
         "lsp_show_message" => {
             LogTemplate::new().with_info("-> LSP showMessage {level} {preview(message,80)}")
         }
-        "lsp_publish_diagnostics" => LogTemplate::new().with_info("-> LSP publishDiagnostics {uri}"),
+        "lsp_publish_diagnostics" => {
+            LogTemplate::new().with_info("-> LSP publishDiagnostics {uri}")
+        }
         _ => LogTemplate::new().with_info(format!("-> LSP {name}")),
     };
     ActionDefinition {
@@ -172,9 +174,19 @@ fn hover_result() -> ActionDefinition {
         "lsp_hover_result",
         "Answer a hover with the text the editor shows.",
         vec![
-            parameter("contents", "string", "The hover text (Markdown unless format says otherwise)", true),
-            parameter("format", "string", "How the editor renders contents; markdown when omitted", false)
-                .with_choices(["markdown", "plaintext"]),
+            parameter(
+                "contents",
+                "string",
+                "The hover text (Markdown unless format says otherwise)",
+                true,
+            ),
+            parameter(
+                "format",
+                "string",
+                "How the editor renders contents; markdown when omitted",
+                false,
+            )
+            .with_choices(["markdown", "plaintext"]),
         ],
         json!({"type":"lsp_hover_result","contents":"**add**(a, b) -> int\n\nReturns the sum of a and b."}),
     )
@@ -352,10 +364,25 @@ fn position_parameters() -> Vec<Parameter> {
     let mut parameters = document_parameters();
     parameters.extend([
         parameter("line", "number", "Zero-based line of the cursor", true),
-        parameter("character", "number", "Zero-based column of the cursor, in UTF-16 code units", true),
+        parameter(
+            "character",
+            "number",
+            "Zero-based column of the cursor, in UTF-16 code units",
+            true,
+        ),
         parameter("line_text", "string", "The text of that line", true),
-        parameter("word", "string", "The identifier under the cursor, or empty", true),
-        parameter("context", "array", "The lines around the cursor: each {line, text}", true),
+        parameter(
+            "word",
+            "string",
+            "The identifier under the cursor, or empty",
+            true,
+        ),
+        parameter(
+            "context",
+            "array",
+            "The lines around the cursor: each {line, text}",
+            true,
+        ),
     ]);
     parameters
 }
@@ -364,9 +391,19 @@ fn text_parameters() -> Vec<Parameter> {
     let mut parameters = document_parameters();
     parameters.extend([
         parameter("version", "number", "The document's version", true),
-        parameter("line_count", "number", "How many lines the document has", true),
+        parameter(
+            "line_count",
+            "number",
+            "How many lines the document has",
+            true,
+        ),
         parameter("text", "string", "The document's text, cut at 16 KiB", true),
-        parameter("truncated", "boolean", "True when text is only the beginning of the document", true),
+        parameter(
+            "truncated",
+            "boolean",
+            "True when text is only the beginning of the document",
+            true,
+        ),
     ]);
     parameters
 }
@@ -411,9 +448,24 @@ pub static HOVER_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 pub static COMPLETION_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     let mut parameters = position_parameters();
     parameters.extend([
-        parameter("prefix", "string", "The text of the line before the cursor", true),
-        parameter("trigger_kind", "string", "invoked (typed or asked for), trigger_character, or incomplete (a re-ask)", true),
-        parameter("trigger_character", "string", "The character that triggered it, or empty", true),
+        parameter(
+            "prefix",
+            "string",
+            "The text of the line before the cursor",
+            true,
+        ),
+        parameter(
+            "trigger_kind",
+            "string",
+            "invoked (typed or asked for), trigger_character, or incomplete (a re-ask)",
+            true,
+        ),
+        parameter(
+            "trigger_character",
+            "string",
+            "The character that triggered it, or empty",
+            true,
+        ),
     ]);
     request_event(
         "lsp_completion",
@@ -434,7 +486,12 @@ pub static DEFINITION_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 
 pub static REFERENCES_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     let mut parameters = position_parameters();
-    parameters.push(parameter("include_declaration", "boolean", "Whether the declaration itself should be listed", true));
+    parameters.push(parameter(
+        "include_declaration",
+        "boolean",
+        "Whether the declaration itself should be listed",
+        true,
+    ));
     request_event(
         "lsp_references",
         "The editor asks for every reference to the symbol under the cursor.",
@@ -456,7 +513,12 @@ pub static FORMATTING_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     let mut parameters = text_parameters();
     parameters.extend([
         parameter("tab_size", "number", "The editor's tab size", true),
-        parameter("insert_spaces", "boolean", "True when the editor indents with spaces", true),
+        parameter(
+            "insert_spaces",
+            "boolean",
+            "True when the editor indents with spaces",
+            true,
+        ),
     ]);
     request_event(
         "lsp_formatting",
@@ -484,7 +546,12 @@ pub static CODE_ACTION_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 
 pub static RENAME_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     let mut parameters = position_parameters();
-    parameters.push(parameter("new_name", "string", "The name the user typed", true));
+    parameters.push(parameter(
+        "new_name",
+        "string",
+        "The name the user typed",
+        true,
+    ));
     request_event(
         "lsp_rename",
         "The editor asks to rename the symbol under the cursor.",

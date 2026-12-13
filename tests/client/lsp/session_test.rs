@@ -73,7 +73,11 @@ async fn netget_server(params: Value) -> (AppState, ServerId, String) {
 }
 
 /// A client whose every event is answered by `handlers` (none of them the model).
-pub async fn client_with(remote: String, handlers: Vec<Value>, params: Value) -> (AppState, ClientId) {
+pub async fn client_with(
+    remote: String,
+    handlers: Vec<Value>,
+    params: Value,
+) -> (AppState, ClientId) {
     let state = AppState::new_with_options(false, "http://127.0.0.1:1".into());
     let (tx, _) = mpsc::unbounded_channel();
     let id = ClientForm {
@@ -201,16 +205,29 @@ async fn sync_requests_and_events_against_netget() {
 
     // The handshake happened in Rust; the connected event says what the server offers.
     let connected = wait_event(&state, id, &["lsp_connected"]).await.to_string();
-    assert!(connected.contains(r#""server_name":"session-ls""#), "{connected}");
+    assert!(
+        connected.contains(r#""server_name":"session-ls""#),
+        "{connected}"
+    );
     assert!(
         connected.contains(r#""features":["hover","completion","definition","references","document_symbol","formatting","code_action","rename"]"#),
         "{connected}"
     );
 
     // Opening a document sends its text; the server's diagnostics come back as an event.
-    let opened = send(&state, id, json!({"type":"lsp_open_document","uri":URI,"language_id":"python","text":TEXT})).await;
-    assert!(matches!(opened, ClientSendOutcome::Sent { .. }), "{opened:?}");
-    let diagnostics = wait_event(&state, id, &["lsp_diagnostics", "TODO found"]).await.to_string();
+    let opened = send(
+        &state,
+        id,
+        json!({"type":"lsp_open_document","uri":URI,"language_id":"python","text":TEXT}),
+    )
+    .await;
+    assert!(
+        matches!(opened, ClientSendOutcome::Sent { .. }),
+        "{opened:?}"
+    );
+    let diagnostics = wait_event(&state, id, &["lsp_diagnostics", "TODO found"])
+        .await
+        .to_string();
     for field in [
         r#""uri":"file:///work/example.py""#,
         r#""version":1"#,
@@ -244,7 +261,14 @@ async fn sync_requests_and_events_against_netget() {
     );
     // Nothing found, and the server's own refusal.
     let nothing = request(&state, id, at("hover", 3, 0)).await;
-    assert_eq!((nothing["ok"].clone(), nothing["found"].clone(), nothing["contents"].clone()), (json!(true), json!(false), json!("")));
+    assert_eq!(
+        (
+            nothing["ok"].clone(),
+            nothing["found"].clone(),
+            nothing["contents"].clone()
+        ),
+        (json!(true), json!(false), json!(""))
+    );
     let refused = request(&state, id, at("hover", 2, 1)).await;
     assert_eq!(
         refused,
@@ -272,7 +296,12 @@ async fn sync_requests_and_events_against_netget() {
             {"name":"name","kind":"variable","container":"greet","line":0,"character":10,"end_line":0,"end_character":14}
         ])
     );
-    let formatting = request(&state, id, json!({"request":"formatting","uri":URI,"tab_size":2})).await;
+    let formatting = request(
+        &state,
+        id,
+        json!({"request":"formatting","uri":URI,"tab_size":2}),
+    )
+    .await;
     assert_eq!(
         formatting["edits"],
         json!([{"line":0,"character":0,"end_line":0,"end_character":3,"new_text":"DEFDEF"}])
@@ -290,25 +319,43 @@ async fn sync_requests_and_events_against_netget() {
     edits.sort_by_key(|e| e["uri"].as_str().unwrap().to_string());
     assert_eq!(
         edits,
-        [json!({"uri":"file:///other.py","line":3,"character":0,"end_line":3,"end_character":5,"new_text":"salute"}),
-         json!({"uri":URI,"line":0,"character":4,"end_line":0,"end_character":9,"new_text":"salute"})]
+        [
+            json!({"uri":"file:///other.py","line":3,"character":0,"end_line":3,"end_character":5,"new_text":"salute"}),
+            json!({"uri":URI,"line":0,"character":4,"end_line":0,"end_character":9,"new_text":"salute"})
+        ]
     );
 
     // A notification the server pushes beside an answer is its own event.
     let loud = request(&state, id, at("hover", 2, 8)).await;
     assert_eq!(loud["contents"], "loud");
-    let message = wait_event(&state, id, &["lsp_server_message"]).await.to_string();
+    let message = wait_event(&state, id, &["lsp_server_message"])
+        .await
+        .to_string();
     assert!(
-        message.contains(r#""level":"warning""#) && message.contains(r#""message":"you hovered shout""#),
+        message.contains(r#""level":"warning""#)
+            && message.contains(r#""message":"you hovered shout""#),
         "{message}"
     );
 
     // A change replaces the text under the next version number.
-    let changed = send(&state, id, json!({"type":"lsp_change_document","uri":URI,"text":"clean = 1\n"})).await;
-    assert!(matches!(changed, ClientSendOutcome::Sent { .. }), "{changed:?}");
-    let cleared = wait_event(&state, id, &["lsp_diagnostics", r#""version":2"#]).await.to_string();
+    let changed = send(
+        &state,
+        id,
+        json!({"type":"lsp_change_document","uri":URI,"text":"clean = 1\n"}),
+    )
+    .await;
+    assert!(
+        matches!(changed, ClientSendOutcome::Sent { .. }),
+        "{changed:?}"
+    );
+    let cleared = wait_event(&state, id, &["lsp_diagnostics", r#""version":2"#])
+        .await
+        .to_string();
     assert!(cleared.contains(r#""total":0"#), "{cleared}");
-    assert_eq!(request(&state, id, at("hover", 0, 1)).await["contents"], "hover:clean:0");
+    assert_eq!(
+        request(&state, id, at("hover", 0, 1)).await["contents"],
+        "hover:clean:0"
+    );
 
     // What the client refuses before anything is written.
     for bad in [
@@ -320,11 +367,21 @@ async fn sync_requests_and_events_against_netget() {
         json!({"type":"lsp_open_document","uri":URI,"language_id":"python","text":7}),
     ] {
         let refused = send(&state, id, bad.clone()).await;
-        assert!(matches!(refused, ClientSendOutcome::Rejected { .. }), "{bad}: {refused:?}");
+        assert!(
+            matches!(refused, ClientSendOutcome::Rejected { .. }),
+            "{bad}: {refused:?}"
+        );
     }
     let closed = send(&state, id, json!({"type":"lsp_close_document","uri":URI})).await;
-    assert!(matches!(closed, ClientSendOutcome::Sent { .. }), "{closed:?}");
-    assert_eq!(request(&state, id, at("hover", 0, 1)).await["found"], false, "the server forgot the closed document");
+    assert!(
+        matches!(closed, ClientSendOutcome::Sent { .. }),
+        "{closed:?}"
+    );
+    assert_eq!(
+        request(&state, id, at("hover", 0, 1)).await["found"],
+        false,
+        "the server forgot the closed document"
+    );
 
     // disconnect is shutdown and exit, and the client ends Disconnected, not in error.
     let gone = send(&state, id, json!({"type":"disconnect"})).await;
@@ -336,7 +393,8 @@ async fn sync_requests_and_events_against_netget() {
 
 #[tokio::test]
 async fn the_handlers_actions_are_followed_as_a_chain() {
-    let (server_state, server_id, addr) = netget_server(json!({"features": ["hover", "rename", "diagnostics"]})).await;
+    let (server_state, server_id, addr) =
+        netget_server(json!({"features": ["hover", "rename", "diagnostics"]})).await;
     // connected -> open; diagnostics -> hover where the diagnostic is; hover -> rename;
     // rename -> disconnect. Each step is the handler's answer to the event before it.
     let script = r#"import json,sys
@@ -360,7 +418,9 @@ print(json.dumps({'actions':a}))"#;
         server_saw(&server_state, server_id, r#""new_name":"greet_renamed""#).await,
         "the chain reached the server"
     );
-    let rename = wait_event(&state, id, &["lsp_response", r#""request":"rename""#]).await.to_string();
+    let rename = wait_event(&state, id, &["lsp_response", r#""request":"rename""#])
+        .await
+        .to_string();
     assert!(rename.contains(r#""new_text":"greet_renamed""#), "{rename}");
     state.remove_client(id).await;
     server_state.remove_server(server_id).await;

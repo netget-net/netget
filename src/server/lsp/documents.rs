@@ -248,10 +248,7 @@ impl Document {
     pub fn end_position(&self) -> (u32, u32) {
         let spans = self.line_spans();
         let (start, end) = spans[spans.len() - 1];
-        (
-            (spans.len() - 1) as u32,
-            utf16_len(&self.text[start..end]),
-        )
+        ((spans.len() - 1) as u32, utf16_len(&self.text[start..end]))
     }
 }
 

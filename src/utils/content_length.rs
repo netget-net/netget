@@ -179,7 +179,9 @@ fn content_length(block: &[u8]) -> Result<u64, FrameError> {
         let value = value.trim();
         // `u64::from_str` would also take a leading `+`.
         if value.is_empty() || value.len() > 19 || !value.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(FrameError::BadHeader("Content-Length is not a decimal number"));
+            return Err(FrameError::BadHeader(
+                "Content-Length is not a decimal number",
+            ));
         }
         let value = value
             .parse()

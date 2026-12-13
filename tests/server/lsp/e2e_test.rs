@@ -76,7 +76,10 @@ async fn the_model_answers_hover_completion_and_diagnostics() -> E2EResult<()> {
     );
 
     let hover = peer.hover(3, 9).await;
-    assert_eq!(hover["result"]["contents"]["value"], "`greet` on line 3", "{hover}");
+    assert_eq!(
+        hover["result"]["contents"]["value"], "`greet` on line 3",
+        "{hover}"
+    );
 
     let completion = peer
         .call(

@@ -28,16 +28,59 @@ fn long(v: &Value) -> &str {
 }
 
 const COMPLETION_KINDS: [&str; 25] = [
-    "text", "method", "function", "constructor", "field", "variable", "class", "interface",
-    "module", "property", "unit", "value", "enum", "keyword", "snippet", "color", "file",
-    "reference", "folder", "enum_member", "constant", "struct", "event", "operator",
+    "text",
+    "method",
+    "function",
+    "constructor",
+    "field",
+    "variable",
+    "class",
+    "interface",
+    "module",
+    "property",
+    "unit",
+    "value",
+    "enum",
+    "keyword",
+    "snippet",
+    "color",
+    "file",
+    "reference",
+    "folder",
+    "enum_member",
+    "constant",
+    "struct",
+    "event",
+    "operator",
     "type_parameter",
 ];
 
 const SYMBOL_KINDS: [&str; 26] = [
-    "file", "module", "namespace", "package", "class", "method", "property", "field",
-    "constructor", "enum", "interface", "function", "variable", "constant", "string", "number",
-    "boolean", "array", "object", "key", "null", "enum_member", "struct", "event", "operator",
+    "file",
+    "module",
+    "namespace",
+    "package",
+    "class",
+    "method",
+    "property",
+    "field",
+    "constructor",
+    "enum",
+    "interface",
+    "function",
+    "variable",
+    "constant",
+    "string",
+    "number",
+    "boolean",
+    "array",
+    "object",
+    "key",
+    "null",
+    "enum_member",
+    "struct",
+    "event",
+    "operator",
     "type_parameter",
 ];
 
@@ -72,7 +115,11 @@ fn span(range: &Value) -> Map<String, Value> {
 fn hover_text(contents: &Value) -> String {
     match contents {
         Value::String(s) => s.clone(),
-        Value::Object(o) => o.get("value").and_then(Value::as_str).unwrap_or("").to_string(),
+        Value::Object(o) => o
+            .get("value")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
         Value::Array(parts) => parts
             .iter()
             .take(EVENT_ITEMS)
@@ -124,7 +171,10 @@ fn symbols(result: &Value) -> Vec<Value> {
         };
         let mut symbol = span(range);
         symbol.insert("name".into(), json!(short(&entry["name"])));
-        symbol.insert("kind".into(), json!(kind_name(&entry["kind"], &SYMBOL_KINDS)));
+        symbol.insert(
+            "kind".into(),
+            json!(kind_name(&entry["kind"], &SYMBOL_KINDS)),
+        );
         let container = match entry["containerName"].as_str() {
             Some(named) => named,
             None => container,
@@ -266,7 +316,10 @@ pub fn diagnostics_fields(params: &Value) -> Map<String, Value> {
         .take(20 * EVENT_ITEMS)
         .map(|diagnostic| {
             let mut out = span(&diagnostic["range"]);
-            out.insert("severity".into(), json!(severity_name(&diagnostic["severity"])));
+            out.insert(
+                "severity".into(),
+                json!(severity_name(&diagnostic["severity"])),
+            );
             out.insert("message".into(), json!(long(&diagnostic["message"])));
             let code = match &diagnostic["code"] {
                 Value::String(s) => truncate_str(s, 128).to_string(),
@@ -280,7 +333,10 @@ pub fn diagnostics_fields(params: &Value) -> Map<String, Value> {
         .collect();
     let mut fields = Map::new();
     fields.insert("uri".into(), json!(short(&params["uri"])));
-    fields.insert("version".into(), json!(params["version"].as_i64().unwrap_or(0)));
+    fields.insert(
+        "version".into(),
+        json!(params["version"].as_i64().unwrap_or(0)),
+    );
     listed(&mut fields, "diagnostics", entries);
     fields
 }

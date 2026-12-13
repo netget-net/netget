@@ -245,8 +245,9 @@ pub async fn connect(ctx: ConnectContext) -> Result<SocketAddr> {
                         }
                     }
                 }
-                Err(e) => Log::new(Some(&events_ctx.status_tx))
-                    .warn(format!("LSP client handler: {e}")),
+                Err(e) => {
+                    Log::new(Some(&events_ctx.status_tx)).warn(format!("LSP client handler: {e}"))
+                }
             }
         }
     });
@@ -359,7 +360,10 @@ impl Session<'_> {
                 // The text of a document is the operator's own; the log names the action.
                 let mut logged = action.clone();
                 if let Some(text) = logged.get_mut("text") {
-                    *text = json!(crate::utils::truncate_for_log(text.as_str().unwrap_or(""), 200));
+                    *text = json!(crate::utils::truncate_for_log(
+                        text.as_str().unwrap_or(""),
+                        200
+                    ));
                 }
                 self.ctx
                     .state
@@ -425,7 +429,10 @@ impl Session<'_> {
             }
             Some("lsp_change_document") => {
                 let Some(version) = self.versions.get_mut(uri) else {
-                    refuse(&mut injected, "the document is not open; open it first".into());
+                    refuse(
+                        &mut injected,
+                        "the document is not open; open it first".into(),
+                    );
                     return Ok(());
                 };
                 *version += 1;
@@ -527,9 +534,12 @@ impl Session<'_> {
     async fn shut_down(&mut self, messages: &mut mpsc::Receiver<Result<Message>>) {
         self.next_id += 1;
         let asked = self.next_id;
-        if write(&mut self.writer, &wire::request(asked, "shutdown", Value::Null))
-            .await
-            .is_err()
+        if write(
+            &mut self.writer,
+            &wire::request(asked, "shutdown", Value::Null),
+        )
+        .await
+        .is_err()
         {
             return;
         }

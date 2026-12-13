@@ -65,22 +65,64 @@ async fn every_request_kind_against_pylsp() {
     let (state, id) = client(server.addr()).await;
 
     let connected = wait_event(&state, id, &["lsp_connected"]).await.to_string();
-    assert!(connected.contains(r#""server_name":"pylsp""#), "{connected}");
-    assert!(connected.contains(r#""server_version":"1.15.0""#), "{connected}");
-    for feature in ["hover", "completion", "definition", "references", "document_symbol", "formatting", "code_action", "rename"] {
-        assert!(connected.contains(&format!("\"{feature}\"")), "{feature}: {connected}");
+    assert!(
+        connected.contains(r#""server_name":"pylsp""#),
+        "{connected}"
+    );
+    assert!(
+        connected.contains(r#""server_version":"1.15.0""#),
+        "{connected}"
+    );
+    for feature in [
+        "hover",
+        "completion",
+        "definition",
+        "references",
+        "document_symbol",
+        "formatting",
+        "code_action",
+        "rename",
+    ] {
+        assert!(
+            connected.contains(&format!("\"{feature}\"")),
+            "{feature}: {connected}"
+        );
     }
     assert!(
-        pylsp_handled(&server, &["Handling request", "'method': 'initialize'", "'name': 'netget'"]).await,
+        pylsp_handled(
+            &server,
+            &[
+                "Handling request",
+                "'method': 'initialize'",
+                "'name': 'netget'"
+            ]
+        )
+        .await,
         "pylsp logged our initialize:\n{}",
         server.log()
     );
-    assert!(pylsp_handled(&server, &["Handling notification", "'method': 'initialized'"]).await);
+    assert!(
+        pylsp_handled(
+            &server,
+            &["Handling notification", "'method': 'initialized'"]
+        )
+        .await
+    );
 
     // pyflakes' diagnostics for the text the client sent.
-    let opened = send(&state, id, json!({"type":"lsp_open_document","uri":URI,"language_id":"python","text":TEXT})).await;
-    assert!(matches!(opened, ClientSendOutcome::Sent { .. }), "{opened:?}");
-    let diagnostics = wait_event(&state, id, &["lsp_diagnostics", "undefined_thing"]).await.to_string();
+    let opened = send(
+        &state,
+        id,
+        json!({"type":"lsp_open_document","uri":URI,"language_id":"python","text":TEXT}),
+    )
+    .await;
+    assert!(
+        matches!(opened, ClientSendOutcome::Sent { .. }),
+        "{opened:?}"
+    );
+    let diagnostics = wait_event(&state, id, &["lsp_diagnostics", "undefined_thing"])
+        .await
+        .to_string();
     for field in [
         r#""version":1"#,
         r#""total":2"#,
@@ -98,11 +140,27 @@ async fn every_request_kind_against_pylsp() {
     let at = |request: &str, line: u32, character: u32| json!({"request": request, "uri": URI, "line": line, "character": character});
     // Jedi's hover is the signature and the docstring out of the text we opened.
     let hover = request(&state, id, at("hover", 6, 8)).await;
-    assert_eq!((hover["ok"].clone(), hover["found"].clone()), (json!(true), json!(true)), "{hover}");
+    assert_eq!(
+        (hover["ok"].clone(), hover["found"].clone()),
+        (json!(true), json!(true)),
+        "{hover}"
+    );
     let contents = hover["contents"].as_str().unwrap();
-    assert!(contents.contains("greet(name)") && contents.contains("Say hello to NAME."), "{hover}");
     assert!(
-        pylsp_handled(&server, &["Handling request", "'method': 'textDocument/hover'", "'line': 6", "'character': 8"]).await,
+        contents.contains("greet(name)") && contents.contains("Say hello to NAME."),
+        "{hover}"
+    );
+    assert!(
+        pylsp_handled(
+            &server,
+            &[
+                "Handling request",
+                "'method': 'textDocument/hover'",
+                "'line': 6",
+                "'character': 8"
+            ]
+        )
+        .await,
         "pylsp logged the hover at 6:8:\n{}",
         server.log()
     );
@@ -130,7 +188,11 @@ async fn every_request_kind_against_pylsp() {
         .iter()
         .find(|s| s["name"] == "greet")
         .unwrap_or_else(|| panic!("no greet symbol: {symbols}"));
-    assert_eq!((greet["kind"].clone(), greet["line"].clone()), (json!("function"), json!(2)), "{symbols}");
+    assert_eq!(
+        (greet["kind"].clone(), greet["line"].clone()),
+        (json!("function"), json!(2)),
+        "{symbols}"
+    );
 
     // pylsp answers a rename with documentChanges; the event's edits name the document.
     let mut rename = at("rename", 2, 5);
@@ -139,24 +201,65 @@ async fn every_request_kind_against_pylsp() {
     assert_eq!(rename["ok"], true, "{rename}");
     assert_eq!(rename["edits"][0]["uri"], URI, "{rename}");
     let renamed = rename["edits"][0]["new_text"].as_str().unwrap();
-    assert!(renamed.contains("def salute(name):") && renamed.contains("print(salute(\"x\"))"), "{rename}");
-    assert!(pylsp_handled(&server, &["'method': 'textDocument/rename'", "'newName': 'salute'"]).await);
+    assert!(
+        renamed.contains("def salute(name):") && renamed.contains("print(salute(\"x\"))"),
+        "{rename}"
+    );
+    assert!(
+        pylsp_handled(
+            &server,
+            &["'method': 'textDocument/rename'", "'newName': 'salute'"]
+        )
+        .await
+    );
 
-    let actions = request(&state, id, json!({"request":"code_action","uri":URI,"line":7,"character":6,"end_character":21})).await;
-    assert_eq!((actions["ok"].clone(), actions["total"].clone()), (json!(true), json!(0)), "{actions}");
+    let actions = request(
+        &state,
+        id,
+        json!({"request":"code_action","uri":URI,"line":7,"character":6,"end_character":21}),
+    )
+    .await;
+    assert_eq!(
+        (actions["ok"].clone(), actions["total"].clone()),
+        (json!(true), json!(0)),
+        "{actions}"
+    );
     let formatting = request(&state, id, json!({"request":"formatting","uri":URI})).await;
     assert_eq!(formatting["ok"], true, "{formatting}");
-    assert!(pylsp_handled(&server, &["'method': 'textDocument/formatting'", "'tabSize': 4"]).await);
+    assert!(
+        pylsp_handled(
+            &server,
+            &["'method': 'textDocument/formatting'", "'tabSize': 4"]
+        )
+        .await
+    );
 
     // A change under the next version: the undefined name is gone, and pyflakes agrees.
     let fixed = TEXT.replace("print(undefined_thing)\n", "");
-    send(&state, id, json!({"type":"lsp_change_document","uri":URI,"text":fixed})).await;
-    let cleared = wait_event(&state, id, &["lsp_diagnostics", r#""version":2"#]).await.to_string();
+    send(
+        &state,
+        id,
+        json!({"type":"lsp_change_document","uri":URI,"text":fixed}),
+    )
+    .await;
+    let cleared = wait_event(&state, id, &["lsp_diagnostics", r#""version":2"#])
+        .await
+        .to_string();
     assert!(
         cleared.contains(r#""total":1"#) && !cleared.contains("undefined_thing"),
         "{cleared}"
     );
-    assert!(pylsp_handled(&server, &["Handling notification", "'method': 'textDocument/didChange'", "'version': 2"]).await);
+    assert!(
+        pylsp_handled(
+            &server,
+            &[
+                "Handling notification",
+                "'method': 'textDocument/didChange'",
+                "'version': 2"
+            ]
+        )
+        .await
+    );
 
     // disconnect is a shutdown request and an exit notification, both of which pylsp saw.
     let gone = send(&state, id, json!({"type":"disconnect"})).await;
@@ -203,10 +306,26 @@ print(json.dumps({{'actions':a}}))"#,
     // diagnostics supplied — and its answer led to the definition request, whose answer
     // (2:4) is where the references request went.
     for needles in [
-        ["Handling notification", "'method': 'textDocument/didOpen'", "Say hello to NAME"],
-        ["Handling request", "'method': 'textDocument/hover'", "'line': 6"],
-        ["Handling request", "'method': 'textDocument/definition'", "'character': 8"],
-        ["Handling request", "'method': 'textDocument/references'", "'line': 2"],
+        [
+            "Handling notification",
+            "'method': 'textDocument/didOpen'",
+            "Say hello to NAME",
+        ],
+        [
+            "Handling request",
+            "'method': 'textDocument/hover'",
+            "'line': 6",
+        ],
+        [
+            "Handling request",
+            "'method': 'textDocument/definition'",
+            "'character': 8",
+        ],
+        [
+            "Handling request",
+            "'method': 'textDocument/references'",
+            "'line': 2",
+        ],
         ["Handling request", "'method': 'shutdown'", ""],
     ] {
         assert!(
@@ -215,7 +334,9 @@ print(json.dumps({{'actions':a}}))"#,
             server.log()
         );
     }
-    let references = wait_event(&state, id, &["lsp_response", r#""request":"references""#]).await.to_string();
+    let references = wait_event(&state, id, &["lsp_response", r#""request":"references""#])
+        .await
+        .to_string();
     assert!(references.contains(r#""total":2"#), "{references}");
     state.remove_client(id).await;
 }

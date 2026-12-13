@@ -191,7 +191,10 @@ impl Peer {
     pub async fn response(&mut self, id: u64) -> (Value, Vec<Value>) {
         let mut notes = Vec::new();
         loop {
-            let message = self.next().await.expect("connection closed before the answer");
+            let message = self
+                .next()
+                .await
+                .expect("connection closed before the answer");
             if message["id"] == json!(id) && message.get("method").is_none() {
                 return (message, notes);
             }
@@ -207,7 +210,10 @@ impl Peer {
     /// The next notification named `method`.
     pub async fn notification(&mut self, method: &str) -> Value {
         loop {
-            let message = self.next().await.expect("connection closed before the notification");
+            let message = self
+                .next()
+                .await
+                .expect("connection closed before the notification");
             if message["method"] == method {
                 return message["params"].clone();
             }
@@ -248,7 +254,8 @@ fn range(line: u32, character: u32, end_line: u32, end_character: u32) -> Value 
 
 #[tokio::test]
 async fn lifecycle_sync_and_every_feature() {
-    let (state, id, addr) = start(handlers(), json!({"completion_trigger_characters": ["."]})).await;
+    let (state, id, addr) =
+        start(handlers(), json!({"completion_trigger_characters": ["."]})).await;
     let mut peer = Peer::connect(addr).await;
 
     // Before initialize nothing but initialize is answered.
@@ -258,7 +265,11 @@ async fn lifecycle_sync_and_every_feature() {
 
     let init = peer.initialize().await;
     let capabilities = &init["result"]["capabilities"];
-    assert_eq!(capabilities["textDocumentSync"], json!({"openClose":true,"change":2}), "{init}");
+    assert_eq!(
+        capabilities["textDocumentSync"],
+        json!({"openClose":true,"change":2}),
+        "{init}"
+    );
     assert_eq!(capabilities["positionEncoding"], "utf-16");
     for provider in [
         "hoverProvider",
@@ -271,7 +282,10 @@ async fn lifecycle_sync_and_every_feature() {
     ] {
         assert_eq!(capabilities[provider], true, "{provider}: {init}");
     }
-    assert_eq!(capabilities["completionProvider"], json!({"triggerCharacters":["."]}));
+    assert_eq!(
+        capabilities["completionProvider"],
+        json!({"triggerCharacters":["."]})
+    );
     assert_eq!(init["result"]["serverInfo"]["name"], "netget-lsp");
     let again = peer.call("initialize", json!({"capabilities":{}})).await;
     assert_eq!(again["error"]["code"], -32600, "{again}");
@@ -295,7 +309,11 @@ async fn lifecycle_sync_and_every_feature() {
         hover["result"],
         json!({"contents":{"kind":"markdown","value":"**greet** at 3:9 in `value = greet(\"x\")` (python)"}})
     );
-    assert_eq!(peer.hover(2, 0).await["result"], Value::Null, "an empty line has no word");
+    assert_eq!(
+        peer.hover(2, 0).await["result"],
+        Value::Null,
+        "an empty line has no word"
+    );
 
     let completion = peer
         .call(
@@ -313,7 +331,10 @@ async fn lifecycle_sync_and_every_feature() {
 
     let position = json!({"textDocument":{"uri":URI},"position":{"line":3,"character":9}});
     let definition = peer.call("textDocument/definition", position.clone()).await;
-    assert_eq!(definition["result"], json!([{"uri":URI,"range":range(0,4,0,9)}]));
+    assert_eq!(
+        definition["result"],
+        json!([{"uri":URI,"range":range(0,4,0,9)}])
+    );
     let mut with_declaration = position.clone();
     with_declaration["context"] = json!({"includeDeclaration":true});
     let references = peer.call("textDocument/references", with_declaration).await;
@@ -324,12 +345,18 @@ async fn lifecycle_sync_and_every_feature() {
     let mut without = position.clone();
     without["context"] = json!({"includeDeclaration":false});
     let references = peer.call("textDocument/references", without).await;
-    assert_eq!(references["result"], json!([{"uri":URI,"range":range(3,8,3,13)}]));
+    assert_eq!(
+        references["result"],
+        json!([{"uri":URI,"range":range(3,8,3,13)}])
+    );
 
     // Symbols: a kind by name, a nested child, the selection on the name where the line
     // shows it, and a symbol with no end covering its line.
     let symbols = peer
-        .call("textDocument/documentSymbol", json!({"textDocument":{"uri":URI}}))
+        .call(
+            "textDocument/documentSymbol",
+            json!({"textDocument":{"uri":URI}}),
+        )
         .await;
     assert_eq!(
         symbols["result"],
@@ -432,20 +459,35 @@ async fn lifecycle_sync_and_every_feature() {
 
     // A request for something this server does not do, and a malformed one.
     let unsupported = peer
-        .call("textDocument/semanticTokens/full", json!({"textDocument":{"uri":URI}}))
+        .call(
+            "textDocument/semanticTokens/full",
+            json!({"textDocument":{"uri":URI}}),
+        )
         .await;
     assert_eq!(unsupported["error"]["code"], -32601, "{unsupported}");
-    let bad = peer.call("textDocument/hover", json!({"textDocument":{"uri":URI}})).await;
+    let bad = peer
+        .call("textDocument/hover", json!({"textDocument":{"uri":URI}}))
+        .await;
     assert_eq!(bad["error"]["code"], -32602, "{bad}");
     peer.raw(b"Content-Length: 9\r\n\r\n{not json").await;
     let parse = peer.next().await.unwrap();
-    assert_eq!((parse["error"]["code"].clone(), parse["id"].clone()), (json!(-32700), Value::Null));
-    peer.send(json!({"id": 77, "method": "textDocument/hover"})).await;
+    assert_eq!(
+        (parse["error"]["code"].clone(), parse["id"].clone()),
+        (json!(-32700), Value::Null)
+    );
+    peer.send(json!({"id": 77, "method": "textDocument/hover"}))
+        .await;
     let invalid = peer.next().await.unwrap();
-    assert_eq!((invalid["error"]["code"].clone(), invalid["id"].clone()), (json!(-32600), json!(77)));
+    assert_eq!(
+        (invalid["error"]["code"].clone(), invalid["id"].clone()),
+        (json!(-32600), json!(77))
+    );
 
     // shutdown is answered, after it requests are refused, and exit closes the connection.
-    assert_eq!(peer.call("shutdown", Value::Null).await["result"], Value::Null);
+    assert_eq!(
+        peer.call("shutdown", Value::Null).await["result"],
+        Value::Null
+    );
     let late = peer.hover(0, 1).await;
     assert_eq!(late["error"]["code"], -32600, "{late}");
     peer.notify("exit", Value::Null).await;
@@ -461,7 +503,9 @@ async fn handler_outcomes_and_failure_categories() {
     let init = peer.initialize().await;
     assert_eq!(init["result"]["capabilities"]["hoverProvider"], true);
     assert!(
-        init["result"]["capabilities"].get("completionProvider").is_none(),
+        init["result"]["capabilities"]
+            .get("completionProvider")
+            .is_none(),
         "only the listed features are advertised: {init}"
     );
     peer.open(URI, text).await;
@@ -480,7 +524,10 @@ async fn handler_outcomes_and_failure_categories() {
     for column in [15, 21] {
         let invalid = peer.hover(0, column).await;
         assert_eq!(invalid["error"]["code"], -32603, "{invalid}");
-        assert_eq!(invalid["error"]["message"], "request could not be processed");
+        assert_eq!(
+            invalid["error"]["message"],
+            "request could not be processed"
+        );
         assert!(invalid.get("result").is_none(), "{invalid}");
     }
     // A notification beside the answer is sent after it.
@@ -506,7 +553,9 @@ async fn handler_outcomes_and_failure_categories() {
         )
         .await;
     assert_eq!(completion["error"]["code"], -32601, "{completion}");
-    assert!(handler_events(&state, id, "lsp_diagnostics").await.is_empty());
+    assert!(handler_events(&state, id, "lsp_diagnostics")
+        .await
+        .is_empty());
     state.remove_server(id).await;
 
     // No handler at all and a model that cannot be reached: InternalError with the category,
@@ -522,10 +571,16 @@ async fn handler_outcomes_and_failure_categories() {
         "{failed}"
     );
     let wire = failed.to_string();
-    assert!(!wire.contains("127.0.0.1:1") && !wire.contains("LLM"), "{wire}");
+    assert!(
+        !wire.contains("127.0.0.1:1") && !wire.contains("LLM"),
+        "{wire}"
+    );
     // The diagnostics event failed too, and a notification has no reply: nothing was
     // published, and the connection is still answering.
-    assert_eq!(peer.call("shutdown", Value::Null).await["result"], Value::Null);
+    assert_eq!(
+        peer.call("shutdown", Value::Null).await["result"],
+        Value::Null
+    );
     state.remove_server(id).await;
 }
 
@@ -607,8 +662,14 @@ async fn a_cancelled_request_and_a_superseded_change_never_reach_the_handler() {
         "the cancelled hover was never put to the handler"
     );
     let diagnosed = handler_events(&state, id, "lsp_diagnostics").await;
-    assert_eq!(diagnosed.len(), 2, "the open and the last change: {diagnosed:?}");
-    assert!(diagnosed.iter().all(|e| !e.contains("two TODO") && !e.contains("three TODO")));
+    assert_eq!(
+        diagnosed.len(),
+        2,
+        "the open and the last change: {diagnosed:?}"
+    );
+    assert!(diagnosed
+        .iter()
+        .all(|e| !e.contains("two TODO") && !e.contains("three TODO")));
     state.remove_server(id).await;
 }
 
@@ -641,8 +702,13 @@ async fn notifications_pushed_from_outside_and_disconnect() {
     let send = |action: Value| state.send_to_peer(id, connection, action, Duration::from_secs(10));
 
     // Not before the editor has initialized.
-    let early = send(json!({"type":"lsp_show_message","message":"too soon"})).await.unwrap();
-    assert!(matches!(early, ClientSendOutcome::Rejected { .. }), "{early:?}");
+    let early = send(json!({"type":"lsp_show_message","message":"too soon"}))
+        .await
+        .unwrap();
+    assert!(
+        matches!(early, ClientSendOutcome::Rejected { .. }),
+        "{early:?}"
+    );
     peer.initialize().await;
     peer.open(URI, TEXT).await;
     // A send from outside is handled ahead of the editor's messages still waiting, so it
@@ -679,7 +745,10 @@ async fn notifications_pushed_from_outside_and_disconnect() {
         );
     }
     let closed = send(json!({"type":"close_connection"})).await.unwrap();
-    assert!(matches!(closed, ClientSendOutcome::Disconnected), "{closed:?}");
+    assert!(
+        matches!(closed, ClientSendOutcome::Disconnected),
+        "{closed:?}"
+    );
     assert_eq!(peer.next().await, None, "the server hung up");
     state.remove_server(id).await;
 }
@@ -699,7 +768,8 @@ async fn message_and_header_bounds() {
     // the connection closed before any of the body is read.
     let mut peer = ready(addr).await;
     let over = netget::server::lsp::wire::MAX_MESSAGE_BYTES + 1;
-    peer.raw(format!("Content-Length: {over}\r\n\r\n").as_bytes()).await;
+    peer.raw(format!("Content-Length: {over}\r\n\r\n").as_bytes())
+        .await;
     let refusal = peer.next().await.expect("an error before the close");
     assert_eq!(
         refusal["error"],
@@ -711,15 +781,23 @@ async fn message_and_header_bounds() {
     let mut peer = ready(addr).await;
     let envelope = json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///big","languageId":"x","version":1,"text":""}}}).to_string();
     let padding = netget::server::lsp::wire::MAX_MESSAGE_BYTES - envelope.len();
-    let body = envelope.replace("\"text\":\"\"", &format!("\"text\":\"{}\"", " ".repeat(padding)));
+    let body = envelope.replace(
+        "\"text\":\"\"",
+        &format!("\"text\":\"{}\"", " ".repeat(padding)),
+    );
     assert_eq!(body.len(), netget::server::lsp::wire::MAX_MESSAGE_BYTES);
-    peer.raw(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes()).await;
+    peer.raw(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes())
+        .await;
     peer.raw(body.as_bytes()).await;
-    assert_eq!(peer.call("shutdown", Value::Null).await["result"], Value::Null);
+    assert_eq!(
+        peer.call("shutdown", Value::Null).await["result"],
+        Value::Null
+    );
 
     // A header block that never ends is refused at 4096 bytes.
     let mut peer = ready(addr).await;
-    peer.raw(format!("X-Padding: {}", "a".repeat(4096)).as_bytes()).await;
+    peer.raw(format!("X-Padding: {}", "a".repeat(4096)).as_bytes())
+        .await;
     let refusal = peer.next().await.expect("an error before the close");
     assert_eq!(refusal["error"]["message"], "malformed header");
     assert_eq!(peer.next().await, None);
@@ -734,7 +812,10 @@ async fn message_and_header_bounds() {
         let mut peer = ready(addr).await;
         peer.raw(header.as_bytes()).await;
         let refusal = peer.next().await.expect("an error before the close");
-        assert_eq!(refusal["error"]["message"], "malformed header", "{header:?}");
+        assert_eq!(
+            refusal["error"]["message"], "malformed header",
+            "{header:?}"
+        );
         assert_eq!(peer.next().await, None, "{header:?}");
     }
 
@@ -750,7 +831,10 @@ async fn message_and_header_bounds() {
     )
     .await;
     assert_eq!(peer.next().await.unwrap()["id"], 9);
-    assert!(handler_events(&state, id, "lsp_").await.is_empty(), "no bound reached the handler");
+    assert!(
+        handler_events(&state, id, "lsp_").await.is_empty(),
+        "no bound reached the handler"
+    );
     state.remove_server(id).await;
 }
 
@@ -770,10 +854,16 @@ async fn document_cache_bounds_and_idle() {
     peer.open("file:///over", &format!("{at_bound} ")).await;
     let held = peer.call("textDocument/hover", hover("file:///fits")).await;
     assert!(
-        held["result"]["contents"]["value"].as_str().unwrap().starts_with("**fits**"),
+        held["result"]["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .starts_with("**fits**"),
         "{held}"
     );
-    assert_eq!(peer.call("textDocument/hover", hover("file:///over")).await["result"], Value::Null);
+    assert_eq!(
+        peer.call("textDocument/hover", hover("file:///over")).await["result"],
+        Value::Null
+    );
     let seen = handler_events(&state, id, "file:///over").await;
     assert!(
         seen.iter().any(|e| e.contains(r#""document_known":false"#)),
@@ -787,19 +877,31 @@ async fn document_cache_bounds_and_idle() {
         json!({"textDocument":{"uri":"file:///fits","version":2},"contentChanges":[{"range":range(0,0,0,0),"text":"x"}]}),
     )
     .await;
-    assert_eq!(peer.call("textDocument/hover", hover("file:///fits")).await["result"], Value::Null);
+    assert_eq!(
+        peer.call("textDocument/hover", hover("file:///fits")).await["result"],
+        Value::Null
+    );
 
     // Two documents may be open; the third is not held until one is closed.
     peer.open("file:///a", "aaa").await;
     peer.open("file:///b", "bbb").await;
     peer.open("file:///c", "ccc").await;
-    assert_eq!(peer.call("textDocument/hover", hover("file:///c")).await["result"], Value::Null);
-    peer.notify("textDocument/didClose", json!({"textDocument":{"uri":"file:///a"}}))
-        .await;
+    assert_eq!(
+        peer.call("textDocument/hover", hover("file:///c")).await["result"],
+        Value::Null
+    );
+    peer.notify(
+        "textDocument/didClose",
+        json!({"textDocument":{"uri":"file:///a"}}),
+    )
+    .await;
     peer.open("file:///c", "ccc").await;
     let held = peer.call("textDocument/hover", hover("file:///c")).await;
     assert!(
-        held["result"]["contents"]["value"].as_str().unwrap().starts_with("**ccc**"),
+        held["result"]["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .starts_with("**ccc**"),
         "{held}"
     );
 
@@ -807,7 +909,8 @@ async fn document_cache_bounds_and_idle() {
     let started = std::time::Instant::now();
     assert_eq!(peer.next().await, None, "an idle connection is closed");
     assert!(
-        started.elapsed() >= Duration::from_millis(900) && started.elapsed() < Duration::from_secs(10),
+        started.elapsed() >= Duration::from_millis(900)
+            && started.elapsed() < Duration::from_secs(10),
         "{:?}",
         started.elapsed()
     );
@@ -817,11 +920,20 @@ async fn document_cache_bounds_and_idle() {
 #[tokio::test]
 async fn startup_parameters_are_checked() {
     for (params, needle) in [
-        (json!({"features": ["hover", "telepathy"]}), "unknown feature"),
+        (
+            json!({"features": ["hover", "telepathy"]}),
+            "unknown feature",
+        ),
         (json!({"idle_timeout_secs": 0}), "idle_timeout_secs"),
-        (json!({"max_document_bytes": 99999999}), "max_document_bytes"),
+        (
+            json!({"max_document_bytes": 99999999}),
+            "max_document_bytes",
+        ),
         (json!({"max_open_documents": 0}), "max_open_documents"),
-        (json!({"completion_trigger_characters": ["ab"]}), "one character"),
+        (
+            json!({"completion_trigger_characters": ["ab"]}),
+            "one character",
+        ),
     ] {
         let state = AppState::new_with_options(false, "http://127.0.0.1:1".into());
         let (tx, _) = mpsc::unbounded_channel();

@@ -80,7 +80,8 @@ fn labels(completion: &Value) -> Vec<&str> {
 
 #[tokio::test]
 async fn neovim_builtin_client() {
-    let (state, id, addr) = start(handlers(), json!({"completion_trigger_characters": ["."]})).await;
+    let (state, id, addr) =
+        start(handlers(), json!({"completion_trigger_characters": ["."]})).await;
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("example.py");
     let nvim = env_path("NETGET_LSP_NVIM");
@@ -101,7 +102,12 @@ async fn neovim_builtin_client() {
     let out = report("nvim", output);
 
     assert_eq!(out["server_info"]["name"], "netget-lsp", "{out}");
-    for provider in ["hoverProvider", "definitionProvider", "renameProvider", "documentFormattingProvider"] {
+    for provider in [
+        "hoverProvider",
+        "definitionProvider",
+        "renameProvider",
+        "documentFormattingProvider",
+    ] {
         assert_eq!(out["capabilities"][provider], true, "{provider}: {out}");
     }
     // The diagnostics as Neovim's own store holds them.
@@ -122,24 +128,42 @@ async fn neovim_builtin_client() {
     let definition = &out["definition"]["result"];
     assert_eq!(definition[0]["range"], range(0, 4, 0, 9), "{out}");
     assert!(
-        definition[0]["uri"].as_str().unwrap().ends_with("/example.py"),
+        definition[0]["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/example.py"),
         "a location with no uri of its own names the request's document: {out}"
     );
-    assert_eq!(out["references"]["result"].as_array().unwrap().len(), 2, "{out}");
+    assert_eq!(
+        out["references"]["result"].as_array().unwrap().len(),
+        2,
+        "{out}"
+    );
     let symbols = &out["symbols"]["result"];
     assert_eq!(
-        (symbols[0]["name"].clone(), symbols[0]["kind"].clone(), symbols[0]["children"][0]["name"].clone(), symbols[1]["name"].clone()),
+        (
+            symbols[0]["name"].clone(),
+            symbols[0]["kind"].clone(),
+            symbols[0]["children"][0]["name"].clone(),
+            symbols[1]["name"].clone()
+        ),
         (json!("greet"), json!(12), json!("name"), json!("value")),
         "{out}"
     );
     let action = &out["code_action"]["result"][0];
-    assert_eq!(action["title"], "Resolve T100 (TODO found (opened))", "{out}");
+    assert_eq!(
+        action["title"], "Resolve T100 (TODO found (opened))",
+        "{out}"
+    );
     let uri = definition[0]["uri"].as_str().unwrap();
     assert_eq!(
         action["edit"]["changes"][uri],
         json!([{"range": range(1, 30, 1, 34), "newText": "DONE"}])
     );
-    assert!(out["missing"]["result"].is_null() && out["missing"]["error"].is_null(), "{out}");
+    assert!(
+        out["missing"]["result"].is_null() && out["missing"]["error"].is_null(),
+        "{out}"
+    );
 
     // Neovim's incremental changes were applied to the text the server holds: the handler
     // was shown the edited line, and the diagnostics for the old text were replaced.
@@ -156,13 +180,27 @@ async fn neovim_builtin_client() {
     // them to its buffer.
     assert_eq!(
         out["after_rename"],
-        json!(["def salute(name):", "    return \"héllo 😀 \" + my_name", "", "value = salute(\"x\")"])
+        json!([
+            "def salute(name):",
+            "    return \"héllo 😀 \" + my_name",
+            "",
+            "value = salute(\"x\")"
+        ])
     );
     assert_eq!(
         out["after_format"],
-        json!(["def salute(name):", "    return \"héllo 😀 \" + my_name", "x = 1", "", "value = salute(\"x\")"])
+        json!([
+            "def salute(name):",
+            "    return \"héllo 😀 \" + my_name",
+            "x = 1",
+            "",
+            "value = salute(\"x\")"
+        ])
     );
-    assert_eq!(out["stopped"], true, "shutdown and exit ended the session: {out}");
+    assert_eq!(
+        out["stopped"], true,
+        "shutdown and exit ended the session: {out}"
+    );
 
     let renames = handler_events(&state, id, "lsp_rename").await;
     assert!(
@@ -202,7 +240,10 @@ async fn vscode_languageserver_protocol_client() {
 
     assert_eq!(out["early"], -32002, "a request before initialize: {out}");
     assert_eq!(out["server_info"]["name"], "netget-lsp");
-    assert_eq!(out["capabilities"]["textDocumentSync"], json!({"openClose":true,"change":2}));
+    assert_eq!(
+        out["capabilities"]["textDocumentSync"],
+        json!({"openClose":true,"change":2})
+    );
     assert_eq!(out["capabilities"]["completionProvider"], json!({}));
     assert_eq!(
         out["diagnostics"][0],
@@ -213,9 +254,15 @@ async fn vscode_languageserver_protocol_client() {
         out["hover"]["contents"],
         json!({"kind":"markdown","value":"**greet** at 3:9 in `value = greet(\"x\")` (python)"})
     );
-    assert_eq!(labels(&out["completion"]), ["gre_alpha", "gre_beta", "gre_gamma"]);
+    assert_eq!(
+        labels(&out["completion"]),
+        ["gre_alpha", "gre_beta", "gre_gamma"]
+    );
     assert_eq!(out["completion"]["isIncomplete"], true);
-    assert_eq!(out["definition"], json!([{"uri":uri,"range":range(0,4,0,9)}]));
+    assert_eq!(
+        out["definition"],
+        json!([{"uri":uri,"range":range(0,4,0,9)}])
+    );
     assert_eq!(
         out["references"],
         json!([{"uri":uri,"range":range(0,4,0,9)},{"uri":uri,"range":range(3,8,3,13)}])
@@ -252,7 +299,9 @@ async fn vscode_languageserver_protocol_client() {
     assert_eq!(out["slow"]["contents"]["value"], "slow answer", "{out}");
     assert_eq!(out["cancelled"], -32800, "{out}");
     assert!(
-        handler_events(&state, id, "**greet** at 0:5").await.is_empty(),
+        handler_events(&state, id, "**greet** at 0:5")
+            .await
+            .is_empty(),
         "the cancelled hover was put to the handler"
     );
 

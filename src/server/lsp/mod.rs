@@ -183,10 +183,7 @@ pub async fn spawn(ctx: SpawnContext) -> Result<SocketAddr> {
                         Log::new(Some(&child.status_tx))
                             .warn(format!("LSP connection {id} ended: {e}"));
                     }
-                    child
-                        .state
-                        .remove_peer_handle(server_id, id.as_u32())
-                        .await;
+                    child.state.remove_peer_handle(server_id, id.as_u32()).await;
                     child
                         .state
                         .update_connection_status(server_id, id, ConnectionStatus::Closed)
@@ -401,8 +398,7 @@ fn text_fields(uri: &str, document: Option<&Document>) -> Map<String, Value> {
 
 /// One diagnostic from a code action request, flattened for the event.
 fn diagnostic_field(diagnostic: &Value) -> Option<Value> {
-    let (line, character, end_line, end_character) =
-        wire::range_corners(diagnostic.get("range")?)?;
+    let (line, character, end_line, end_character) = wire::range_corners(diagnostic.get("range")?)?;
     let severity = match diagnostic["severity"].as_u64() {
         Some(2) => "warning",
         Some(3) => "information",
@@ -514,14 +510,24 @@ impl Session<'_> {
                 Ok(message) => self.message(message, &ahead).await?,
                 Err(Malformed::Parse) => {
                     outcome(self.ctx, self.id, "message", "protocol_refusal");
-                    self.send(wire::error(&Value::Null, code::PARSE_ERROR, "Parse error", None))
-                        .await?;
+                    self.send(wire::error(
+                        &Value::Null,
+                        code::PARSE_ERROR,
+                        "Parse error",
+                        None,
+                    ))
+                    .await?;
                     Flow::Continue
                 }
                 Err(Malformed::Invalid(id)) => {
                     outcome(self.ctx, self.id, "message", "protocol_refusal");
-                    self.send(wire::error(&id, code::INVALID_REQUEST, "Invalid Request", None))
-                        .await?;
+                    self.send(wire::error(
+                        &id,
+                        code::INVALID_REQUEST,
+                        "Invalid Request",
+                        None,
+                    ))
+                    .await?;
                     Flow::Continue
                 }
             };
@@ -682,13 +688,21 @@ impl Session<'_> {
                 if self.push(pushes, Some(uri)).await? {
                     outcome(self.ctx, self.id, "diagnostics", decision);
                 } else {
-                    outcome(self.ctx, self.id, "diagnostics", "fail_closed_invalid_reply");
+                    outcome(
+                        self.ctx,
+                        self.id,
+                        "diagnostics",
+                        "fail_closed_invalid_reply",
+                    );
                 }
             }
             // A notification has no reply to carry a failure; the log is where it shows.
-            Ok(_) | Err(Failure::Invalid) => {
-                outcome(self.ctx, self.id, "diagnostics", "fail_closed_invalid_reply")
-            }
+            Ok(_) | Err(Failure::Invalid) => outcome(
+                self.ctx,
+                self.id,
+                "diagnostics",
+                "fail_closed_invalid_reply",
+            ),
             Err(Failure::Llm(_)) => {
                 outcome(self.ctx, self.id, "diagnostics", "fail_closed_llm_error")
             }
@@ -726,7 +740,10 @@ impl Session<'_> {
         while let Some(item) = pending.pop_front() {
             match item {
                 ActionResult::Custom { name, data }
-                    if matches!(name.as_str(), "lsp_publish_diagnostics" | "lsp_show_message") =>
+                    if matches!(
+                        name.as_str(),
+                        "lsp_publish_diagnostics" | "lsp_show_message"
+                    ) =>
                 {
                     decision.pushes.push((name, data))
                 }
@@ -901,8 +918,13 @@ impl Session<'_> {
             .as_str()
             .filter(|uri| uri.len() <= documents::MAX_URI_BYTES)
         else {
-            self.send(wire::error(&id, code::INVALID_PARAMS, "Invalid params", None))
-                .await?;
+            self.send(wire::error(
+                &id,
+                code::INVALID_PARAMS,
+                "Invalid params",
+                None,
+            ))
+            .await?;
             return Ok(());
         };
         let document = self.documents.get(uri);
@@ -912,8 +934,13 @@ impl Session<'_> {
             _ => wire::position(&params["position"]),
         };
         let Some((line, character)) = position else {
-            self.send(wire::error(&id, code::INVALID_PARAMS, "Invalid params", None))
-                .await?;
+            self.send(wire::error(
+                &id,
+                code::INVALID_PARAMS,
+                "Invalid params",
+                None,
+            ))
+            .await?;
             return Ok(());
         };
         let mut fields = match kind {
@@ -972,8 +999,8 @@ impl Session<'_> {
                 );
             }
             Kind::CodeAction => {
-                let (_, _, end_line, end_character) =
-                    wire::range_corners(&params["range"]).unwrap_or((line, character, line, character));
+                let (_, _, end_line, end_character) = wire::range_corners(&params["range"])
+                    .unwrap_or((line, character, line, character));
                 let listed = |v: &Value| v.as_array().cloned().unwrap_or_default();
                 let diagnostics: Vec<Value> = listed(&params["context"]["diagnostics"])
                     .iter()
