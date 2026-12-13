@@ -1,12 +1,15 @@
-//! Explicit FTPS (RFC 4217) driven from a rustls client: `AUTH TLS` in place on the control
-//! connection, `PBSZ`/`PROT` sequencing, TLS data connections, and both handshake bounds from
-//! both sides.
+//! FTPS (RFC 4217) driven from a rustls client: `AUTH TLS` in place on the control
+//! connection, `PBSZ`/`PROT` sequencing, TLS data connections, implicit FTPS (`implicit_tls`),
+//! `CCC` (`allow_ccc`), and every handshake and shutdown bound from both sides.
 //!
 //! | Bound | Under it | Over it |
 //! |---|---|---|
 //! | control handshake after `234`, `idle_timeout_secs` (3) | the client starts it 1s in: TLS session, commands answered | it never does: closed at ~3s |
 //! | data handshake, `data_connect_timeout_secs` (3) | the client completes it 1s in: the file crosses | TCP connects, no ClientHello: `425` at ~3s |
-//! | `require_tls` | off: `USER` and a clear transfer are served | on: `530` before `AUTH TLS`, `521` before `PROT P` |
+//! | implicit handshake, `first_byte_timeout_secs` (3) | the ClientHello comes 1s in: TLS session, greeting | none comes: closed at ~3s, nothing written |
+//! | `CCC` shutdown, `idle_timeout_secs` (3) | the client's `close_notify` (or its next clear-text command) comes 1s in: the session goes on in clear text | neither comes: closed at ~3s |
+//! | `require_tls` | off: `USER` and a clear transfer are served | on: `530` before `AUTH TLS`, `521` before `PROT P`, `534` to `CCC` |
+//! | `allow_ccc` | on: `CCC` is `200` and the control connection is clear | off (the default): `534`, and the session stays TLS |
 //!
 //! In-process server, mocked model. Loopback only.
 
@@ -84,6 +87,17 @@ fn mock_rules() -> MockLlmBuilder {
         .on_event("ftp_command")
         .and_event_data_contains("command", "NOOP")
         .respond_with_actions(json!([{"type": "send_ftp_response", "code": 200, "message": "ok"}]))
+        .expect_at_least(0)
+        .and()
+        .on_event("ftp_command")
+        .and_event_data_contains("command", "PWD")
+        .respond_with_actions_from_event(|e| {
+            json!([{
+                "type": "send_ftp_response",
+                "code": 257,
+                "message": format!("\"/\" (tls={})", e["tls"])
+            }])
+        })
         .expect_at_least(0)
         .and()
         .on_event("ftp_command")
@@ -519,4 +533,399 @@ async fn require_tls_refuses_clear_text_until_auth_and_prot_p() {
     conn.read_to_end(&mut got).await.unwrap();
     assert_eq!(got, b"first line\r\nsecond line\r\n");
     assert_eq!(line(&mut plain).await, "226 Transfer complete");
+}
+
+type ClientTls = tokio_rustls::client::TlsStream<TcpStream>;
+
+/// Download `notes.txt` over a TLS data connection, through the control connection `control`.
+async fn retr_over_tls<S: AsyncRead + AsyncWrite + Unpin>(
+    control: &mut BufReader<S>,
+    connector: &TlsConnector,
+) {
+    let data = epsv_addr(&send(control, "EPSV").await);
+    let tcp = TcpStream::connect(data).await.unwrap();
+    assert!(send(control, "RETR notes.txt").await.starts_with("150 "));
+    let mut conn = connector.connect(ip(), tcp).await.unwrap();
+    let mut got = Vec::new();
+    conn.read_to_end(&mut got).await.unwrap();
+    assert_eq!(got, b"first line\r\nsecond line\r\n");
+    assert_eq!(line(control).await, "226 Transfer complete");
+}
+
+/// Implicit FTPS: TLS from the first byte, the greeting and every command inside it, data
+/// connections protected before any `PROT`, `AUTH` refused as the session is already TLS, and
+/// a clear-text peer answered with nothing at all.
+#[tokio::test]
+async fn implicit_tls_is_tls_from_the_first_byte() {
+    let c = certs();
+    let mut params = c.params.clone();
+    params["implicit_tls"] = json!(true);
+    let ftp = start(params).await;
+
+    let tcp = TcpStream::connect(("127.0.0.1", ftp.port)).await.unwrap();
+    let mut tls = BufReader::new(c.connector.connect(ip(), tcp).await.unwrap());
+    assert_eq!(line(&mut tls).await, "220 ready");
+    assert_eq!(send(&mut tls, "SYST").await, "215 UNIX Type: L8 (tls=true)");
+    assert_eq!(
+        send(&mut tls, "AUTH TLS").await,
+        "503 The control connection is already TLS"
+    );
+    assert_eq!(send(&mut tls, "USER alice").await, "230 in");
+    // No PBSZ, no PROT: the data connection is TLS already.
+    retr_over_tls(&mut tls, &c.connector).await;
+    // PBSZ and PROT are still answered; PROT C makes the next data connection clear.
+    assert_eq!(send(&mut tls, "PBSZ 0").await, "200 PBSZ=0");
+    assert_eq!(
+        send(&mut tls, "PROT C").await,
+        "200 Protection level set to C"
+    );
+    let data = epsv_addr(&send(&mut tls, "EPSV").await);
+    let mut conn = TcpStream::connect(data).await.unwrap();
+    assert!(send(&mut tls, "RETR notes.txt").await.starts_with("150 "));
+    let mut got = Vec::new();
+    conn.read_to_end(&mut got).await.unwrap();
+    assert_eq!(got, b"first line\r\nsecond line\r\n");
+    assert_eq!(line(&mut tls).await, "226 Transfer complete");
+    assert_eq!(
+        send(&mut tls, "PROT P").await,
+        "200 Protection level set to P"
+    );
+    retr_over_tls(&mut tls, &c.connector).await;
+
+    // A clear-text client gets no greeting: the server is waiting for a ClientHello, and the
+    // bytes it got are not one.
+    let mut plain = TcpStream::connect(("127.0.0.1", ftp.port)).await.unwrap();
+    plain.write_all(b"USER alice\r\n").await.unwrap();
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(15), plain.read_to_end(&mut rest)).await;
+    assert!(read.is_ok(), "a clear-text peer was never closed");
+    let rest = String::from_utf8_lossy(&rest);
+    assert!(
+        !rest.contains("220") && !rest.contains("230"),
+        "an implicit-TLS server answered in the clear: {rest:?}"
+    );
+}
+
+/// The implicit handshake bound, both sides: a ClientHello 1s in makes a session; none closes
+/// the connection at `first_byte_timeout_secs`, with nothing written.
+#[tokio::test]
+async fn implicit_handshake_must_start_within_the_first_byte_bound() {
+    let c = certs();
+    let mut params = c.params.clone();
+    params["implicit_tls"] = json!(true);
+    params["first_byte_timeout_secs"] = json!(3);
+    let ftp = start(params).await;
+
+    let tcp = TcpStream::connect(("127.0.0.1", ftp.port)).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let mut tls = BufReader::new(c.connector.connect(ip(), tcp).await.unwrap());
+    assert_eq!(line(&mut tls).await, "220 ready");
+    assert_eq!(send(&mut tls, "USER alice").await, "230 in");
+
+    let mut silent = TcpStream::connect(("127.0.0.1", ftp.port)).await.unwrap();
+    let started = Instant::now();
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(15), silent.read_to_end(&mut rest)).await;
+    let waited = started.elapsed();
+    assert!(read.is_ok(), "the silent connection was never closed");
+    assert!(
+        rest.is_empty(),
+        "the server wrote {rest:?} before a handshake"
+    );
+    assert!(
+        waited >= Duration::from_millis(2500) && waited < Duration::from_secs(10),
+        "closed after {waited:?}; first_byte_timeout_secs is 3"
+    );
+}
+
+/// The client's half of `CCC`, once it has read the `200`: take the server's `close_notify`,
+/// send its own unless `reply` is false (what curl's default passive mode does), and go on
+/// with the bare socket.
+async fn clear(tls: BufReader<ClientTls>, reply: bool) -> TcpStream {
+    assert!(
+        tls.buffer().is_empty(),
+        "the server wrote past its 200 inside TLS"
+    );
+    let (mut tcp, mut conn) = tls.into_inner().into_inner();
+    loop {
+        let state = conn
+            .process_new_packets()
+            .expect("the server's TLS records after its 200");
+        if state.peer_has_closed() {
+            break;
+        }
+        let mut chunk = [0u8; 4096];
+        let n = tokio::time::timeout(Duration::from_secs(15), tcp.read(&mut chunk))
+            .await
+            .expect("no close_notify within 15s of the 200")
+            .unwrap();
+        assert!(
+            n > 0,
+            "the server closed the socket instead of clearing TLS"
+        );
+        let mut bytes = &chunk[..n];
+        while !bytes.is_empty() {
+            conn.read_tls(&mut bytes).unwrap();
+        }
+    }
+    if reply {
+        conn.send_close_notify();
+        let mut alert = Vec::new();
+        while conn.wants_write() {
+            conn.write_tls(&mut alert).unwrap();
+        }
+        tcp.write_all(&alert).await.unwrap();
+    }
+    tcp
+}
+
+/// Explicit FTPS, then `PBSZ 0` and `PROT P`, then `CCC`: the session after the `200`, and
+/// the TLS shutdown done by both ends or by the server's alone.
+async fn ccc_session(c: &Certs, port: u16, reply: bool) -> BufReader<TcpStream> {
+    let mut tls = BufReader::new(c.connector.connect(ip(), auth(port).await).await.unwrap());
+    assert_eq!(send(&mut tls, "USER alice").await, "230 in");
+    assert_eq!(send(&mut tls, "PBSZ 0").await, "200 PBSZ=0");
+    assert_eq!(
+        send(&mut tls, "PROT P").await,
+        "200 Protection level set to P"
+    );
+    assert_eq!(
+        send(&mut tls, "CCC").await,
+        "200 CCC: the control connection continues in clear text"
+    );
+    BufReader::new(clear(tls, reply).await)
+}
+
+/// `CCC` with `allow_ccc`: the control connection is clear text after it, in both shutdown
+/// styles, while the data connections stay protected; `PBSZ`, `PROT` and `AUTH` are refused
+/// afterwards, and each event says the control connection is no longer TLS.
+#[tokio::test]
+async fn ccc_clears_the_control_connection_and_keeps_data_protected() {
+    let c = certs();
+    let mut params = c.params.clone();
+    params["allow_ccc"] = json!(true);
+    let ftp = start(params).await;
+
+    for reply in [true, false] {
+        let mut plain = ccc_session(&c, ftp.port, reply).await;
+        assert_eq!(
+            send(&mut plain, "SYST").await,
+            "215 UNIX Type: L8 (tls=false)",
+            "after CCC (client close_notify: {reply}) the command must arrive in clear text"
+        );
+        assert_eq!(
+            send(&mut plain, "PBSZ 0").await,
+            "503 PBSZ is not accepted after CCC; data protection stays as PROT set it"
+        );
+        assert_eq!(
+            send(&mut plain, "PROT C").await,
+            "503 PROT is not accepted after CCC; data protection stays as PROT set it"
+        );
+        assert_eq!(
+            send(&mut plain, "AUTH TLS").await,
+            "534 AUTH is not accepted after CCC"
+        );
+        assert_eq!(
+            send(&mut plain, "CCC").await,
+            "533 CCC needs a TLS control connection"
+        );
+        // PROT P still holds: the file crosses only over TLS.
+        retr_over_tls(&mut plain, &c.connector).await;
+        assert_eq!(send(&mut plain, "PWD").await, "257 \"/\" (tls=false)");
+    }
+}
+
+/// `CCC` refused: `533` on a clear control connection; `534` by default (`allow_ccc` off),
+/// after which the session goes on inside TLS; and `534` with `require_tls` even with
+/// `allow_ccc` on. Also on an implicit-TLS connection, which `CCC` clears like an explicit one.
+#[tokio::test]
+async fn ccc_is_refused_unless_allowed_and_tls_is_not_required() {
+    let c = certs();
+    let ftp = start(c.params.clone()).await;
+    let mut plain = BufReader::new(TcpStream::connect(("127.0.0.1", ftp.port)).await.unwrap());
+    assert!(line(&mut plain).await.starts_with("220"));
+    assert_eq!(
+        send(&mut plain, "CCC").await,
+        "533 CCC needs a TLS control connection"
+    );
+    assert!(send(&mut plain, "AUTH TLS").await.starts_with("234 "));
+    let mut tls = BufReader::new(c.connector.connect(ip(), plain.into_inner()).await.unwrap());
+    assert_eq!(
+        send(&mut tls, "CCC").await,
+        "534 Request denied for policy reason: CCC is not allowed on this server"
+    );
+    assert_eq!(send(&mut tls, "SYST").await, "215 UNIX Type: L8 (tls=true)");
+
+    let mut params = c.params.clone();
+    params["allow_ccc"] = json!(true);
+    params["require_tls"] = json!(true);
+    let ftp = start(params).await;
+    let mut tls = BufReader::new(
+        c.connector
+            .connect(ip(), auth(ftp.port).await)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        send(&mut tls, "CCC").await,
+        "534 Request denied for policy reason: this server requires TLS on the control \
+         connection"
+    );
+    assert_eq!(send(&mut tls, "SYST").await, "215 UNIX Type: L8 (tls=true)");
+
+    let mut params = c.params.clone();
+    params["allow_ccc"] = json!(true);
+    params["implicit_tls"] = json!(true);
+    let ftp = start(params).await;
+    let tcp = TcpStream::connect(("127.0.0.1", ftp.port)).await.unwrap();
+    let mut tls = BufReader::new(c.connector.connect(ip(), tcp).await.unwrap());
+    assert_eq!(line(&mut tls).await, "220 ready");
+    assert!(send(&mut tls, "CCC").await.starts_with("200 "));
+    let mut plain = BufReader::new(clear(tls, true).await);
+    assert_eq!(
+        send(&mut plain, "SYST").await,
+        "215 UNIX Type: L8 (tls=false)"
+    );
+    // Implicit mode started the data connections protected, and CCC does not change that.
+    retr_over_tls(&mut plain, &c.connector).await;
+}
+
+/// The `CCC` shutdown bound, both sides: a `close_notify` 1s after the `200` keeps the session;
+/// neither a `close_notify` nor a command closes the connection at `idle_timeout_secs`.
+#[tokio::test]
+async fn ccc_shutdown_must_complete_within_the_idle_bound() {
+    let c = certs();
+    let mut params = c.params.clone();
+    params["allow_ccc"] = json!(true);
+    params["idle_timeout_secs"] = json!(3);
+    let ftp = start(params).await;
+
+    let mut tls = BufReader::new(
+        c.connector
+            .connect(ip(), auth(ftp.port).await)
+            .await
+            .unwrap(),
+    );
+    assert!(send(&mut tls, "CCC").await.starts_with("200 "));
+    let (mut tcp, mut conn) = tls.into_inner().into_inner();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    conn.send_close_notify();
+    let mut alert = Vec::new();
+    while conn.wants_write() {
+        conn.write_tls(&mut alert).unwrap();
+    }
+    tcp.write_all(&alert).await.unwrap();
+    // The server's own close_notify may still be unread in this socket, ahead of the reply.
+    tcp.write_all(b"SYST\r\n").await.unwrap();
+    let mut reply = Vec::new();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while !(reply.ends_with(b"\r\n") && reply.windows(4).any(|w| w == b"215 ")) {
+            let mut byte = [0u8; 1];
+            assert_eq!(tcp.read(&mut byte).await.unwrap(), 1, "closed");
+            reply.push(byte[0]);
+        }
+    })
+    .await
+    .expect("no reply to SYST after CCC");
+    assert!(
+        reply.ends_with(b"215 UNIX Type: L8 (tls=false)\r\n"),
+        "{:?}",
+        String::from_utf8_lossy(&reply)
+    );
+
+    let mut tls = BufReader::new(
+        c.connector
+            .connect(ip(), auth(ftp.port).await)
+            .await
+            .unwrap(),
+    );
+    assert!(send(&mut tls, "CCC").await.starts_with("200 "));
+    let started = Instant::now();
+    let (mut tcp, _conn) = tls.into_inner().into_inner();
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(15), tcp.read_to_end(&mut rest)).await;
+    let waited = started.elapsed();
+    assert!(read.is_ok(), "the connection was never closed");
+    assert!(
+        waited >= Duration::from_millis(2500) && waited < Duration::from_secs(10),
+        "closed after {waited:?}; idle_timeout_secs is 3"
+    );
+}
+
+/// The byte bound on `CCC`'s shutdown, both sides: a client that sends a few records of
+/// application data before its `close_notify` keeps the session (the data is discarded), and
+/// one that sends more than 64 KiB of records and no `close_notify` is closed long before
+/// `idle_timeout_secs`.
+#[tokio::test]
+async fn ccc_shutdown_reads_at_most_64_kib_of_records() {
+    let c = certs();
+    let mut params = c.params.clone();
+    params["allow_ccc"] = json!(true);
+    params["idle_timeout_secs"] = json!(60);
+    let ftp = start(params).await;
+
+    // Under the bound: 4 KiB of application data, then the close_notify and a clear command.
+    let mut tls = BufReader::new(
+        c.connector
+            .connect(ip(), auth(ftp.port).await)
+            .await
+            .unwrap(),
+    );
+    assert!(send(&mut tls, "CCC").await.starts_with("200 "));
+    let (mut tcp, mut conn) = tls.into_inner().into_inner();
+    std::io::Write::write_all(&mut conn.writer(), &[b'x'; 4096]).unwrap();
+    conn.send_close_notify();
+    let mut records = Vec::new();
+    while conn.wants_write() {
+        conn.write_tls(&mut records).unwrap();
+    }
+    tcp.write_all(&records).await.unwrap();
+    tcp.write_all(b"SYST\r\n").await.unwrap();
+    let mut reply = Vec::new();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while !(reply.ends_with(b"\r\n") && reply.windows(4).any(|w| w == b"215 ")) {
+            let mut byte = [0u8; 1];
+            assert_eq!(tcp.read(&mut byte).await.unwrap(), 1, "closed");
+            reply.push(byte[0]);
+        }
+    })
+    .await
+    .expect("no reply to SYST after CCC");
+    assert!(
+        reply.ends_with(b"215 UNIX Type: L8 (tls=false)\r\n"),
+        "{:?}",
+        String::from_utf8_lossy(&reply)
+    );
+
+    // Over it: 80 KiB of application data and no close_notify.
+    let mut tls = BufReader::new(
+        c.connector
+            .connect(ip(), auth(ftp.port).await)
+            .await
+            .unwrap(),
+    );
+    assert!(send(&mut tls, "CCC").await.starts_with("200 "));
+    let (mut tcp, mut conn) = tls.into_inner().into_inner();
+    // In 16 KiB writes, drained each time: rustls queues at most 64 KiB of records.
+    let mut records = Vec::new();
+    for _ in 0..5 {
+        std::io::Write::write_all(&mut conn.writer(), &[b'x'; 16 * 1024]).unwrap();
+        while conn.wants_write() {
+            conn.write_tls(&mut records).unwrap();
+        }
+    }
+    let started = Instant::now();
+    // The server may close while this is still being written.
+    let _ = tcp.write_all(&records).await;
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(15), tcp.read_to_end(&mut rest)).await;
+    assert!(
+        read.is_ok(),
+        "80 KiB of records and no close_notify did not close the connection"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "closed after {:?}, which is the idle bound, not the byte bound",
+        started.elapsed()
+    );
 }

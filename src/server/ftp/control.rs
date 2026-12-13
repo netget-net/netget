@@ -171,7 +171,13 @@ impl ControlReader {
 
     /// Put a line [`read_line`](Self::read_line) returned back in front of everything else.
     pub fn unread(&mut self, line: &str) {
-        let mut restored = line.as_bytes().to_vec();
+        self.unread_raw(line.as_bytes());
+    }
+
+    /// Put bytes read from the socket by someone else in front of everything else: what the
+    /// client sent after its `close_notify`, once `CCC` hands the socket back in clear text.
+    pub fn unread_raw(&mut self, raw: &[u8]) {
+        let mut restored = raw.to_vec();
         restored.append(&mut self.pending);
         self.pending = restored;
     }
