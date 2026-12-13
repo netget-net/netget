@@ -378,6 +378,16 @@ pub struct Args {
     )]
     pub docs: bool,
 
+    /// Write the protocol catalogue as JSON and exit
+    #[clap(
+        long = "dump-protocol-catalog",
+        value_name = "DIR",
+        help = "Write every protocol's catalogue entry to DIR/catalog.json and exit",
+        long_help = "Write the protocol catalogue to DIR/catalog.json (DIR is created if missing) and exit: every server and client protocol with its maturity, well-known port, privilege requirement, startup parameters, events, actions and a quick start, plus the protocols this build does not compile and what a build needs to include them. It is the input of site/build_catalog.py, which generates netget.net's protocol pages.",
+        hide = true  // Hidden from help output - a build step for the website
+    )]
+    pub dump_protocol_catalog: Option<std::path::PathBuf>,
+
     /// LLM model to use (e.g., "llama3.2:latest", "deepseek-coder:latest")
     #[clap(
         help_heading = "Model",

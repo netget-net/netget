@@ -61,13 +61,18 @@ All tests use mock LLM responses via `.with_mock()` builder:
 | `ftplib_ftps_against_the_ftp_server` | `ftplib.FTP_TLS` verifying a `cert_path` certificate against a `require_tls` server: `AUTH TLS`, `PBSZ`, `PROT P`, TLS transfers both ways | 10 |
 | `curl_lists_retrieves_and_uploads_against_the_ftp_server` | curl, fourteen connections | 93 |
 | `curl_ftps_against_the_ftp_server` | curl `--ssl-reqd --cacert` against a `require_tls` server, three connections | 20 |
+| `ftplib_implicit_ftps_against_the_ftp_server` | an `ftplib.FTP_TLS` subclass that wraps the control socket in TLS at connect, against an `implicit_tls` server: the explicit session's verbs, `SYST` reading `tls=true`, `AUTH TLS` refused `503` | 11 |
+| `ftplib_ccc_against_the_ftp_server` | `ftplib.FTP_TLS.ccc()` against an `allow_ccc` server: `AUTH TLS`, `PBSZ`, `PROT P`, `CCC` with `close_notify` both ways, `SYST` reading `tls=false` after it, `PBSZ`/`PROT` refused `503`, TLS transfers both ways | 11 |
+| `curl_implicit_ftps_against_the_ftp_server` | curl `ftps://` against an `implicit_tls` server, three connections, no `AUTH` sent | 20 |
+| `curl_ccc_against_the_ftp_server` | curl `--ftp-ssl-ccc` against an `allow_ccc` server in `--ftp-ssl-ccc-mode active` (curl sends `close_notify`) and `passive` (it sends none), three connections | 20 |
 
 Every test **fails** when its client is absent. The file's header has the verb-by-verb table of
 what each client drives against what the server implements; between them they cover `PASV`,
 `EPSV`, `PORT`, `EPRT`, `TYPE A`/`I`, `LIST`, `NLST`, `MLSD`, `RETR` (both types, all four
 channel kinds, a binary file byte-exact, and a `550` refusal), `SIZE`, `MDTM`, `REST`, `STOR`
 (ASCII, binary text, binary non-UTF-8, restarted), `APPE`, `STOU`, `ABOR`, `AUTH TLS`/`SSL`,
-`PBSZ` and `PROT P`. Each upload is answered by a rule that compares what reached the handler —
+`PBSZ`, `PROT P`, implicit FTPS and `CCC`. The FTPS sessions have no pcap oracle: the oracle
+reads ftplib's clear-text session only, as no FTPS session here writes a TLS key log. Each upload is answered by a rule that compares what reached the handler —
 size, text or hex, restart offset — with what the client sent and says `intact` or `DIFFERENT`
 in the reply the client returns, so a conversion error on either side fails on the client's own
 output. The relay records only the control connection; data connections go straight to the
@@ -104,6 +109,23 @@ on, `USER`, `PASS`, `PWD`, `EPSV`, `TYPE`, `RETR` and `ABOR` are `530` before `A
 (`PROT C` included), then crosses over TLS; off, `USER` and a clear transfer are served. `SYST`
 says back the event's `tls` field (`false` before `AUTH TLS`, `true` after) and the TLS upload's
 reply carries it too.
+
+Implicit FTPS (`implicit_tls`): the greeting and `SYST` (`tls=true`) arrive inside TLS from the
+first byte, `AUTH TLS` is `503`, a download crosses a TLS data connection with no `PBSZ`/`PROT`
+sent, `PROT C` makes the next one clear and `PROT P` TLS again, and a clear-text peer sending
+`USER` gets no `220` or `230`, only the close. Its handshake bound (`first_byte_timeout_secs`
+3): a ClientHello 1s in makes a session, none closes the connection at ~3s with nothing written.
+`CCC` (`allow_ccc`), with the client sending its own `close_notify` and without: the `200` comes
+inside TLS, the server's `close_notify` follows it, and `SYST` then reads `tls=false` over the
+bare socket; `PBSZ` and `PROT` are `503`, `AUTH` `534`, a second `CCC` `533`, and a download
+still crosses only over TLS, as `PROT P` set it. Refused: `533` on a clear control connection,
+`534` by default (the session goes on inside TLS), `534` with `require_tls` even with
+`allow_ccc`; and `CCC` clears an implicit-TLS connection too, its data connections staying
+protected. The shutdown bound (`idle_timeout_secs` 3): a `close_notify` 1s after the `200` keeps
+the session (`SYST` answered in clear text), neither a `close_notify` nor a command closes it at
+~3s. Its byte bound (`tls::MAX_BEFORE_CLOSE_NOTIFY`, 64 KiB of records): 4 KiB of application
+data before the `close_notify` is discarded and the session goes on; 80 KiB and no
+`close_notify` closes the connection well inside a 60s `idle_timeout_secs`.
 
 ## `data_connection_test.rs` — bounds and fail-closed paths, in-process, mocked
 
