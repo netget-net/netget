@@ -656,6 +656,10 @@ impl ClientRegistry {
         ));
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
+            crate::client::pppoe::actions::PppoeClientProtocol::new(),
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
             crate::client::profinet::actions::ProfinetClientProtocol::new(),
         ));
         #[cfg(not(target_arch = "wasm32"))]
@@ -1462,6 +1466,7 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("SMTP", "a native build (not the browser)"),
     ("FTP", "nothing (every build has it)"),
     ("POP3", "nothing (every build has it)"),
+    ("PPPoE", "a native build (not the browser)"),
     ("SNMP", "nothing (every build has it)"),
     ("SOCKS5", "a native build (not the browser)"),
     ("SocketFile", "a Unix build (macOS or Linux)"),
