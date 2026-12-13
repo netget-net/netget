@@ -3016,6 +3016,68 @@ jobs:
             --test real_client_evidence_is_run_test \
             -- --test-threads=32
 
+  pki-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'pki-pairs')
+    name: OCSP responder and client with OpenSSL, GnuTLS and pyca/cryptography
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Install the independent peers (OpenSSL, GnuTLS, pyca/cryptography) and the fixture compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler openssl gnutls-bin
+          python3 -m pip install --disable-pip-version-check -r tests/server/ocsp/peer-requirements.txt
+          openssl version
+          ocsptool --version | head -1
+      - name: Both roles with mandatory independent peers and bounds
+        run: |
+          set -euo pipefail
+          for filter in \
+            ocsp:: \
+            client/ocsp::; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
+      - name: Shared declarations
+        run: |
+          cargo test --locked --no-default-features \
+            --test event_action_declarations_test \
+            --test executable_examples_test \
+            --test action_descriptions_test \
+            --test startup_examples_validation_test \
+            --test startup_param_defaults_test \
+            --test startup_param_drift_test \
+            --test parameter_type_agreement_test \
+            --test dual_protocol_test \
+            --test dashboard_wireshark_test \
+            --test client_event_wiring_test \
+            --test event_emit_sites_test \
+            --test wire_failure_test \
+            --test site_protocol_list_test \
+            --test well_known_port_declaration_test \
+            --test failure_mode_declaration_test \
+            --test decision_tag_ratchet_test \
+            --test max_inbound_bytes_declaration_test \
+            --test history_batching_declaration_test \
+            --test test_suite_hygiene_test \
+            --test doc_paths_exist_test \
+            --test real_client_evidence_is_run_test \
+            -- --test-threads=32
+
   fix-pairs:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'fix-pairs')
     name: FIX acceptor and initiator with QuickFIX/Go

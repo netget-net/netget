@@ -95,6 +95,8 @@ pub mod dicom;
 
 pub mod acme;
 
+pub mod pki;
+
 pub mod fix;
 
 pub mod wamp;

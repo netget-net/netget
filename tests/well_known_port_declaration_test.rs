@@ -189,6 +189,7 @@ const NO_WELL_KNOWN_PORT: &[(&str, &str)] = &[
     ("thrift", "Thrift has no assigned port: every service picks its own, and Apache's tutorial uses 9090 (IANA's websm) by convention only"),
     ("fix", "FIX has no assigned port: each venue publishes its own, and the QuickFIX examples use 9876 and 9878 by convention only"),
     ("acme", "ACME is JSON over HTTPS at a directory URL the CA publishes (RFC 8555 §7.1.1); no port is assigned, and test CAs such as Pebble use arbitrary ones"),
+    ("ocsp", "OCSP is carried on HTTP at the URL a CA publishes in each certificate's authorityInfoAccess extension (RFC 6960 A.1); no port is assigned"),
     ("socketio", "Socket.IO is served over HTTP(S) at a path (/socket.io/) on an application-chosen port; none is assigned"),
     ("scim", "SCIM is a REST API served over HTTPS at an application-chosen path and port; none is assigned"),
     ("onvif", "ONVIF services are carried on the device's HTTP port (80 by convention, shared with its web UI); the ONVIF Core Specification assigns none, and devices advertise theirs in WS-Discovery XAddrs"),

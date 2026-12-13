@@ -90,6 +90,7 @@ fn golden_duals_map() {
         "CardDAV",
         "DICOM",
         "ACME",
+        "OCSP",
         "FIX",
         "WAMP",
         "RTMP",

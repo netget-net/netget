@@ -439,6 +439,7 @@ pub fn wire_for(protocol: &str) -> Wire {
         // CalDAV and CardDAV are WebDAV verbs (PROPFIND, REPORT, MKCALENDAR) over HTTP.
         // ACME is JWS-signed JSON over HTTP(S); there is no ACME dissector.
         "acme" => with_note(tcp("http"), "ACME is application/jose+json over HTTP: JWS-signed POSTs to the directory's URLs, application/problem+json errors and PEM certificate chains; with tls_cert_file the listener is HTTPS and Wireshark shows only TLS without the key."),
+        "ocsp" => with_note(with_display(tcp("http"), "ocsp"), "OCSP is DER over HTTP: application/ocsp-request bodies (or the request base64-encoded in a GET path) and application/ocsp-response answers, which Wireshark hands to its ocsp dissector by content type."),
         "caldav" => with_note(tcp("http"), "CalDAV is WebDAV over HTTP: PROPFIND, REPORT and MKCALENDAR with XML bodies, iCalendar in GET and PUT; production servers use HTTPS."),
         "carddav" => with_note(tcp("http"), "CardDAV is WebDAV over HTTP: PROPFIND, REPORT and extended MKCOL with XML bodies, vCards in GET and PUT; production servers use HTTPS."),
         // Socket.IO is Engine.IO text over HTTP long-polling or WebSocket; no dedicated dissector.

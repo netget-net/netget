@@ -198,6 +198,7 @@ export const protocolStacks = [
     ["oauth2", "ETH>IP>TCP>HTTP>OAuth2"],
     ["oci-registry", "ETH>IP>TCP>HTTP>OCI"],
     ["ocpp", "ETH>IP>TCP>HTTP>WebSocket>OCPP"],
+    ["ocsp", "ETH>IP>TCP>HTTP>OCSP"],
     ["ollama", "ETH>IP>TCP>HTTP>OLLAMA"],
     ["onvif", "ETH>IP>TCP>HTTP>SOAP>ONVIF"],
     ["opcua", "ETH>IP>TCP>OPCUA"],

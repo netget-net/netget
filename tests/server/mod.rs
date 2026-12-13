@@ -294,6 +294,8 @@ pub mod dicom;
 
 pub mod acme;
 
+pub mod ocsp;
+
 pub mod fix;
 
 pub mod wamp;
