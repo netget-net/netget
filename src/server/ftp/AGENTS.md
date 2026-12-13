@@ -2,19 +2,25 @@
 
 ## Overview
 
-FTP (RFC 959, RFC 2428, RFC 3659's `REST STREAM`, RFC 4217's explicit FTPS) server: the
-control connection **and** passive and active data connections, in clear text or TLS. Every
+FTP (RFC 959, RFC 2428, RFC 3659's `REST STREAM`, RFC 4217's explicit FTPS and `CCC`, and
+implicit FTPS) server: the control connection **and** passive and active data connections, in
+clear text or TLS. Every
 reply on the control connection, every directory listing and every file is produced by a
 handler — script, static or LLM. There is no filesystem behind it: the handler supplies
 listings and file contents (text, or binary as hex), and an upload is handed to the handler,
 never written to disk.
 
 **Status**: Beta (see "Maturity" at the foot)
-**Port**: 21 (privileged — `privilege_requirement` is `PrivilegedPort(21)`)
-**Files**: `mod.rs` (accept loop, session I/O, the transfer sequence, `ABOR`, `AUTH TLS`),
+**Port**: 21 (privileged — `privilege_requirement` is `PrivilegedPort(21)`). Implicit FTPS's
+registered port is 990 (`ftps`); it is not a default, because `well_known_port` is one port per
+protocol and is resolved before startup parameters are read — start an `implicit_tls` server
+with port 990 named.
+**Files**: `mod.rs` (accept loop, session I/O, the transfer sequence, `ABOR`, `AUTH TLS`,
+`CCC`, the implicit handshake),
 `control.rs` (the cancel-safe control-line reader), `data.rs` (setup verbs, `REST`, `PBSZ`,
 `PROT`, data-connection open/read/write, ASCII conversion, bounds), `tls.rs` (the stream type
-both connections use, the certificate), `actions.rs` (actions, event, metadata)
+both connections use, the certificate, `CCC`'s TLS shutdown), `actions.rs` (actions, event,
+metadata)
 
 ## What the server answers itself, and what the handler answers
 
@@ -32,10 +38,11 @@ logged `decision=server_answer` or `decision=refused_*`):
 | `MODE S`, `STRU F` | `200`; any other mode or structure `504` |
 | `REST <n>` | `350 Restarting at <n>. …`; not a number `501`. The marker belongs to the next transfer command: `RETR` and `STOR` use it, any other transfer drops it, `REST 0` clears it |
 | `ABOR` | during a transfer, see below; otherwise `225 No transfer to abort`, dropping any prepared channel and marker |
-| `AUTH TLS` (also `SSL`, `TLS-C`) | `234`, then the TLS handshake on the same socket; another mechanism `504`; a second `AUTH` `503`; bytes already sent behind the `AUTH` line `503` |
-| `PBSZ <n>` | `200 PBSZ=0` once the control connection is TLS; before that `503` |
-| `PROT C` / `PROT P` | `200`; before `AUTH` or `PBSZ` `503`; `S`/`E` `536`; anything else `504` |
-| anything but `AUTH`, `FEAT`, `SYST`, `QUIT`, `HELP`, `NOOP` before `AUTH TLS`, with `require_tls` | `530`; a transfer without `PROT P` afterwards `521` |
+| `AUTH TLS` (also `SSL`, `TLS-C`) | `234`, then the TLS handshake on the same socket; another mechanism `504`; a second `AUTH`, or one on an implicit-TLS connection, `503`; after `CCC` `534`; bytes already sent behind the `AUTH` line `503` |
+| `PBSZ <n>` | `200 PBSZ=0` once the control connection is TLS; before that, and after `CCC`, `503` |
+| `PROT C` / `PROT P` | `200`; before `AUTH` or `PBSZ`, and after `CCC`, `503`; `S`/`E` `536`; anything else `504` |
+| `CCC` | with `allow_ccc`: `200` inside TLS, then the TLS session is shut down and the control connection goes on in clear text; on a clear control connection `533`; without `allow_ccc`, or with `require_tls`, `534`; bytes already sent behind the `CCC` line `503` |
+| anything but `AUTH`, `FEAT`, `SYST`, `QUIT`, `HELP`, `NOOP` before `AUTH TLS`, with `require_tls` | `530`; a transfer without `PROT P` afterwards `521`; `CCC` `534` |
 
 A passive listener binds the host the server was configured with and nowhere wider — `0.0.0.0`
 only when that is the configured host. A passive data connection from any address but the
@@ -118,6 +125,52 @@ none is gathered into a batch. After it, a transfer command without `PROT P` is 
 connections must be protected: send PBSZ 0 and PROT P` (`decision=refused_prot_required`),
 before any `150` and leaving the prepared channel for the next transfer.
 
+**Implicit FTPS** (`implicit_tls`, default `false`, `IMPLICIT_TLS_DEFAULT` in `mod.rs`). RFC
+4217 deprecates it and never defined it, but curl's `ftps://` URLs speak it and so do the
+clients that predate `AUTH TLS`. The accepted socket goes straight to rustls; the greeting and
+every command after it are inside TLS, and every event's `tls` is `true` from the greeting on.
+The handshake is bounded by `first_byte_timeout_secs` (300 seconds by default): a peer that
+connects and sends no ClientHello is the connected-and-silent peer that bound exists for. A
+failed or missing handshake closes the connection with nothing written
+(`decision=refused_tls_handshake`), since a TLS client cannot read a clear-text refusal. Data
+connections start protected, as after `PROT P`: pure-ftpd's implicit mode does the same
+(`data_protection_level = CPL_PRIVATE` in `src/ftp_parser.c`), and a client that sends
+`PBSZ 0` and `PROT P` anyway, as curl and ftplib do, is answered `200`; `PROT C` makes data
+connections clear. `AUTH` on an implicit connection is `503 The control connection is already
+TLS`, the answer to a second `AUTH`. That is ProFTPD's behaviour: `mod_tls`'s `tls_auth` refuses
+any `AUTH` once `TLS_SESS_ON_CTRL` is set, which implicit mode sets at connect, with `503
+Unwilling to accept second AUTH`. (vsftpd falls through to `530 Please login with USER and
+PASS` before login; pure-ftpd answers `234 AUTH TLS OK.` and starts no handshake, which a
+client then waits on.) `implicit_tls` and `require_tls` combine as the latter's checks are all
+already met.
+
+**`CCC`** (RFC 4217 §5, Clear Command Channel), with `allow_ccc` (default `false`,
+`ALLOW_CCC_DEFAULT` in `mod.rs`). The server answers `200 CCC: the control connection continues
+in clear text` inside TLS, sends its `close_notify`, and reads the client's (`tls::clear_control`):
+the socket is read directly and fed to rustls one whole TLS record at a time, because a TLS 1.3
+alert is encrypted like any other record and the clear text that follows it must not reach
+rustls. A client that sends no `close_notify` (curl's default `--ftp-ssl-ccc-mode passive`) is
+recognised by its next byte, since a TLS record begins with a content type from 20 to 24 and an
+FTP command with a letter; either way the bytes after the TLS session are the start of the next
+clear-text command. The wait is bounded by `idle_timeout_secs`; past it, or on a record that
+does not decrypt, one too long for TLS, or 64 KiB of records with no `close_notify`
+(`tls::MAX_BEFORE_CLOSE_NOTIFY`), the connection closes (`decision=refused_tls_close`). After it
+the control connection is clear (`tls` is `false` in every event), data connections stay as
+`PROT` set them, and RFC 4217 §5's "Not accept any more PBSZ or PROT commands" is `503`
+for both; `AUTH` is `534`, as ProFTPD answers it after `CCC`, and a second `CCC` `533`, so a
+connection gets one TLS handshake however it loops — the resource concern §15.3 raises about
+clients "repeatedly requesting AUTH TLS followed by CCC". (§15.3 also suggests refusing `CCC`
+before a login; the server does not decide logins, the handler does, so that is not done.) The
+refusals follow §5's order: `533` when the control connection is not TLS, then `534` ("does not
+wish to allow the control connection to be cleared") when the server has `require_tls` —
+which promises TLS on the control connection, as ProFTPD's `TLSRequired` makes its `CCC` 534
+— or was not started with `allow_ccc`. It is off by default because of RFC 4217 §15.3: once the
+control connection is clear, every later command and reply can be read and altered on the path,
+and what `CCC` buys — a NAT or firewall that can read `PORT` and `PASV` — is something only
+the operator knows is needed. A `CCC` with bytes already behind it, in the reader's buffer or
+decrypted inside rustls, is `503`, as `AUTH` is: those bytes were sent inside TLS for a session
+the `200` has not yet ended.
+
 A transfer command with no prepared channel is answered `425 Use PASV, EPSV, PORT or EPRT
 first` without consulting the handler. A `150`/`226` the handler wrote beside a payload is not
 sent — the server owns that sequence — except that a `226`/`250` of its own replaces the
@@ -125,7 +178,7 @@ server's default `226 Transfer complete` text; anything else is dropped with WAR
 `decision=transfer_reply_dropped`. `send_ftp_list` / `send_ftp_data` in answer to any other
 command have no data connection to go to: `decision=fail_closed_bad_action`, answered `451`.
 
-Also missing: implicit FTPS (port 990), `CCC`, `STAT` during a transfer, `MODE`s other than stream, `TYPE E`, and any notion of a current
+Also missing: `STAT` during a transfer, `MODE`s other than stream, `TYPE E`, and any notion of a current
 working directory — the handler tracks the cwd in its own memory or not at all.
 
 ### Data-connection bounds
@@ -141,6 +194,8 @@ Constants in `data.rs`, each overridable per server:
 | the `REST` offset | the file's length | – | `554` before any `150` |
 | the data connection's TLS handshake (`PROT P`) | `data_connect_timeout_secs` | – | it shares the deadline that bounds opening the connection: `425` |
 | the control connection's TLS handshake after `234` | `idle_timeout_secs` | – | the connection is closed |
+| the implicit-TLS handshake (`implicit_tls`) | `first_byte_timeout_secs` | – | the connection is closed, nothing written |
+| `CCC`'s TLS shutdown, after its `200` | `idle_timeout_secs`; 64 KiB of records (`tls::MAX_BEFORE_CLOSE_NOTIFY`) | – | the connection is closed |
 
 The control connection's read deadlines (below) wrap only the read of a command line, so a long
 transfer is never cut off by them; reading for `ABOR` during a transfer has no deadline of its
@@ -189,7 +244,7 @@ with `?`, so a port clash is reported as `Error` and not as a phantom `Running` 
 "Connection bounds" below), `max_upload_bytes`, `max_hex_upload_bytes`,
 `data_connect_timeout_secs` and `data_idle_timeout_secs` (the data-connection bounds above),
 `cert_path`/`key_path` (FTPS; both or neither — read at startup, so a bad path fails the
-start rather than the first `AUTH TLS`), and `require_tls`. There is no passive port range:
+start rather than the first `AUTH TLS`), `require_tls`, `implicit_tls` and `allow_ccc`. There is no passive port range:
 a passive listener takes an OS-assigned port on the configured host. `send_first` is not
 declared: the server always sends the greeting event itself, so passing `send_first` would only
 earn an "unsupported" warning from `server_startup`.
@@ -224,7 +279,11 @@ event, which is a sentinel and not something a client sends).
 | Upload over `max_upload_bytes` | `552 Requested file action aborted: exceeded storage allocation`; the handler is not asked | WARN `decision=refused_upload_too_large` |
 | `REST` offset past the end of the file the handler gave | `554 Restart offset <n> is past the end of the file (<len> bytes)`, no `150` | INFO `decision=refused_restart_offset` |
 | `ABOR` during a transfer | `426 Connection closed; transfer aborted`, then `226 Abort successful`; an aborted upload never reaches the handler | INFO `decision=transfer_aborted_by_client` |
-| TLS handshake after `234` failed or never started | connection closed | WARN `decision=refused_tls_handshake` |
+| TLS handshake after `234`, or the implicit-TLS handshake, failed or never started | connection closed | WARN `decision=refused_tls_handshake` |
+| `CCC` on a clear control connection | `533 CCC needs a TLS control connection` | INFO `decision=refused_ccc_not_tls` |
+| `CCC` without `allow_ccc`, or with `require_tls` | `534 Request denied for policy reason: …`; the session stays TLS | INFO `decision=refused_ccc_policy` |
+| `CCC` accepted | `200` inside TLS, then `close_notify` and clear text | INFO `decision=tls_cleared` |
+| `CCC`'s TLS shutdown failed, or neither a `close_notify` nor a command came within `idle_timeout_secs` | connection closed | WARN `decision=refused_tls_close` |
 | `require_tls`: a command other than AUTH/FEAT/SYST/QUIT/HELP/NOOP before `AUTH TLS` | `530 This server requires TLS: send AUTH TLS first`; the handler is not asked | INFO `decision=refused_tls_required` |
 | `require_tls`: a transfer before `PROT P` | `521 Data connections must be protected: send PBSZ 0 and PROT P` | INFO `decision=refused_prot_required` |
 | `PROT P` data connection's handshake failed or never started | `425 Can't open data connection` | WARN `decision=refused_data_connection` |
@@ -255,7 +314,7 @@ handler matches does the model get invoked, once per command line.
 
 | Event         | When                                            | Parameters |
 |---------------|-------------------------------------------------|------------|
-| `ftp_command` | connection accepted, and once per command line the handler answers (not the setup verbs, `ABOR` or `AUTH`) | `command`, `tls`, `answer_with`; on transfers `transfer_type`; on a restarted `RETR`/`STOR` `restart_offset`; on uploads `upload_bytes`, `upload_is_text`, and `upload_text` or `upload_hex`; on `STOU` `unique_name` |
+| `ftp_command` | connection accepted, and once per command line the handler answers (not the setup verbs, `ABOR`, `AUTH` or `CCC`) | `command`, `tls`, `answer_with`; on transfers `transfer_type`; on a restarted `RETR`/`STOR` `restart_offset`; on uploads `upload_bytes`, `upload_is_text`, and `upload_text` or `upload_hex`; on `STOU` `unique_name` |
 
 `command` is the raw line with the trailing CRLF stripped — not upper-cased, not split into
 verb and argument. The single sentinel value `CONNECTION_ESTABLISHED` means "TCP connection
@@ -335,11 +394,12 @@ dropped — a handler that wants to serve it back later keeps it in memory itsel
 `tests/server/ftp/real_client_test.rs` drives python3's stdlib `ftplib` and curl's libcurl
 through logins, every listing verb, downloads and uploads in both representation types (binary
 files byte-exact both ways), passive (`PASV`, `EPSV`) and active (`PORT`, `EPRT`) data
-connections, refused downloads, `SIZE`, `MDTM`, `REST`, `STOU`, `ABOR`, and FTPS with each
-client verifying the server's certificate; every test fails rather than skips without its
-client, and the pcap oracle reads ftplib's clear-text control connection.
+connections, refused downloads, `SIZE`, `MDTM`, `REST`, `STOU`, `ABOR`, explicit and implicit
+FTPS with each client verifying the server's certificate, and `CCC`; every test fails rather
+than skips without its client, and the pcap oracle reads ftplib's clear-text control connection.
 `transfer_control_test.rs` holds `REST`, `STOU`, `ABOR` and the hex encodings from a raw socket,
-and `ftps_test.rs` the FTPS sequencing and both handshake bounds from a rustls client.
+and `ftps_test.rs` the FTPS sequencing, implicit FTPS, `CCC` and every handshake and shutdown
+bound from a rustls client.
 `data_connection_test.rs` holds each data-connection bound from both sides, the setup verbs the
 server answers itself, the bounce guard, the 451 fail-closed answers, and that a passive listener
 of a server on 127.0.0.1 refuses a connection to the machine's LAN address. The rest of the
@@ -413,17 +473,21 @@ TYPE A and over `PORT`, a binary `RETR` byte-exact, `SIZE`, `MDTM`, a refused `R
 TYPE A and in TYPE I with a non-UTF-8 file checked as hex, `REST` before `RETR` and `STOR` and
 past the end, `STOU`, `ABOR` during an upload, a download and nothing, `QUIT`; and through
 `FTP_TLS`, `AUTH TLS`, `PBSZ`, `PROT P` and TLS transfers both ways against a `require_tls`
-server) and curl's libcurl FTP
+server; the same over implicit FTPS through an `FTP_TLS` subclass that wraps the socket at
+connect; and `FTP_TLS.ccc()`, with `SYST`, a refused `PBSZ`/`PROT` and TLS transfers after it)
+and curl's libcurl FTP
 (`LIST` and `NLST` over `EPSV`, `RETR` in TYPE I and TYPE A and over `PASV`, `EPRT` and `PORT`,
 a binary `RETR` byte-exact, `SIZE`, `MDTM` (`-R`), `REST` (`-C`), `STOR` text and binary,
 `APPE`, a refused `RETR`; and with `--ssl-reqd`, `AUTH SSL`, `PBSZ`, `PROT P`, `LIST` and binary
-transfers both ways against a `require_tls` server). The pcap oracle reads ftplib's clear-text control connection through a
+transfers both ways against a `require_tls` server; the same over `ftps://`, implicit FTPS;
+and `--ftp-ssl-ccc` in both `--ftp-ssl-ccc-mode`s, with transfers after it). The pcap oracle reads ftplib's clear-text control connection through a
 recording relay. Every data-connection bound has a test on both sides
 (`data_connection_test.rs`, `transfer_control_test.rs`, `ftps_test.rs`), and the control
 connection's bounds have theirs (`connection_bounds_test.rs`, `test.rs`, `ftps_test.rs`).
 
 The rating covers the surface listed under "What the server answers itself" — stream mode, file
 structure, types A and I, RFC 2428's extended commands, RFC 3659's `REST STREAM`, and RFC 4217's
-explicit FTPS. It does not cover implicit FTPS or `CCC`, or any client that needs them. `ABOR`
+explicit FTPS and `CCC`, and implicit FTPS. The FTPS sessions have no pcap-oracle reading: no
+FTPS test writes a TLS key log. `ABOR`
 over a TLS control connection is tested from a rustls client in `ftps_test.rs` only: ftplib
 cannot send urgent data through TLS and curl sends no `ABOR`.
