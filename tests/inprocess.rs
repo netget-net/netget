@@ -63,6 +63,7 @@ mod copied_note_example_test;
 mod ctap2_cbor_depth_test;
 mod database_name_validation_test;
 mod datalink_test;
+mod decision_only_prompt_test;
 mod default_port_resolution_test;
 mod embedded_inference_test;
 mod empty_static_handler_test;

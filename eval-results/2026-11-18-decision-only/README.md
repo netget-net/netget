@@ -173,7 +173,7 @@ built-in timeout, a known harness trap), `ftp/working-directory` (4 → 2) and `
 ```bash
 # capture (any build of this branch; writes <dir>/<protocol>/{before,after}-{accept,refuse}.*)
 NETGET_DECISION_CAPTURE_DIR=/tmp/cap ./cargo-isolated.sh test --no-default-features \
-  --test decision_only_prompt_test -- --ignored --nocapture capture
+  --test inprocess -- --ignored --nocapture decision_only_prompt_test::capture
 # replay 40 seeds per prompt, then the extended refusals, then the table
 eval-results/2026-11-18-decision-only/scripts/run.sh /tmp/cap ssh mssql …
 eval-results/2026-11-18-decision-only/scripts/run-more.sh /tmp/cap mqtt radius kerberos
