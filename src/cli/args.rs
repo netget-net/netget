@@ -137,6 +137,12 @@ const AFTER_HELP: &str = "EXAMPLES:
       --server-handlers '[{\"event_pattern\":\"*\",\"handler\":{\"type\":\"static\",
         \"actions\":[{\"type\":\"send_http_response\",\"status\":200,\"body\":\"hello\"}]}}]'
 
+  The same server misbehaving on purpose: every third request fails with 503:
+    netget --server http --port 8080 \\
+      --server-handlers '[{\"event_pattern\":\"*\",\"handler\":{\"type\":\"static\",
+        \"actions\":[{\"type\":\"send_http_response\",\"status\":200,\"body\":\"hello\"}]},
+        \"faults\":{\"fail\":true,\"every_nth\":3}}]'
+
   A server answered by the model, on an OS-assigned port, for a test fixture:
     netget --server redis --port 0 --ready-file /tmp/netget-ready.json --run-for 60
 
@@ -256,7 +262,7 @@ pub struct Args {
         value_name = "JSON",
         requires = "client_protocol",
         help = "JSON array of event handlers for --client (static and script handlers need no model)",
-        long_help = "JSON array of event handlers for --client (script or static handlers run in-process with NO LLM call, which is what makes a scripted client deterministic)"
+        long_help = "JSON array of event handlers for --client (script or static handlers run in-process with NO LLM call, which is what makes a scripted client deterministic). A rule may carry \"faults\" with delay_ms, delay_ms_range, drop or fail, scheduled as for --server-handlers; transport faults are a server's."
     )]
     pub client_handlers: Option<String>,
 
@@ -307,7 +313,7 @@ pub struct Args {
         value_name = "JSON",
         requires = "server_protocol",
         help = "JSON array of event handlers for --server (a `*` static rule needs no model at all)",
-        long_help = "JSON array of event handlers for --server, the same shape as the MCP start_server tool's event_handlers: [{\"event_pattern\": \"*\", \"handler\": {\"type\": \"static\", \"actions\": [...]}}]. Static and script handlers answer in-process with NO model call; when a `*` rule answers every event, no model is needed at all."
+        long_help = "JSON array of event handlers for --server, the same shape as the MCP start_server tool's event_handlers: [{\"event_pattern\": \"*\", \"handler\": {\"type\": \"static\", \"actions\": [...]}}]. Static and script handlers answer in-process with NO model call; when a `*` rule answers every event, no model is needed at all. A rule may also carry \"faults\" to make the server misbehave on purpose: {\"delay_ms\": 3000}, {\"fail\": true, \"probability\": 0.1, \"seed\": 7}, {\"drop\": true, \"every_nth\": 3}, and on tcp, telnet, http and redis {\"truncate_bytes\": 20}, {\"reset\": true}, {\"slow_drip\": 100}. docs/guides/FAULT_INJECTION.md has every key."
     )]
     pub server_handlers: Option<String>,
 

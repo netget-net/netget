@@ -42,6 +42,7 @@ fn manual() -> EventHandlerConfig {
         handlers: vec![EventHandler {
             event_pattern: EventPattern::Wildcard,
             data_match: None,
+            faults: None,
             handler: EventHandlerType::Manual { timeout_secs: 300 },
         }],
     }
@@ -60,6 +61,7 @@ fn populated() -> RailSnapshot {
             request: serde_json::json!({"method": "GET", "path": format!("/{id}")}),
             response: vec![serde_json::json!({"type": "send_http_response", "status": 200})],
             answered_by: None,
+            fault: None,
         })
         .collect();
     let server = ServerRow {
@@ -919,6 +921,7 @@ fn peer_escape_sequences_are_not_painted_as_terminal_cells() {
         request: serde_json::json!({"message": HOSTILE, "connection_id": "conn-7"}),
         response: vec![serde_json::json!({"type": "send_telnet_line", "text": HOSTILE})],
         answered_by: None,
+        fault: None,
     });
     app.absorb_snapshot(snapshot);
     app.activity.push_log(
@@ -983,6 +986,7 @@ fn intercept_payload_controls_are_not_painted_as_terminal_cells() {
                 request: payload.clone(),
                 response: vec![serde_json::json!({"type": "send_telnet_line", "text": HOSTILE})],
                 answered_by: None,
+                fault: None,
             }),
             scroll: 0,
         },
@@ -1531,6 +1535,7 @@ fn a_routing_table_with_many_rules_scrolls_to_its_selection_and_keeps_its_error(
         .map(|n| EventHandler {
             event_pattern: EventPattern::Specific(format!("tcp_event_{n:02}")),
             data_match: None,
+            faults: None,
             handler: EventHandlerType::Manual { timeout_secs: 300 },
         })
         .collect();
@@ -1712,6 +1717,7 @@ fn every_scrolled_modal_says_there_is_more_and_stops_at_its_last_row() {
                         serde_json::json!({"type": "send_http_response", "status": 204}),
                     ],
                     answered_by: None,
+                    fault: None,
                 }),
                 scroll: 0,
             },

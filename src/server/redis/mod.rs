@@ -517,8 +517,10 @@ impl RedisHandler {
         // The write half is shared with the peer command task below, so the dashboard can
         // write into this connection while the read loop is parked in `read()`.
         // Wrapped before the split so packet capture sees both halves (`src/capture/`).
+        // A rule's transport faults act on the same wrapper (`src/faults/`).
         let stream = match self.server_id {
-            Some(id) => crate::capture::tcp::CapturedStream::server(&self.app_state, id, stream),
+            Some(id) => crate::capture::tcp::CapturedStream::server(&self.app_state, id, stream)
+                .with_fault_slot(&self.app_state, id, self.connection_id),
             None => crate::capture::tcp::CapturedStream::uncaptured(stream),
         };
         let (mut read_half, write_half) = tokio::io::split(stream);

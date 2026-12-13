@@ -1028,5 +1028,8 @@ fn every_metadata_field_is_considered(metadata: &ProtocolMetadataV2) {
         history: _,
         batching: _,
         search_terms: _,
+        // Not shown: whether a rule's transport faults can act on the server is a testing
+        // detail, said by `get_protocol_docs` where rules are written.
+        transport_faults: _,
     } = metadata;
 }
