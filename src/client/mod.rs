@@ -640,10 +640,6 @@ pub mod a2a;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod acme;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod ocsp;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod tsa;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod afp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod amqp1;
@@ -670,6 +666,8 @@ pub mod netconf;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ocpp;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod ocsp;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod rdap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod redfish;
@@ -687,6 +685,8 @@ pub mod srt;
 pub mod tacacs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod thrift;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tsa;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wamp;
 
