@@ -510,7 +510,6 @@ impl TorrentTrackerClient {
     /// Deliver a tracker response event to the LLM, inline or from its own registered
     /// task depending on `notify`.
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     async fn deliver(
         notify: Notify,
         client_id: ClientId,
@@ -687,7 +686,6 @@ impl TorrentTrackerClient {
     /// Apply one already-executed action result. The single place a tracker announce or
     /// scrape is issued from, so an injected action behaves exactly like an LLM-produced
     /// one.
-    #[allow(clippy::too_many_arguments)]
     /// Returns an explicitly boxed future rather than being an `async fn`, and that is load-
     /// bearing: the chain is `apply_action` -> `deliver` -> `notify_response` ->
     /// `apply_action`, and three `async fn`s in a cycle cannot have their opaque return types
