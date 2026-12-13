@@ -7,8 +7,13 @@ set -u
 OUT=${OUT:-/tmp/d4}
 mkdir -p "$OUT/bin" "$OUT/logs" "$OUT/schemas"
 FEATURES="--no-default-features --features mcp-stdio,mcp-http,sqlite,terminal-snapshot"
-DEPS="$CARGO_TARGET_DIR/debug/deps"
-drop() { find "$DEPS" -maxdepth 1 -type f -perm -u+x ! -name '*.dylib' ! -name '*.so' -delete; }
+# Test executables: debug/build/netget-tool/<hash>/out/ (Cargo's build-dir layout) or, in the
+# older layout, debug/deps. Only large executables are test binaries; build scripts stay.
+drop() {
+  find "$CARGO_TARGET_DIR/debug/build/netget-tool" -path '*/out/*' -type f -perm -u+x -size +50M -delete 2>/dev/null
+  [ -d "$CARGO_TARGET_DIR/debug/deps" ] && find "$CARGO_TARGET_DIR/debug/deps" -maxdepth 1 -type f -perm -u+x ! -name '*.dylib' ! -name '*.so' -delete 2>/dev/null
+  return 0
+}
 summary() { grep -E "^test result|FAILED|panicked at|^error(\[|:)|^     Running " "$1" | head -80; }
 
 run() { # run <name> <cargo test args...>
@@ -21,6 +26,7 @@ run() { # run <name> <cargo test args...>
 }
 
 echo "== build: netget and the eval harness $(date +%T)"
+touch "$OUT/logs/build-eval.start"
 ./cargo-isolated.sh test $FEATURES --test eval --no-run > "$OUT/logs/build-eval.log" 2>&1
 rc=$?
 echo "== build rc=$rc $(date +%T)"
@@ -28,8 +34,13 @@ if [ $rc -ne 0 ]; then
   grep -E "^(error|warning)" -A14 "$OUT/logs/build-eval.log" | head -400
   exit $rc
 fi
-cp "$CARGO_TARGET_DIR/debug/netget" "$OUT/bin/netget.new" && mv -f "$OUT/bin/netget.new" "$OUT/bin/netget"
-EVAL_BIN=$(find "$DEPS" -maxdepth 1 -type f -perm -u+x -name 'eval-*' ! -name '*.d' | head -1)
+# The newest netget and eval executables this build wrote, in either layout.
+NETGET_BIN=$(find "$CARGO_TARGET_DIR/debug" -type f -perm -u+x -name netget -newer "$OUT/logs/build-eval.start" 2>/dev/null | head -1)
+EVAL_BIN=$(find "$CARGO_TARGET_DIR/debug" -type f -perm -u+x -name 'eval-*' -size +50M -newer "$OUT/logs/build-eval.start" 2>/dev/null | head -1)
+[ -z "$NETGET_BIN" ] && NETGET_BIN="$CARGO_TARGET_DIR/debug/netget"
+echo "netget: $NETGET_BIN; eval: $EVAL_BIN"
+[ -n "$EVAL_BIN" ] || { echo "no eval executable found"; exit 1; }
+cp "$NETGET_BIN" "$OUT/bin/netget.new" && mv -f "$OUT/bin/netget.new" "$OUT/bin/netget"
 cp "$EVAL_BIN" "$OUT/bin/eval.new" && mv -f "$OUT/bin/eval.new" "$OUT/bin/eval"
 git rev-parse HEAD > "$OUT/bin/built-from.txt"
 git status --short >> "$OUT/bin/built-from.txt"
