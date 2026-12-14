@@ -393,7 +393,10 @@ async fn navigate(
         ok: true,
         loader: page.loader_id(),
         url: url.to_string(),
-        status: answer.data["status"].as_u64().unwrap_or(200),
+        // execute_action has checked it is present and in range.
+        status: answer.data["status"]
+            .as_u64()
+            .ok_or(WireFailure::Unavailable)?,
         mime: answer.data["mime_type"]
             .as_str()
             .unwrap_or("text/html")
@@ -1305,7 +1308,9 @@ impl Connection<'_> {
                 let mime = resource["mime_type"]
                     .as_str()
                     .unwrap_or("application/octet-stream");
-                let status = resource["status"].as_u64().unwrap_or(200);
+                let Some(status) = resource["status"].as_u64() else {
+                    continue;
+                };
                 events.extend(request_events(
                     &request_id,
                     &loader,

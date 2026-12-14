@@ -54,10 +54,10 @@ fn navigation_action() -> ActionDefinition {
         "cdp_navigation",
         "The page loads. Say what the server answered and what the page is called; the browser then reports the load.",
         vec![
-            parameter("status", "number", "HTTP status of the document, 100-599. Default 200", false),
+            parameter("status", "number", "HTTP status of the document, 100-599 (200 for a page that loads normally)", true),
             parameter("title", "string", "The document's title. Default: none", false),
             parameter("mime_type", "string", "MIME type of the document. Default text/html", false),
-            parameter("resources", "array", "Further requests the page makes, each an object with url (required), status (default 200), mime_type and type (Script, Stylesheet, Image, XHR, Fetch...); reported as network events", false),
+            parameter("resources", "array", "Further requests the page makes, each an object with url and status (both required), mime_type and type (Script, Stylesheet, Image, XHR, Fetch...); reported as network events", false),
         ],
         json!({"type":"cdp_navigation","status":200,"title":"Example Domain"}),
     )
@@ -386,14 +386,13 @@ impl Server for ChromeDevtoolsProtocol {
         let name = v["type"].as_str().unwrap_or_default().to_string();
         match name.as_str() {
             "cdp_navigation" => {
-                if !v["status"].is_null() {
-                    ensure!(
-                        v["status"]
-                            .as_u64()
-                            .is_some_and(|s| (100..=599).contains(&s)),
-                        "status must be a number from 100 to 599"
-                    );
-                }
+                // No default: an omitted status must not read as a successful load.
+                ensure!(
+                    v["status"]
+                        .as_u64()
+                        .is_some_and(|s| (100..=599).contains(&s)),
+                    "cdp_navigation requires a status, a number from 100 to 599"
+                );
                 for field in ["title", "mime_type"] {
                     if !v[field].is_null() {
                         let text = v[field]
@@ -419,14 +418,12 @@ impl Server for ChromeDevtoolsProtocol {
                             !url.is_empty() && url.len() <= 2048,
                             "a resource url is 1 to 2048 bytes"
                         );
-                        if !resource["status"].is_null() {
-                            ensure!(
-                                resource["status"]
-                                    .as_u64()
-                                    .is_some_and(|s| (100..=599).contains(&s)),
-                                "a resource status is a number from 100 to 599"
-                            );
-                        }
+                        ensure!(
+                            resource["status"]
+                                .as_u64()
+                                .is_some_and(|s| (100..=599).contains(&s)),
+                            "each resource requires a status, a number from 100 to 599"
+                        );
                     }
                 }
             }

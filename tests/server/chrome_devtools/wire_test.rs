@@ -22,7 +22,7 @@ i=json.load(sys.stdin); t=i['event_type_id']; e=i['event']
 if t=='cdp_navigate':
     u=e['url']
     if 'fail.test' in u: a={'type':'cdp_navigation_failed','error':'net::ERR_NAME_NOT_RESOLVED'}
-    else: a={'type':'cdp_navigation','status':404 if u.endswith('/missing') else 200,'title':'Page '+u.rstrip('/').split('/')[-1],'resources':[{'url':u+'app.js','type':'Script','mime_type':'text/javascript'}]}
+    else: a={'type':'cdp_navigation','status':404 if u.endswith('/missing') else 200,'title':'Page '+u.rstrip('/').split('/')[-1],'resources':[{'url':u+'app.js','status':200,'type':'Script','mime_type':'text/javascript'}]}
 elif t=='cdp_evaluate':
     x=e['expression']
     if 'boom' in x: a={'type':'cdp_exception','message':'Error: boom'}

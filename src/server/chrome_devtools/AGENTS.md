@@ -47,7 +47,7 @@ sessions, `actions.rs` the handler vocabulary.
 
 | Event | Raised by | Answers |
 |---|---|---|
-| `cdp_navigate` | `Page.navigate`, `Page.reload`, `Target.createTarget` / `/json/new` with a URL | `cdp_navigation {status, title, mime_type, resources}`, `cdp_navigation_failed {error}` |
+| `cdp_navigate` | `Page.navigate`, `Page.reload`, `Target.createTarget` / `/json/new` with a URL | `cdp_navigation {status, title, mime_type, resources}` (`status` required, and each resource's too: an omitted one is refused, never read as 200), `cdp_navigation_failed {error}` |
 | `cdp_evaluate` | `Runtime.evaluate`, `Runtime.callFunctionOn` | `cdp_evaluate_result {value, undefined}`, `cdp_exception {message}` |
 | `cdp_get_document` | `DOM.getDocument` | `cdp_document {title, text}` (built into a node tree), `cdp_error` |
 | `cdp_method` | any other method | `cdp_result {result}`, `cdp_error {message}` |
