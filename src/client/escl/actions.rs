@@ -45,7 +45,7 @@ fn scan_action() -> ActionDefinition {
             parameter("color_mode", "string", "BlackAndWhite1, Grayscale8 or RGB24 (default)", false),
             parameter("document_format", "string", "application/pdf (default), image/jpeg or image/png", false),
             parameter("intent", "string", "Document (default), TextAndGraphic, Photo or Preview", false),
-            parameter("x_resolution", "number", "Resolution in dpi: 75, 150, 300 (default) or 600", false),
+            parameter("x_resolution", "number", "Resolution in dpi, one of those escl_connected listed (default 300)", false),
             parameter("y_resolution", "number", "Vertical resolution in dpi, default the same as x_resolution", false),
             parameter("region", "object", "Area to scan in 1/300 inch: x_offset, y_offset, width, height (default the whole US Letter page)", false),
             parameter("max_pages", "number", "Stop fetching after this many pages, leaving the job to escl_cancel (1-64, default 64)", false),
@@ -190,7 +190,7 @@ pub static JOB_FINISHED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     .with_parameters(vec![
         parameter("job_id", "string", "The job, when the scanner created one", false),
         parameter("outcome", "string", "completed (no more pages), page_limit (max_pages reached; the job is still open), rejected (the scanner refused to start it), failed (a page could not be fetched), canceled (the answer to escl_cancel)", true),
-        parameter("pages", "number", "Pages received", true),
+        parameter("pages", "number", "How many pages the job delivered before it ended", true),
         parameter("status", "number", "The HTTP status that ended it", true),
     ])
     .with_actions(actions())
@@ -219,8 +219,10 @@ pub fn check_scan(v: &Value) -> Result<()> {
     for key in ["x_resolution", "y_resolution"] {
         if let Some(r) = v.get(key).filter(|x| !x.is_null()) {
             ensure!(
-                r.as_u64().is_some_and(|r| xml::RESOLUTIONS.contains(&r)),
-                "{key} must be 75, 150, 300 or 600"
+                r.as_u64()
+                    .is_some_and(|r| (1..=super::MAX_RESOLUTION).contains(&r)),
+                "{key} must be 1 to {} dpi, one the scanner offers",
+                super::MAX_RESOLUTION
             );
         }
     }

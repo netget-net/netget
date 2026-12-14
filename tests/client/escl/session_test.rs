@@ -361,7 +361,7 @@ async fn page_limit_cancel_refusal_and_injected_actions() {
     );
     for bad in [
         json!({"type":"escl_cancel","job_id":"../x"}),
-        json!({"type":"escl_scan","x_resolution":123}),
+        json!({"type":"escl_scan","x_resolution":4801}),
         json!({"type":"escl_scan","max_pages":0}),
         json!({"type":"escl_scan","color_mode":"Sepia"}),
         json!({"type":"escl_print"}),

@@ -27,6 +27,9 @@ pub const DEFAULT_INSECURE: bool = false;
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
 /// The largest page read from the scanner.
 pub const MAX_PAGE_BYTES: usize = 32 * 1024 * 1024;
+/// The highest resolution an action may ask for: scanners advertise their own list, which
+/// the model sees in `escl_connected`.
+pub const MAX_RESOLUTION: u64 = 4800;
 /// Times one NextDocument answered 503 is asked again.
 pub const MAX_BUSY_RETRIES: u32 = 5;
 /// The longest Retry-After honoured; a longer one is cut to this.
@@ -364,6 +367,10 @@ async fn session(
             }
             Ok(_) => {}
             Err(e) => {
+                if command.is_none() {
+                    Log::new(Some(&ctx.status_tx))
+                        .warn(format!("eSCL client refused the handler's action: {e}"));
+                }
                 reply(
                     command,
                     Ok(ClientSendOutcome::Rejected {
