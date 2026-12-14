@@ -7,6 +7,7 @@ pub mod common;
 pub mod ethereum;
 pub mod event_trigger;
 pub mod example_test_framework;
+pub mod fork_source;
 pub mod grpc_peer;
 pub mod h323;
 pub mod h323_peers;
@@ -29,11 +30,14 @@ pub mod ollama_test_builder;
 pub mod pcap_oracle;
 pub mod real_server;
 pub mod recording_relay;
+pub mod self_exec;
 pub mod server;
 pub mod sflow;
 pub mod startup_ports;
 pub mod usbip_bounds;
 pub mod usbip_client;
+#[cfg(unix)]
+pub mod wrapper_lifecycle;
 
 // Re-export commonly used types and functions for convenience
 pub use self::netget::NetGetConfig;

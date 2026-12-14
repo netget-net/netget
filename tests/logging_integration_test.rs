@@ -3,8 +3,6 @@
 //! This test spawns NetGet and verifies that the LLM can create log files
 //! using the append_to_log action.
 
-mod helpers;
-
 #[cfg(test)]
 mod logging_integration_tests {
     use crate::helpers::common::E2EResult;

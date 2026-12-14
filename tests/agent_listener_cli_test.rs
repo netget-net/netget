@@ -1,6 +1,7 @@
 //! The shipped listener replaces the ad-hoc Python MCP client: real process,
 //! persistent JSON lines, actual bytes on the wire and reconnect after restart.
 #![cfg(all(feature = "mcp-http", unix))]
+use crate::helpers::child_guard;
 use rmcp::model::CallToolRequestParams;
 use rmcp::service::RunningService;
 use rmcp::transport::{
@@ -13,8 +14,6 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
 
 struct Process(Child);
 impl Drop for Process {

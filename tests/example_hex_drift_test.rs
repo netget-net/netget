@@ -32,7 +32,7 @@
 //! beside it. The gate holds that line.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test example_hex_drift_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- example_hex_drift_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

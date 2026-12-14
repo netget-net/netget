@@ -12,7 +12,7 @@
 //! is still alive.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --test server_task_registry_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --test inprocess -- server_task_registry_test:: --test-threads=100
 
 use netget::state::app_state::AppState;
 use netget::state::server::ServerInstance;

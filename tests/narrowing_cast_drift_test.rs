@@ -51,7 +51,7 @@
 //! what the model asked for either, and the error message is what the repair loop reads.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test narrowing_cast_drift_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- narrowing_cast_drift_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

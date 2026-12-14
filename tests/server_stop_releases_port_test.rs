@@ -14,7 +14,7 @@
 //! No Ollama required — no client ever connects, so no LLM call is made.
 //!
 //! Run with (either or both features):
-//!   ./cargo-isolated.sh test --no-default-features --features telnet,udp --test server_stop_releases_port_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --features telnet,udp --test inprocess -- server_stop_releases_port_test:: --test-threads=100
 
 use netget::state::app_state::AppState;
 use netget::state::server::ServerInstance;

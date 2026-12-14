@@ -32,10 +32,9 @@
 //! good enough to survive review. Removing one is the work.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test tcp_server_bounds_ratchet_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- tcp_server_bounds_ratchet_test:: --test-threads=100
 
-#[path = "helpers/fork_source.rs"]
-mod fork_source;
+use crate::helpers::fork_source;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

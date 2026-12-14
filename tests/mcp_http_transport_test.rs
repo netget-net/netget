@@ -6,7 +6,7 @@
 //! through the middleware. No model: `initialize` and `tools/list` never call one.
 //!
 //! Run with:
-//!   cargo test --no-default-features --features mcp-http,tcp --test mcp_http_transport_test
+//!   cargo test --no-default-features --features mcp-http,tcp --test cli -- mcp_http_transport_test::
 #![cfg(feature = "mcp-http")]
 
 use std::io::{BufRead, BufReader};
@@ -17,8 +17,7 @@ use std::time::Duration;
 /// module out of the shared harness: the OS-level death tie that reaps the spawned binary
 /// when this test process is killed or aborted, which `Drop` alone cannot do (see
 /// `tests/spawned_netget_is_tied_test.rs`).
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
+use crate::helpers::child_guard;
 
 const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"guard-test","version":"1"}}}"#;
 

@@ -6,9 +6,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!     --test answer_reuse_test -- --test-threads=8
+//!     --test inprocess -- answer_reuse_test:: --test-threads=8
 
-mod helpers;
+use crate::helpers;
 
 use std::time::Duration;
 

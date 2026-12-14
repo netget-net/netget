@@ -24,7 +24,7 @@ python3 -m venv /Users/matus/dev/netget/.protocol-expansion-20261001/peers/aioqu
 /Users/matus/dev/netget/.protocol-expansion-20261001/peers/aioquic-env/bin/python -m pip install --no-cache-dir -r tests/helpers/aioquic-requirements.txt
 export NETGET_AIOQUIC_PYTHON=/Users/matus/dev/netget/.protocol-expansion-20261001/peers/aioquic-env/bin/python
 python3 /Users/matus/dev/netget/.protocol-expansion-20261001/run_cargo.py test --no-default-features --features http3 --test client -- http3 --test-threads=4
-python3 /Users/matus/dev/netget/.protocol-expansion-20261001/run_cargo.py test --no-default-features --features http3 --test http3_cancellation_test
+python3 /Users/matus/dev/netget/.protocol-expansion-20261001/run_cargo.py test --no-default-features --features http3 --test inprocess -- http3_cancellation_test::
 ```
 
 The reproducible peer pins are in tests/helpers/aioquic-requirements.txt.

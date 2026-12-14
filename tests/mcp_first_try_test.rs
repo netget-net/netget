@@ -16,7 +16,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!       --test mcp_first_try_test -- --test-threads=100
+//!       --test inprocess -- mcp_first_try_test:: --test-threads=100
 
 #![cfg(feature = "mcp-stdio")]
 

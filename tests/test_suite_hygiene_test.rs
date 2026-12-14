@@ -11,7 +11,7 @@
 //! **Every baseline below may only shrink.** Fix the test, then delete its line here.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test test_suite_hygiene_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- test_suite_hygiene_test::
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

@@ -5,7 +5,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!       --test cli_help_test
+//!       --test inprocess -- cli_help_test::
 
 use clap::CommandFactory;
 use netget::cli::Args;

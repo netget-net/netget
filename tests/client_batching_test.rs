@@ -15,7 +15,7 @@
 //! - telnet goes through `call_llm_for_client_batch`, one event per read: the newest is the
 //!   trigger and the earlier one is listed above it, as on the server side.
 
-mod helpers;
+use crate::helpers;
 
 use std::time::Duration;
 

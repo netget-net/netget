@@ -75,7 +75,11 @@ fn counting_listener(body: &'static str) -> (String, Arc<AtomicUsize>) {
 fn run_child(target: &str, proxy: &str) -> String {
     let exe = std::env::current_exe().expect("current_exe");
     let out = std::process::Command::new(exe)
-        .args(["child_fetches_target", "--exact", "--nocapture"])
+        .arg(crate::helpers::self_exec::test_path(
+            module_path!(),
+            "child_fetches_target",
+        ))
+        .args(["--exact", "--nocapture"])
         .env(TARGET_VAR, target)
         .env("HTTP_PROXY", proxy)
         .env("http_proxy", proxy)

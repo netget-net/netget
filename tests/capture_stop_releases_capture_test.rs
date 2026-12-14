@@ -42,7 +42,7 @@
 //!
 //! ```bash
 //! sudo -E ./cargo-isolated.sh test --no-default-features --features arp,datalink,icmp,isis \
-//!     --test capture_stop_releases_capture_test -- --ignored --test-threads=100
+//!     --test inprocess -- capture_stop_releases_capture_test:: --ignored --test-threads=100
 //! ```
 
 use netget::utils::StopSignal;
