@@ -167,8 +167,14 @@ PYTHON_THIRD_PARTY_PROTOCOL_SERVERS = (
 # test file names the package where it locates it (the zigbee co-processor's
 # `node_modules/zigbee-herdsman`), so the name in the same file as `Command::new("node")` is
 # what counts. zigbee-herdsman's `ember` adapter is Zigbee2MQTT's EZSP host.
+# `vscode-languageserver-protocol` (over `vscode-jsonrpc`) is Microsoft's LSP implementation,
+# the library VS Code's language client is built on; NetGet's LSP server frames and parses
+# with its own codec. `@vscode/debugadapter-testsupport` is the DebugClient VS Code's own debug
+# adapters are tested with, over @vscode/debugprotocol; NetGet's adapter frames with its own.
 NODE_THIRD_PARTY_PROTOCOL_CLIENTS = (
     "zigbee-herdsman",
+    "vscode-languageserver-protocol",
+    "@vscode/debugadapter-testsupport",
 )
 
 SKIP_MESSAGE = re.compile(

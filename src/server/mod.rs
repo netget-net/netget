@@ -1148,6 +1148,8 @@ pub mod clickhouse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod consul;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod dap;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod dbus;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod diameter;
@@ -1174,6 +1176,8 @@ pub mod lorawan;
 // Zigbee: an EZSP network co-processor over ASH, reached over TCP.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lpd;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod lsp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lwm2m;
 #[cfg(not(target_arch = "wasm32"))]

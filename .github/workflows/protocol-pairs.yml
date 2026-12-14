@@ -5277,6 +5277,174 @@ jobs:
             --test client_credential_logging_test \
             -- --test-threads=32
 
+  lsp-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'lsp-pairs')
+    name: LSP server and client with Neovim, vscode-languageserver-protocol and python-lsp-server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Prepare hash-verified unchanged Neovim, vscode-languageserver-protocol and python-lsp-server in an owned path
+        run: |
+          set -euo pipefail
+          python3 tests/server/lsp/install_peers.py "$RUNNER_TEMP/lsp-peers" | tee "$RUNNER_TEMP/lsp-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/lsp-env" >> "$GITHUB_ENV"
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            lsp:: \
+            client/lsp::; do
+            case "$filter" in
+              client/*) target=client; filter="client::${filter#client/}" ;;
+              *) target=server; filter="server::$filter" ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
+      - name: Shared declarations, native startup, privacy and ownership
+        run: |
+          cargo test --locked --no-default-features \
+            --test ratchets --test inprocess --test cli --test tui -- \
+            event_action_declarations_test:: \
+            advertised_actions_test:: \
+            action_descriptions_test:: \
+            executable_examples_test:: \
+            parameter_type_agreement_test:: \
+            startup_examples_validation_test:: \
+            examples:: \
+            startup_param_defaults_test:: \
+            startup_param_drift_test:: \
+            protocol_startup_examples_test:: \
+            startup_examples_actually_start_test:: \
+            startup_params_result_test:: \
+            startup_constructed_input_test:: \
+            management_test:: \
+            management_form_test:: \
+            dual_protocol_test:: \
+            dashboard_wireshark_test:: \
+            client_event_wiring_test:: \
+            event_emit_sites_test:: \
+            detached_task_drift_test:: \
+            task_registration_cancellation_test:: \
+            server_task_registry_test:: \
+            client_stop_releases_socket_test:: \
+            peer_handle_coverage_ratchet_test:: \
+            request_only_declaration_test:: \
+            client_llm_budget_test:: \
+            secret_redaction_test:: \
+            wire_failure_test:: \
+            site_protocol_list_test:: \
+            well_known_port_declaration_test:: \
+            failure_mode_declaration_test:: \
+            history_batching_declaration_test:: \
+            decision_tag_ratchet_test:: \
+            max_inbound_bytes_declaration_test:: \
+            max_inbound_bytes_bound_plus_one_test:: \
+            test_suite_hygiene_test:: \
+            doc_paths_exist_test:: \
+            real_client_evidence_is_run_test:: \
+            --test-threads=32
+          cargo test --locked --no-default-features \
+            --test client_credential_logging_test \
+            -- --test-threads=32
+
+  dap-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'dap-pairs')
+    name: DAP adapter and client with nvim-dap, @vscode/debugadapter-testsupport and debugpy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Prepare hash-verified unchanged Neovim, nvim-dap, @vscode/debugadapter-testsupport and debugpy in an owned path
+        run: |
+          set -euo pipefail
+          python3 tests/server/dap/install_peers.py "$RUNNER_TEMP/dap-peers" | tee "$RUNNER_TEMP/dap-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/dap-env" >> "$GITHUB_ENV"
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            dap:: \
+            client/dap::; do
+            case "$filter" in
+              client/*) target=client; filter="client::${filter#client/}" ;;
+              *) target=server; filter="server::$filter" ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
+      - name: Shared declarations, native startup, privacy and ownership
+        run: |
+          cargo test --locked --no-default-features \
+            --test ratchets --test inprocess --test cli --test tui -- \
+            event_action_declarations_test:: \
+            advertised_actions_test:: \
+            action_descriptions_test:: \
+            executable_examples_test:: \
+            parameter_type_agreement_test:: \
+            startup_examples_validation_test:: \
+            examples:: \
+            startup_param_defaults_test:: \
+            startup_param_drift_test:: \
+            protocol_startup_examples_test:: \
+            startup_examples_actually_start_test:: \
+            startup_params_result_test:: \
+            startup_constructed_input_test:: \
+            management_test:: \
+            management_form_test:: \
+            dual_protocol_test:: \
+            dashboard_wireshark_test:: \
+            client_event_wiring_test:: \
+            event_emit_sites_test:: \
+            detached_task_drift_test:: \
+            task_registration_cancellation_test:: \
+            server_task_registry_test:: \
+            client_stop_releases_socket_test:: \
+            peer_handle_coverage_ratchet_test:: \
+            request_only_declaration_test:: \
+            client_llm_budget_test:: \
+            secret_redaction_test:: \
+            wire_failure_test:: \
+            site_protocol_list_test:: \
+            well_known_port_declaration_test:: \
+            failure_mode_declaration_test:: \
+            history_batching_declaration_test:: \
+            decision_tag_ratchet_test:: \
+            max_inbound_bytes_declaration_test:: \
+            max_inbound_bytes_bound_plus_one_test:: \
+            test_suite_hygiene_test:: \
+            doc_paths_exist_test:: \
+            real_client_evidence_is_run_test:: \
+            --test-threads=32
+          cargo test --locked --no-default-features \
+            --test client_credential_logging_test \
+            -- --test-threads=32
+
   zipkin-pairs:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'zipkin-pairs')
     name: Zipkin collector and reporter with zipkin-go, OpenTelemetry, zipkin-server and Jaeger

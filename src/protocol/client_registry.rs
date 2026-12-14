@@ -577,6 +577,14 @@ impl ClientRegistry {
         ));
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
+            crate::client::lsp::actions::LspClientProtocol::new(),
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::dap::actions::DapClientProtocol::new(),
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
             crate::client::inetd::actions::EchoClientProtocol::new(),
         ));
         #[cfg(not(target_arch = "wasm32"))]
@@ -1404,6 +1412,8 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("EPP", "a native build (not the browser)"),
     ("LMTP", "a native build (not the browser)"),
     ("LPD", "a native build (not the browser)"),
+    ("LSP", "a native build (not the browser)"),
+    ("DAP", "a native build (not the browser)"),
     ("Echo", "a native build (not the browser)"),
     ("Discard", "a native build (not the browser)"),
     ("Daytime", "a native build (not the browser)"),
