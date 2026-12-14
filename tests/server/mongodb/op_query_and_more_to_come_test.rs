@@ -138,7 +138,11 @@ async fn the_legacy_is_master_handshake_is_answered_with_an_op_reply_and_the_ses
     .await
     .unwrap();
     let (to, op, flags, doc) = read_reply(&mut s).await;
-    assert_eq!((to, op, flags), (7, 1, 0), "an OP_REPLY to request 7: {doc:?}");
+    assert_eq!(
+        (to, op, flags),
+        (7, 1, 0),
+        "an OP_REPLY to request 7: {doc:?}"
+    );
     assert_eq!(doc.get_i32("ok").ok(), Some(1), "{doc:?}");
     assert_eq!(doc.get_i32("maxWireVersion").ok(), Some(17), "{doc:?}");
     assert_eq!(doc.get_bool("helloOk").ok(), Some(true), "{doc:?}");
@@ -187,7 +191,11 @@ async fn any_other_op_query_is_refused_as_mongodb_refuses_it_and_the_connection_
         .await
         .unwrap();
     let (to, op, _, _) = read_reply(&mut s).await;
-    assert_eq!((to, op), (12, 2013), "the connection carries on after the refusal");
+    assert_eq!(
+        (to, op),
+        (12, 2013),
+        "the connection carries on after the refusal"
+    );
 }
 
 #[tokio::test]
@@ -212,7 +220,11 @@ async fn a_more_to_come_request_is_handled_and_not_answered() {
         "the first reply on the wire must answer the hello; a reply to the moreToCome insert \
          would be read by a driver as the answer to its next command: {doc:?}"
     );
-    assert_eq!(doc.get_bool("isWritablePrimary").ok(), Some(true), "{doc:?}");
+    assert_eq!(
+        doc.get_bool("isWritablePrimary").ok(),
+        Some(true),
+        "{doc:?}"
+    );
 
     // An unknown required flag bit is still refused by closing.
     s.write_all(&op_msg(23, 1 << 4, bson::doc! {"hello": 1, "$db": "admin"}))

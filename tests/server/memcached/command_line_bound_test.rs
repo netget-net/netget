@@ -76,11 +76,7 @@ async fn read_line(peer: &mut TcpStream) -> String {
             .await
             .expect("no reply within 30s")
             .expect("read");
-        assert!(
-            n > 0,
-            "EOF after {:?}",
-            String::from_utf8_lossy(&got)
-        );
+        assert!(n > 0, "EOF after {:?}", String::from_utf8_lossy(&got));
         got.push(byte[0]);
     }
     String::from_utf8_lossy(&got).into_owned()

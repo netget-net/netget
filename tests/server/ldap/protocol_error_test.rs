@@ -117,9 +117,14 @@ async fn read_message(stream: &mut TcpStream) -> Vec<u8> {
         head[1] as usize
     } else {
         let mut len_bytes = vec![0u8; (head[1] & 0x7F) as usize];
-        stream.read_exact(&mut len_bytes).await.expect("read length");
+        stream
+            .read_exact(&mut len_bytes)
+            .await
+            .expect("read length");
         out.extend_from_slice(&len_bytes);
-        len_bytes.iter().fold(0usize, |acc, b| (acc << 8) | *b as usize)
+        len_bytes
+            .iter()
+            .fold(0usize, |acc, b| (acc << 8) | *b as usize)
     };
     let mut content = vec![0u8; content_len];
     stream.read_exact(&mut content).await.expect("read content");
@@ -154,7 +159,10 @@ async fn an_abandon_is_not_answered() {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
 
     // AbandonRequest ::= [APPLICATION 16] MessageID, on messageID 5, abandoning 3.
-    stream.write_all(&message(5, tlv(0x50, &[3]))).await.unwrap();
+    stream
+        .write_all(&message(5, tlv(0x50, &[3])))
+        .await
+        .unwrap();
     stream.write_all(ANONYMOUS_BIND).await.unwrap();
 
     let reply = read_message(&mut stream).await;
@@ -165,7 +173,10 @@ async fn an_abandon_is_not_answered() {
         "the first message back must answer the bind (messageID 1); the abandon was answered \
          instead: {reply:02x?}"
     );
-    assert_eq!(code, RESULT_UNAVAILABLE, "no model: the bind is answered unavailable");
+    assert_eq!(
+        code, RESULT_UNAVAILABLE,
+        "no model: the bind is answered unavailable"
+    );
 }
 
 #[tokio::test]
@@ -200,7 +211,13 @@ async fn compare_modify_dn_and_extended_are_refused_under_their_own_response_tag
             RESULT_UNWILLING_TO_PERFORM,
             "modify DN",
         ),
-        (4, tlv(0x77, &extended), 0x78, RESULT_PROTOCOL_ERROR, "extended"),
+        (
+            4,
+            tlv(0x77, &extended),
+            0x78,
+            RESULT_PROTOCOL_ERROR,
+            "extended",
+        ),
     ] {
         stream.write_all(&message(id, op)).await.unwrap();
         let reply = read_message(&mut stream).await;
@@ -237,10 +254,7 @@ async fn bytes_that_are_not_ldap_get_a_protocol_error_notice_and_the_session_end
             "a BindResponse sent by the client",
             message(2, tlv(0x61, &[0x0A, 0x01, 0x00, 0x04, 0x00, 0x04, 0x00])),
         ),
-        (
-            "a BindRequest with no version",
-            message(3, tlv(0x60, b"")),
-        ),
+        ("a BindRequest with no version", message(3, tlv(0x60, b""))),
     ];
     for (what, bytes) in cases {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -254,8 +268,7 @@ async fn bytes_that_are_not_ldap_get_a_protocol_error_notice_and_the_session_end
 }
 
 #[tokio::test]
-async fn a_message_of_exactly_the_bound_is_answered_and_one_byte_more_is_refused_from_its_header()
-{
+async fn a_message_of_exactly_the_bound_is_answered_and_one_byte_more_is_refused_from_its_header() {
     let state = new_state().await;
     let port = start_server(&state).await;
 

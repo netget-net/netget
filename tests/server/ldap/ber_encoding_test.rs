@@ -110,12 +110,12 @@ fn ber_len(n: usize) -> Vec<u8> {
 fn search(filter: &[u8]) -> Vec<u8> {
     let mut body = Vec::new();
     for part in [
-        &[0x04, 0x00][..],       // baseObject ""
-        &[0x0A, 0x01, 0x02],     // scope sub
-        &[0x0A, 0x01, 0x00],     // derefAliases
-        &[0x02, 0x01, 0x00],     // sizeLimit
-        &[0x02, 0x01, 0x00],     // timeLimit
-        &[0x01, 0x01, 0x00],     // typesOnly
+        &[0x04, 0x00][..],   // baseObject ""
+        &[0x0A, 0x01, 0x02], // scope sub
+        &[0x0A, 0x01, 0x00], // derefAliases
+        &[0x02, 0x01, 0x00], // sizeLimit
+        &[0x02, 0x01, 0x00], // timeLimit
+        &[0x01, 0x01, 0x00], // typesOnly
     ] {
         body.extend_from_slice(part);
     }

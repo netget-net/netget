@@ -151,7 +151,10 @@ async fn a_body_that_stalls_is_cut_off_at_the_body_deadline() {
         .expect("a stalled body was still holding the connection at twice BODY_READ_TIMEOUT")
         .ok();
     let elapsed = started.elapsed();
-    assert!(rest.is_empty(), "nothing is written to a stalled peer: {rest:?}");
+    assert!(
+        rest.is_empty(),
+        "nothing is written to a stalled peer: {rest:?}"
+    );
     assert!(
         elapsed >= BODY_READ_TIMEOUT / 2,
         "closed after {elapsed:?}: that is not the body deadline"

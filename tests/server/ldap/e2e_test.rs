@@ -440,7 +440,11 @@ mod e2e_ldap {
                     let values = |name: &str| -> Vec<String> {
                         let mut v: Vec<String> = attrs[name]
                             .as_array()
-                            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|x| x.as_str().map(String::from))
+                                    .collect()
+                            })
                             .unwrap_or_default();
                         v.sort();
                         v

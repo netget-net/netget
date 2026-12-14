@@ -58,8 +58,8 @@ fn names(docs: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn pymongo_completes_a_session_from_the_handshake_to_an_unacknowledged_write(
-) -> E2EResult<()> {
+async fn pymongo_completes_a_session_from_the_handshake_to_an_unacknowledged_write() -> E2EResult<()>
+{
     require_pymongo();
 
     let config = NetGetConfig::new(

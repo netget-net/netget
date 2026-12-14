@@ -61,10 +61,7 @@ fn require_tool(name: &str) -> String {
 async fn run(tool: &str, args: &[&str]) -> (i32, String) {
     let out = tokio::time::timeout(
         Duration::from_secs(60),
-        Command::new(tool)
-            .args(args)
-            .stdin(Stdio::null())
-            .output(),
+        Command::new(tool).args(args).stdin(Stdio::null()).output(),
     )
     .await
     .unwrap_or_else(|_| panic!("{tool} did not finish within 60s"))
@@ -79,13 +76,20 @@ async fn run(tool: &str, args: &[&str]) -> (i32, String) {
 }
 
 fn message_id(event: &serde_json::Value) -> u64 {
-    event.get("message_id").and_then(|v| v.as_u64()).unwrap_or(0)
+    event
+        .get("message_id")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
 }
 
 fn strings(value: Option<&serde_json::Value>) -> Vec<String> {
     value
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -127,7 +131,12 @@ fn modify_matches(event: &serde_json::Value) -> bool {
                 "mail".into(),
                 vec!["alice@example.com".into(), "a.hopper@example.com".into()],
             )
-        && change(1) == ("add".into(), "telephoneNumber".into(), vec!["+1 555 0100".into()])
+        && change(1)
+            == (
+                "add".into(),
+                "telephoneNumber".into(),
+                vec!["+1 555 0100".into()],
+            )
         && change(2) == ("delete".into(), "description".into(), vec![])
 }
 
@@ -238,13 +247,26 @@ async fn openldap_tools_add_modify_delete_and_read_the_refusals() -> E2EResult<(
     let add_path = add_ldif.to_string_lossy().to_string();
     let (code, out) = run(&ldapadd, &[&auth[..], &["-f", add_path.as_str()]].concat()).await;
     assert_eq!(code, 0, "ldapadd failed:\n{out}");
-    assert!(out.contains(&format!("adding new entry \"{ALICE}\"")), "{out}");
-    assert!(out.contains(&format!("adding new entry \"{BOB}\"")), "{out}");
+    assert!(
+        out.contains(&format!("adding new entry \"{ALICE}\"")),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("adding new entry \"{BOB}\"")),
+        "{out}"
+    );
 
     let modify_path = modify_ldif.to_string_lossy().to_string();
-    let (code, out) = run(&ldapmodify, &[&auth[..], &["-f", modify_path.as_str()]].concat()).await;
+    let (code, out) = run(
+        &ldapmodify,
+        &[&auth[..], &["-f", modify_path.as_str()]].concat(),
+    )
+    .await;
     assert_eq!(code, 0, "ldapmodify failed:\n{out}");
-    assert!(out.contains(&format!("modifying entry \"{ALICE}\"")), "{out}");
+    assert!(
+        out.contains(&format!("modifying entry \"{ALICE}\"")),
+        "{out}"
+    );
 
     let (code, out) = run(&ldapdelete, &[&auth[..], &[BOB]].concat()).await;
     assert_eq!(code, 0, "ldapdelete failed:\n{out}");

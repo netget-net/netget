@@ -201,9 +201,7 @@ async fn test_mongodb_find_against_mongosh() -> E2EResult<()> {
 async fn mongosh_writes_and_reads_after_the_legacy_handshake() -> E2EResult<()> {
     require_mongosh().await?;
 
-    let refuse = |why: String| {
-        json!([{"type": "error_response", "code": 2, "message": format!("BadValue: {why}")}])
-    };
+    let refuse = |why: String| json!([{"type": "error_response", "code": 2, "message": format!("BadValue: {why}")}]);
     let config = NetGetConfig::new(
         "Listen on port {AVAILABLE_PORT} via MongoDB. Serve the users collection.",
     )
@@ -294,7 +292,10 @@ async fn mongosh_writes_and_reads_after_the_legacy_handshake() -> E2EResult<()> 
     .map_err(|e| format!("failed to run mongosh: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
-    println!("[mongosh] status={}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
+    println!(
+        "[mongosh] status={}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        out.status
+    );
     assert!(
         out.status.success(),
         "mongosh exited {} without a server API declared.\nstdout:\n{stdout}\nstderr:\n{stderr}",
@@ -316,9 +317,9 @@ async fn mongosh_writes_and_reads_after_the_legacy_handshake() -> E2EResult<()> 
     let sessions = crate::helpers::recording_relay::recorded(&streams);
     let op_query = 2004i32.to_le_bytes();
     assert!(
-        sessions
+        sessions.iter().any(|s| s
             .iter()
-            .any(|s| s.iter().any(|(up, b)| *up && b.len() >= 16 && b[12..16] == op_query)),
+            .any(|(up, b)| *up && b.len() >= 16 && b[12..16] == op_query)),
         "without a server API the Node driver was expected to open with OP_QUERY"
     );
     for session in &sessions {
