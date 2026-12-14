@@ -436,14 +436,9 @@ async fn the_streams_of_one_connection_share_one_body_budget() {
 }
 
 /// The HTTP/1.1 server's `Upgrade: h2c` path hands its connection to the same handler and must
-/// advertise the same SETTINGS; curl's `--http2` over `http://` is exactly that upgrade.
-///
-/// Only the SETTINGS are asserted. curl's request itself does not complete: RFC 9113's
-/// predecessor (RFC 7540 §3.2) makes the upgraded request stream 1, half-closed from the client,
-/// and this server hands the upgraded socket to a fresh `h2` handshake that knows nothing of
-/// stream 1 — curl's WINDOW_UPDATE on it draws a GOAWAY(PROTOCOL_ERROR). That defect predates
-/// the stream bounds (it reproduces with `h2`'s default builder) and is recorded in
-/// `src/server/http/CLAUDE.md`.
+/// advertise the same SETTINGS; curl's `--http2` over `http://` is exactly that upgrade. The
+/// upgraded request is stream 1 of the new connection (RFC 7540 §3.2) and is answered there,
+/// so curl's output is the HTTP/2 rule's body.
 #[tokio::test]
 async fn an_h2c_upgrade_from_http1_advertises_the_same_stream_limit() {
     let state = new_state().await;
@@ -503,5 +498,10 @@ async fn an_h2c_upgrade_from_http1_advertises_the_same_stream_limit() {
          exit {:?}, stdout {:?}, stderr:\n{stderr}",
         output.status,
         String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "h2c-ok",
+        "the upgraded request is answered over HTTP/2 as stream 1; stderr:\n{stderr}"
     );
 }

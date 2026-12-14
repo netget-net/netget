@@ -40,6 +40,8 @@ pub const MAX_REQUEST_BODY_BYTES: usize = 8 * 1024 * 1024;
 pub struct BodyTooLarge {
     pub method: String,
     pub uri: String,
+    /// The bound the body passed.
+    pub limit: usize,
 }
 
 /// Extract request data from hyper Request.
@@ -50,6 +52,18 @@ pub async fn extract_request_data(
     req: Request<Incoming>,
     protocol_label: &str,
     status_tx: &mpsc::UnboundedSender<String>,
+) -> Result<RequestData, BodyTooLarge> {
+    extract_request_data_within(req, protocol_label, status_tx, MAX_REQUEST_BODY_BYTES).await
+}
+
+/// [`extract_request_data`] with a protocol's own body bound, for a protocol whose event
+/// carries the body in a form larger than its bytes and so must bound it below
+/// [`MAX_REQUEST_BODY_BYTES`] to keep the event inside the shared JSON budget.
+pub async fn extract_request_data_within(
+    req: Request<Incoming>,
+    protocol_label: &str,
+    status_tx: &mpsc::UnboundedSender<String>,
+    limit: usize,
 ) -> Result<RequestData, BodyTooLarge> {
     // Extract request details first for logging
     let method = req.method().to_string();
@@ -72,19 +86,19 @@ pub async fn extract_request_data(
 
     // Read body, bounded. `Limited` errors as soon as the cap is passed rather than
     // after buffering the whole thing, so an oversized upload costs at most the cap.
-    let limited = http_body_util::Limited::new(req.into_body(), MAX_REQUEST_BODY_BYTES);
+    let limited = http_body_util::Limited::new(req.into_body(), limit);
     let body_bytes = match limited.collect().await {
         Ok(collected) => collected.to_bytes(),
         Err(e) => {
             error!(
                 "{} {} {}: refusing request body ({}); limit is {} bytes",
-                protocol_label, method, uri, e, MAX_REQUEST_BODY_BYTES
+                protocol_label, method, uri, e, limit
             );
             let _ = status_tx.send(format!(
                 "✗ {} {} {} → 413 (request body over {} bytes)",
-                protocol_label, method, uri, MAX_REQUEST_BODY_BYTES
+                protocol_label, method, uri, limit
             ));
-            return Err(BodyTooLarge { method, uri });
+            return Err(BodyTooLarge { method, uri, limit });
         }
     };
 
@@ -133,7 +147,7 @@ pub async fn extract_request_data(
     })
 }
 
-/// The 413 answer for a request whose body exceeded [`MAX_REQUEST_BODY_BYTES`].
+/// The 413 answer for a request whose body exceeded its bound ([`BodyTooLarge::limit`]).
 ///
 /// Static text: nothing derived from the request or from an internal error reaches the
 /// peer, only the fact and the limit.
@@ -144,7 +158,7 @@ pub fn build_payload_too_large_response(
 ) -> Response<Full<Bytes>> {
     warn!(
         "{} {} {} decision=refused_body_too_large: over {} bytes",
-        protocol_label, too_large.method, too_large.uri, MAX_REQUEST_BODY_BYTES
+        protocol_label, too_large.method, too_large.uri, too_large.limit
     );
     let _ = status_tx.send(format!(
         "→ {} {} {} → 413",
@@ -155,7 +169,7 @@ pub fn build_payload_too_large_response(
         [("Content-Type".to_string(), "text/plain".to_string())],
         format!(
             "Payload Too Large: request bodies are limited to {} bytes\n",
-            MAX_REQUEST_BODY_BYTES
+            too_large.limit
         ),
         protocol_label,
     )

@@ -83,14 +83,18 @@ impl Protocol for HttpProtocol {
                  Note the generic-HTTP-client caveat in the project CLAUDE.md does NOT apply \
                  here: it is about protocols layered OVER http, where reqwest proves only that \
                  an HTTP server answered. Here HTTP is the protocol. \
-                 UNPROVEN: TLS (the server supports it; no test drives a real client through \
-                 it), the h2c upgrade path, chunked or streaming responses, and binary bodies.",
+                 tests/server/http/verbs_real_client_test.rs drives both curl and http.client \
+                 over every verb the server implements (GET with a query on a kept-alive \
+                 connection, HEAD, POST, chunked POST, PUT 204, DELETE, 404), TLS with the \
+                 generated certificate, and the h2c upgrade answered as HTTP/2 stream 1; every \
+                 cleartext session is judged by the pcap oracle. \
+                 UNPROVEN: chunked or streaming responses, and binary bodies.",
             )
             .notes(
                 "Text bodies only: no binary response bodies, no chunked/streaming responses, \
                  and request bodies are fully buffered before the LLM sees them",
             )
-            .max_inbound_bytes(crate::server::http_common::MAX_REQUEST_BODY_BYTES)
+            .max_inbound_bytes(crate::server::http::MAX_BODY_BYTES)
             .request_only(
                 "HTTP only answers requests; a server cannot send a peer anything unprompted",
             )

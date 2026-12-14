@@ -180,7 +180,7 @@ async fn test_http_failure_body_is_a_category_on_post_too() -> E2EResult<()> {
     Ok(())
 }
 
-/// A request body over `MAX_REQUEST_BODY_BYTES` is refused with 413, without an LLM call.
+/// A request body over `http::MAX_BODY_BYTES` is refused with 413, without an LLM call.
 ///
 /// The `expect_calls(1)` on the startup rule is what proves "without an LLM call": if the
 /// oversized request reached the model, the unmatched `http_request` event would be a
@@ -189,8 +189,8 @@ async fn test_http_failure_body_is_a_category_on_post_too() -> E2EResult<()> {
 async fn test_http_refuses_an_oversized_request_body() -> E2EResult<()> {
     let server = server_with_failing_model().await?;
 
-    // One byte over the 8 MiB cap in `http_common::handler::MAX_REQUEST_BODY_BYTES`.
-    let oversized = vec![b'a'; netget::server::http_common::MAX_REQUEST_BODY_BYTES + 1];
+    // One byte over the server's cap, `http::MAX_BODY_BYTES`.
+    let oversized = vec![b'a'; netget::server::http::MAX_BODY_BYTES + 1];
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
