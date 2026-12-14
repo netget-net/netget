@@ -327,7 +327,7 @@ and the event carries the payload in a form larger than its bytes:
 each case a `const` assertion beside the bound fails the build if the bound and the budget
 cross. The tests send binary payloads, so the event at the bound is the largest one possible.
 Every protocol that declares `http_common::MAX_REQUEST_BODY_BYTES` or its own 8 MiB bound and
-carries the payload in its event has the same defect; see `known-systemic-issues.md` §26.
+carries the payload in its event has the same defect; see `known-systemic-issues.md` §27.
 
 **For `http`, conditions 1 and 2 needed the surface widened, not new clients.** `curl` and
 Python's `http.client` drive every verb, TLS and the h2c upgrade, and the oracle judges every
