@@ -64,7 +64,7 @@ const FIRST_COMMAND_READ_TIMEOUT: std::time::Duration = std::time::Duration::fro
 /// connection costs a pooling client one transparent reconnect and nothing else. Real
 /// memcached's own optional `-o idle_timeout` refuses to be set below 30 seconds, which is the
 /// protocol's own statement about how short is too short; two minutes is generous against that
-/// while still bounding an idle hold.
+/// while still bounding an idle hold. The `idle_timeout_secs` startup parameter overrides it.
 const IDLE_BETWEEN_COMMANDS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Concurrent connections this server admits.
@@ -100,6 +100,14 @@ impl MemcachedServer {
     /// records `ServerStatus::Error` instead of a server that is not listening.
     pub async fn spawn_with_llm_actions(ctx: SpawnContext) -> Result<SocketAddr> {
         let listen_addr = ctx.legacy_listen_addr();
+        let idle_timeout = ctx
+            .startup_params
+            .as_ref()
+            .map(|p| p.get_optional_u64("idle_timeout_secs"))
+            .transpose()?
+            .flatten()
+            .map(std::time::Duration::from_secs)
+            .unwrap_or(IDLE_BETWEEN_COMMANDS_TIMEOUT);
         let SpawnContext {
             llm_client,
             state,
@@ -164,6 +172,7 @@ impl MemcachedServer {
                         llm,
                         st.clone(),
                         tx,
+                        idle_timeout,
                     )
                     .await
                     {
@@ -235,6 +244,7 @@ impl MemcachedServer {
         llm_client: OllamaClient,
         state: Arc<AppState>,
         status_tx: mpsc::UnboundedSender<String>,
+        idle_timeout: std::time::Duration,
     ) -> Result<()> {
         // Split, never clone — the project rule for TcpStream. The write half is shared
         // under one mutex between this reader task and the dashboard's peer-injection task,
@@ -274,6 +284,7 @@ impl MemcachedServer {
             &llm_client,
             &state,
             &status_tx,
+            idle_timeout,
         )
         .await;
 
@@ -298,6 +309,7 @@ impl MemcachedServer {
         llm_client: &OllamaClient,
         state: &Arc<AppState>,
         status_tx: &mpsc::UnboundedSender<String>,
+        idle_timeout: std::time::Duration,
     ) -> Result<()>
     where
         R: tokio::io::AsyncRead + Unpin,
@@ -559,7 +571,7 @@ impl MemcachedServer {
             // timed out from under itself; only a peer holding the connection while sending
             // nothing is.
             let read_timeout = if answered_one {
-                IDLE_BETWEEN_COMMANDS_TIMEOUT
+                idle_timeout
             } else {
                 FIRST_COMMAND_READ_TIMEOUT
             };

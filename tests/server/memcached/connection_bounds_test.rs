@@ -235,38 +235,61 @@ async fn the_connection_past_the_cap_is_refused_in_memcached_vocabulary_and_the_
     }
 }
 
-/// `src/server/memcached/mod.rs::IDLE_BETWEEN_COMMANDS_TIMEOUT`.
-const IDLE_BETWEEN_COMMANDS_TIMEOUT: Duration = Duration::from_secs(120);
+/// The idle bound the test below drives, passed as `idle_timeout_secs`. The default,
+/// `src/server/memcached/mod.rs::IDLE_BETWEEN_COMMANDS_TIMEOUT`, is two minutes; the
+/// override makes its expiry reachable from a test that finishes in seconds.
+const IDLE_OVERRIDE: Duration = Duration::from_secs(4);
 
 #[tokio::test]
 async fn an_answered_peer_that_goes_quiet_is_closed_at_the_idle_bound() {
-    // The idle bound driven to expiry, not only shown to outlast the first one. It has no
-    // override, so this test waits the real two minutes. Remove the deadline around the idle
-    // read and this connection is still open when the assertion window ends.
+    // Both sides of the idle bound. Under it, the connection stays open, has written nothing
+    // and still answers. Past it, the connection is closed with nothing written. Remove the
+    // deadline around the idle read and the second half fails; apply the bound early and the
+    // first half fails.
     let state = new_state().await;
-    let port = start_server(&state).await;
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let server_id = ServerForm {
+        protocol: "memcached".to_string(),
+        port: Some(0),
+        instruction: Some(String::new()),
+        startup_params: Some(serde_json::json!({
+            "idle_timeout_secs": IDLE_OVERRIDE.as_secs(),
+        })),
+        ..Default::default()
+    }
+    .create(&state, tx)
+    .await
+    .expect("create memcached server");
+    let port = wait_for_port(&state, server_id).await;
 
     let mut peer = TcpStream::connect(("127.0.0.1", port))
         .await
         .expect("connect");
-    let reply = served(&mut peer).await;
     assert!(
-        !reply.is_empty(),
+        !served(&mut peer).await.is_empty(),
         "expected a reply to the first command, proving the peer is established"
+    );
+
+    let mut probe = [0u8; 64];
+    let early = tokio::time::timeout(IDLE_OVERRIDE / 2, peer.read(&mut probe)).await;
+    assert!(
+        early.is_err(),
+        "within half the idle bound the connection was closed or written to: {early:?}"
+    );
+    assert!(
+        !served(&mut peer).await.is_empty(),
+        "a peer quiet for less than the idle bound was not answered"
     );
 
     let started = std::time::Instant::now();
     let mut rest = Vec::new();
-    let read = tokio::time::timeout(
-        IDLE_BETWEEN_COMMANDS_TIMEOUT * 2,
-        peer.read_to_end(&mut rest),
-    )
-    .await;
+    let read = tokio::time::timeout(Duration::from_secs(30), peer.read_to_end(&mut rest)).await;
     let elapsed = started.elapsed();
     assert!(
         read.is_ok(),
-        "an established peer idle for {}s was still open — the idle deadline is not being applied",
-        (IDLE_BETWEEN_COMMANDS_TIMEOUT * 2).as_secs()
+        "an established peer idle for 30s was still open with a {}s idle bound — the idle \
+         deadline is not being applied",
+        IDLE_OVERRIDE.as_secs()
     );
     read.unwrap().expect("read to EOF");
     assert!(
@@ -275,8 +298,8 @@ async fn an_answered_peer_that_goes_quiet_is_closed_at_the_idle_bound() {
         String::from_utf8_lossy(&rest)
     );
     assert!(
-        elapsed >= IDLE_BETWEEN_COMMANDS_TIMEOUT / 2,
-        "closed after only {}ms — that is not the 120s idle bound",
+        elapsed >= IDLE_OVERRIDE / 2,
+        "closed after only {}ms — that is not the configured idle bound",
         elapsed.as_millis()
     );
 }

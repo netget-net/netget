@@ -419,6 +419,21 @@ fn close_connection_action() -> ActionDefinition {
 // ---------------------------------------------------------------------------
 
 impl Protocol for MemcachedProtocol {
+    fn get_startup_parameters(&self) -> Vec<crate::llm::actions::ParameterDefinition> {
+        vec![crate::llm::actions::ParameterDefinition {
+            name: "idle_timeout_secs".to_string(),
+            type_hint: "number".to_string(),
+            description: "Seconds a client that has sent a command may then send nothing \
+                          before the server closes its connection. Default 120."
+                .to_string(),
+            required: false,
+            example: serde_json::json!(120),
+            default: Some(serde_json::json!(
+                super::IDLE_BETWEEN_COMMANDS_TIMEOUT.as_secs()
+            )),
+        }]
+    }
+
     fn get_async_actions(&self, _state: &AppState) -> Vec<ActionDefinition> {
         Vec::new()
     }

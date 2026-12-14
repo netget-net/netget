@@ -253,7 +253,7 @@ more. It now declares both halves; the constants and the reasoning live beside t
 | Bound | Value | Why this number |
 |---|---|---|
 | `FIRST_COMMAND_READ_TIMEOUT` | 30s | The text protocol is client-speaks-first with no greeting; every real client issues a command immediately. |
-| `IDLE_BETWEEN_COMMANDS_TIMEOUT` | 120s | The shortest of the eighteen, because memcached has no session: every command is independent, the server holds nothing on a client's behalf, and a closed connection costs a pooling client one transparent reconnect. Real memcached's optional `-o idle_timeout` refuses to be set below 30 seconds, which is the protocol's own statement about how short is too short; two minutes is generous against that. |
+| `IDLE_BETWEEN_COMMANDS_TIMEOUT` | 120s, override `idle_timeout_secs` | The shortest of the eighteen, because memcached has no session: every command is independent, the server holds nothing on a client's behalf, and a closed connection costs a pooling client one transparent reconnect. Real memcached's optional `-o idle_timeout` refuses to be set below 30 seconds, which is the protocol's own statement about how short is too short; two minutes is generous against that. |
 | `MAX_CONNECTIONS` | 256 | Each connection may buffer one storage frame. Refusal: **`SERVER_ERROR too many connections`** — the text protocol's one way to say the server failed, already used here for the over-long-command case. No client can read it as a cache hit, a stored value or a successful delete, which is what makes it safe to send to a peer that has not spoken. |
 
 **NetGet's own memcached client (`src/client/memcached/`) is a peer these bounds can close.**
@@ -270,8 +270,8 @@ answer for. That is the `.connectionless()` lesson in the project `AGENTS.md` re
 TFTP evicted live transfers because "idle" was measured wrongly.
 
 `tests/server/memcached/connection_bounds_test.rs` drives all three from the wire: the
-first-command deadline, the longer idle deadline (that it outlasts the first, and that it
-expires, after the real two minutes), and the cap — 256 connections each served, the
+first-command deadline, the longer idle deadline (that the default outlasts the first, and,
+through `idle_timeout_secs`, that it holds under the bound and expires past it), and the cap — 256 connections each served, the
 257th read `SERVER_ERROR too many connections` then EOF, and a freed slot served again.
 `tests/tcp_server_bounds_ratchet_test.rs` fails the build if either bound is removed;
 `tests/accept_bounded_test.rs` drives the shared helper, including the guarantee that a busy

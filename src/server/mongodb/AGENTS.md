@@ -17,8 +17,8 @@ oracle reads, and both fail rather than skip when the client is missing. The
 official Rust `mongodb` driver in `e2e_test.rs` is a third client but not an
 independent one: it is built on the same `bson` crate.
 **Port**: 27017 by default. **Privilege**: `None` (27017 > 1024).
-**Startup parameters**: none. `send_first` was declared and discarded; MongoDB is
-client-first, so it could never have been honoured.
+**Startup parameters**: `idle_timeout_secs` (default 600, `IDLE_BETWEEN_MESSAGES_TIMEOUT`).
+`send_first` is not declared: MongoDB is client-first, so it could never be honoured.
 **Stack**: `ETH>IP>TCP>MongoDB`.
 
 ## What the model sees and controls
@@ -245,7 +245,7 @@ refused; no driver-generated command comes near it.
 | Bound | Value | Applies to | Why this number |
 |---|---|---|---|
 | `FIRST_HEADER_READ_TIMEOUT` | 30s | the 16-byte header, before this session has answered anything | MongoDB is client-speaks-first: the server says nothing until an OP_MSG arrives, and every real driver opens with `hello`/`isMaster` inside its own connect path. A peer that has connected and sent no header has started nothing. |
-| `IDLE_BETWEEN_MESSAGES_TIMEOUT` | 600s | the 16-byte header, once a complete message has arrived | A driver's pooled connection is legitimately idle for minutes between operations; `heartbeatFrequencyMS` defaults to 10 s, so a monitoring connection stays far inside this. Forever is not a legitimate configuration. |
+| `IDLE_BETWEEN_MESSAGES_TIMEOUT` | 600s, override `idle_timeout_secs` | the 16-byte header, once a complete message has arrived | A driver's pooled connection is legitimately idle for minutes between operations; `heartbeatFrequencyMS` defaults to 10 s, so a monitoring connection stays far inside this. Forever is not a legitimate configuration. |
 | `BODY_READ_TIMEOUT` | 30s | the announced body, once its header has arrived | The rest of a message whose header arrived is in flight by definition. |
 | `MAX_MESSAGE_SIZE` | 48 MB | the announced `messageLength` | The value this server advertises as `maxMessageSizeBytes`. |
 | `MAX_CONNECTIONS` | 256 | admitted connections | The shared default. The peer over the cap is closed with nothing written (MongoDB defines no unsolicited refusal a driver reads), logged `decision=fail_closed_connection_cap`; `connection_bounds_test.rs::the_connection_past_the_cap_is_closed_without_a_fabricated_reply_and_the_slot_comes_back`. |
@@ -280,7 +280,9 @@ answer. The `reason` reported on the disconnect event is `idle_timeout`.
 socket: a peer that says nothing, a peer that sends half a header, and — the
 control that stops the pair collapsing back into one number — a peer that
 completes the `hello` handshake and then goes quiet past the 30 s bound and
-is *not* closed.
+is *not* closed. A fifth case drives the idle bound itself through
+`idle_timeout_secs: 4`: open and answering under it, closed with nothing written
+past it.
 
 Anything other than OP_MSG (2013) and OP_QUERY (2004, above) closes the
 connection rather than being skipped — skipping left the client waiting forever

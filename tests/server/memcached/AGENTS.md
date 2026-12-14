@@ -136,13 +136,13 @@ Besides the two read deadlines, `the_connection_past_the_cap_is_refused_in_memca
 fills `MAX_CONNECTIONS` (256) with connections that have each been answered, so no sleep guesses
 when the accept loop has caught up; the 257th reads `SERVER_ERROR too many connections` and EOF,
 and after one is dropped a new connection is served (polled, not slept).
-`an_answered_peer_that_goes_quiet_is_closed_at_the_idle_bound` drives
-`IDLE_BETWEEN_COMMANDS_TIMEOUT` to expiry: one answered command, then EOF with nothing written,
-no sooner than a minute and within four. The bound has no override, so this test waits the real
-two minutes and is the slowest in the suite.
+`an_answered_peer_that_goes_quiet_is_closed_at_the_idle_bound` drives the idle bound on both
+sides through `idle_timeout_secs: 4`: after one answered command the connection is still open
+and silent at two seconds and answers a second command, then reads EOF with nothing written,
+no sooner than two seconds and within thirty.
 
 Verified by removal: with the cap lifted the cap test fails; with the idle deadline multiplied
-a thousandfold the idle test fails after 240 s.
+a thousandfold the idle test fails.
 
 ## Also here
 

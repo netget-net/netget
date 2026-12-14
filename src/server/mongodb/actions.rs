@@ -141,13 +141,24 @@ pub static MONGODB_DISCONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 // Implement Protocol trait (common functionality)
 impl Protocol for MongodbProtocol {
     fn get_startup_parameters(&self) -> Vec<crate::llm::actions::ParameterDefinition> {
-        // Deliberately empty. `send_first` was declared here and parsed in `spawn()`, but it
-        // reached `MongodbServer::spawn_with_llm_actions` as `_send_first` and was discarded —
-        // and could never have been honoured anyway, because MongoDB is client-first: a driver
-        // sends `hello` and treats unsolicited server bytes as a protocol error. Undeclaring it
-        // makes `server_startup` log an explicit "does not support send_first" instead of
-        // silently accepting a knob that does nothing. Same exit as `nntp` and `elasticsearch`.
-        vec![]
+        // `send_first` is deliberately not declared: MongoDB is client-first, and a driver
+        // sends `hello` and treats unsolicited server bytes as a protocol error. Leaving it
+        // undeclared makes `server_startup` log an explicit "does not support send_first"
+        // instead of accepting a knob that does nothing. Same exit as `nntp` and
+        // `elasticsearch`.
+        vec![crate::llm::actions::ParameterDefinition {
+            name: "idle_timeout_secs".to_string(),
+            type_hint: "number".to_string(),
+            description: "Seconds a session that has been answered may then send no further \
+                          message before the server closes it. Default 600: a driver's \
+                          pooled connection is idle for minutes between operations."
+                .to_string(),
+            required: false,
+            example: serde_json::json!(600),
+            default: Some(serde_json::json!(
+                super::IDLE_BETWEEN_MESSAGES_TIMEOUT.as_secs()
+            )),
+        }]
     }
 
     fn get_async_actions(&self, _state: &AppState) -> Vec<ActionDefinition> {
@@ -311,12 +322,19 @@ impl Server for MongodbProtocol {
         Box::pin(async move {
             use crate::server::mongodb::MongodbServer;
 
+            let idle_timeout_secs = ctx
+                .startup_params
+                .as_ref()
+                .map(|p| p.get_optional_u64("idle_timeout_secs"))
+                .transpose()?
+                .flatten();
             MongodbServer::spawn_with_llm_actions(
                 ctx.legacy_listen_addr(),
                 ctx.llm_client,
                 ctx.state,
                 ctx.status_tx,
                 ctx.server_id,
+                idle_timeout_secs,
             )
             .await
         })

@@ -76,7 +76,7 @@ Zero LLM calls: the LLM endpoint is a dead port and the server is built with
 `instruction: Some(String::new())`, so the model is genuinely never consulted. It speaks raw
 OP_MSG rather than driving the `mongodb` crate.
 
-Four cases. The third is the one that stops a lazy fix:
+Five cases. The third is the one that stops a lazy fix:
 
 | Case | Asserts |
 |---|---|
@@ -84,9 +84,11 @@ Four cases. The third is the one that stops a lazy fix:
 | peer sends eight bytes of a sixteen-byte header | closed too — `BODY_READ_TIMEOUT` never covered a *partial* header, because it arms only downstream of a complete one |
 | peer completes the `hello` handshake, then goes quiet past 30 s | **not** closed: an answered session gets `IDLE_BETWEEN_MESSAGES_TIMEOUT`, because a driver's pooled connection is idle for minutes by design |
 | `MAX_CONNECTIONS` (256) filled, then one more | the extra peer is closed with nothing written, and a freed slot is served again |
+| `idle_timeout_secs: 4`; `hello`, quiet for two seconds, `hello` again, then quiet | open, silent and answering under the bound; closed with nothing written past it, no sooner than two seconds |
 
 Remove the `tokio::time::timeout` around the header read and the first two hang until their own
-60 s assertion windows expire. Collapse the pair onto one short number and the third fails.
+60 s assertion windows expire. Collapse the pair onto one short number and the third fails. Multiply the idle deadline a
+thousandfold and the fifth fails.
 Each waits generously against the 30 s bound so an ordinary scheduling delay under
 `--test-threads=100` is not mistaken for a missing deadline; what is asserted is that the
 connection ends *at all*, and that it did not end far too early.

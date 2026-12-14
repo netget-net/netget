@@ -82,6 +82,8 @@ const FIRST_HEADER_READ_TIMEOUT: std::time::Duration = std::time::Duration::from
 /// at the top of the loop, *after* the previous message's LLM round-trip (or a `manual` rule
 /// parked for a human, 300 s by default) has finished, so no clock runs during that work and a
 /// long park cannot evict a live session. That is the TFTP eviction defect stated in reverse.
+///
+/// The `idle_timeout_secs` startup parameter overrides it.
 const IDLE_BETWEEN_MESSAGES_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// Concurrent connections this server admits before it starts refusing.
@@ -160,7 +162,11 @@ impl MongodbServer {
         app_state: Arc<AppState>,
         status_tx: mpsc::UnboundedSender<String>,
         server_id: crate::state::ServerId,
+        idle_timeout_secs: Option<u64>,
     ) -> Result<SocketAddr> {
+        let idle_timeout = idle_timeout_secs
+            .map(std::time::Duration::from_secs)
+            .unwrap_or(IDLE_BETWEEN_MESSAGES_TIMEOUT);
         let listener = TcpListener::bind(listen_addr).await?;
         let actual_addr = listener.local_addr()?;
 
@@ -229,7 +235,8 @@ impl MongodbServer {
                             status_tx.clone(),
                             server.server_id,
                             addr,
-                        );
+                        )
+                        .with_idle_timeout(idle_timeout);
 
                         // Tracked, not detached: stop_server must abort this task too.
                         let task_owner = app_state.clone();
@@ -277,6 +284,8 @@ pub struct MongodbHandler {
     remote_addr: SocketAddr,
     /// MongoDB protocol handler for action execution
     protocol: Arc<MongodbProtocol>,
+    /// Resolved [`IDLE_BETWEEN_MESSAGES_TIMEOUT`], or the `idle_timeout_secs` override.
+    idle_timeout: std::time::Duration,
 }
 
 impl MongodbHandler {
@@ -302,7 +311,14 @@ impl MongodbHandler {
             server_id,
             remote_addr,
             protocol,
+            idle_timeout: IDLE_BETWEEN_MESSAGES_TIMEOUT,
         }
+    }
+
+    /// Replace the idle bound, from the `idle_timeout_secs` startup parameter.
+    pub fn with_idle_timeout(mut self, idle_timeout: std::time::Duration) -> Self {
+        self.idle_timeout = idle_timeout;
+        self
     }
 
     /// Run the connection, then always mark it closed in `AppState`.
@@ -459,7 +475,7 @@ impl MongodbHandler {
             // — or one the operator disconnected from the dashboard, which half-closes without
             // the peer noticing — parked this task in `read_exact` indefinitely.
             let header_timeout = if answered_one {
-                IDLE_BETWEEN_MESSAGES_TIMEOUT
+                self.idle_timeout
             } else {
                 FIRST_HEADER_READ_TIMEOUT
             };
