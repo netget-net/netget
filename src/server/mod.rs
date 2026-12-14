@@ -1119,6 +1119,8 @@ pub mod rpki_rtr;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rtmp;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod scep;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod scim;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod socketio;
