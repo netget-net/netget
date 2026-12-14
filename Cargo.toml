@@ -591,6 +591,13 @@ crc32c = { version = "0.6" }
 # HDFS DataTransferProtocol chunk checksums of type CRC32 (CRC32C is the crate above) - already
 # in the tree transitively
 crc32fast = { version = "1.5" }
+# Certificate infrastructure (OCSP, TSA): RustCrypto's DER and X.509 types. `der`, `spki`,
+# `x509-cert` and `cms` are already in the tree transitively; `x509-ocsp` is the RFC 6960 types.
+der = { version = "0.7", features = ["alloc", "derive", "oid", "std"] }
+spki = { version = "0.7", features = ["alloc", "std"] }
+x509-cert = { version = "0.2" }
+x509-ocsp = { version = "0.2", features = ["std"] }
+cms = { version = "0.2", features = ["alloc", "std"] }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Cargo forbids one dependency name resolving to different packages per target, so these keep
 # their own names here and `src/lib.rs` binds them as `tokio` and `crossterm` for the whole
