@@ -248,7 +248,7 @@ async fn the_handlers_actions_reach_debugpy() {
     let script = format!(
         r#"import json,sys
 i=json.load(sys.stdin); t=i['event_type_id']; e=i['event']
-if t=='dap_connected': a=[{{'type':'dap_request','command':'attach'}}]
+if t=='dap_connected': a=[{{'type':'dap_request','command':'attach','options':{{'justMyCode':True}}}}]
 elif t=='dap_session' and e['state']=='initialized': a=[{{'type':'dap_request','command':'set_breakpoints','source_path':{target:?},'lines':[3]}},{{'type':'dap_request','command':'configuration_done'}}]
 elif t=='dap_stopped': a=[{{'type':'dap_request','command':'stack_trace','thread_id':e['thread_id']}}]
 elif t=='dap_response' and e['command']=='stack_trace': a=[{{'type':'dap_request','command':'evaluate','frame_id':e['frames'][0]['id'],'expression':"print('evaluated in', '"+e['frames'][0]['name']+"', total)"}}]

@@ -66,7 +66,7 @@ fn request_action() -> ActionDefinition {
             parameter("args", "array", "launch: the program's arguments, as strings", false),
             parameter("cwd", "string", "launch: the working directory", false),
             parameter("stop_on_entry", "boolean", "launch: stop at the program's first line", false),
-            parameter("options", "object", "launch, attach: further arguments this adapter takes, sent as given (e.g. {\"justMyCode\": false} for debugpy)", false),
+            parameter("options", "object", "launch, attach: further arguments this adapter takes, sent as given (e.g. {\"justMyCode\": true} for debugpy, which refuses an attach whose arguments are empty)", false),
             parameter("source_path", "string", "set_breakpoints: the source file", false),
             parameter("lines", "array", "set_breakpoints: the lines to break on, replacing that file's breakpoints (empty clears them)", false),
             parameter("thread_id", "number", "stack_trace, continue, next, step_in, step_out, pause: the thread", false),
@@ -102,7 +102,7 @@ pub static CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     EventType::new(
         "dap_connected",
         "Connected to the debug adapter and initialized. Launch a program or attach to one next.",
-        json!({"type":"dap_request","command":"attach"}),
+        json!({"type":"dap_request","command":"attach","options":{"justMyCode":true}}),
     )
     .with_parameters(vec![
         parameter("remote_addr", "string", "Adapter address and port", true),
@@ -411,7 +411,7 @@ impl Protocol for DapClientProtocol {
         let llm = json!({"type":"open_client","protocol":"dap","remote_addr":"127.0.0.1:5678","startup_params":{"adapter_id":"debugpy"},"instruction":"Attach, set a breakpoint on line 3 of /work/main.py, and when the program stops there report its local variables, then continue."});
         let mut static_example = llm.clone();
         static_example["event_handlers"] = json!([
-            {"event_pattern":"dap_connected","handler":{"type":"static","actions":[{"type":"dap_request","command":"attach"}]}},
+            {"event_pattern":"dap_connected","handler":{"type":"static","actions":[{"type":"dap_request","command":"attach","options":{"justMyCode":true}}]}},
             {"event_pattern":"dap_session","handler":{"type":"static","actions":[
                 {"type":"dap_request","command":"set_breakpoints","source_path":"/work/main.py","lines":[3]},
                 {"type":"dap_request","command":"configuration_done"}

@@ -25,7 +25,9 @@ stop. **State**: Beta. It uses the adapter's `wire.rs` (messages and `Sequence`)
 ## What the handler decides
 
 `dap_request {command, …}`, where `command` is one of `launch`, `attach` (with `program`,
-`args`, `cwd`, `stop_on_entry` and any adapter-specific `options`, sent as given),
+`args`, `cwd`, `stop_on_entry` and any adapter-specific `options`, sent as given; debugpy
+refuses an `attach` whose arguments object is empty — "missing 1 required positional
+argument: 'arguments'" — so give it at least one option, e.g. `justMyCode`),
 `set_breakpoints` (`source_path`, `lines`), `configuration_done`, `threads`, `stack_trace`
 (`thread_id`, `levels` 20 by default), `scopes` (`frame_id`), `variables`
 (`variables_reference`), `evaluate` (`expression`, `frame_id`, `context` repl by default),
