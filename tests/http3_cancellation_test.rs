@@ -1,6 +1,5 @@
 //! Regression: a pending adapter read must remain cancellable and retain its ID.
-#[path = "helpers/quic_peer.rs"]
-mod peer;
+use crate::helpers::quic_peer as peer;
 use bytes::Bytes;
 use h3::quic::{Connection, OpenStreams, RecvStream};
 use std::{sync::Arc, task::Poll};

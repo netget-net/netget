@@ -218,39 +218,16 @@ jobs:
           free -h
           df -h / /mnt
 
-      # Ten at a time with each batch's executables deleted after it: all of them at once
-      # filled the runner's disk.
-      - name: cargo test (source-reading ratchets)
+      # One binary: tests/ratchets.rs declares every source-reading, registry-walking and
+      # fork-pinning check as a module, and all of it builds with no optional feature. A new
+      # ratchet is one `mod` line there and runs here without being named.
+      - name: cargo test (the ratchets group)
         env:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
           TEST_THREADS: '50'
-          TARGETS: >-
-            affirmative_default_drift_test
-            audit_ci_coverage_test
-            client_event_wiring_test
-            decision_tag_ratchet_test
-            doc_paths_exist_test
-            doc_test_counts_test
-            event_emit_sites_test
-            example_hex_drift_test
-            executable_examples_test
-            failure_mode_declaration_test
-            handler_result_decides_the_bound_test
-            narrowing_cast_drift_test
-            no_protocol_is_hidden_from_the_model_test
-            recursive_decoder_depth_test
-            request_only_declaration_test
-            startup_param_drift_test
-            tcp_server_bounds_ratchet_test
-            max_inbound_bytes_declaration_test
-            peer_handle_coverage_ratchet_test
-            real_client_evidence_is_run_test
-            test_suite_hygiene_test
-            vendored_hyper_patch_test
-            pgwire_frontend_screen_test
-            vendored_tonic_patch_test
+          TARGETS: ratchets
         run: scripts/test_batches.sh --locked --no-default-features
 
       - name: Build wrapper and credential configuration regressions
@@ -1046,19 +1023,26 @@ jobs:
         timeout-minutes: 40
         run: |
           echo "::notice::Covers all registered protocols, not just CI_FEATURES."
-          # --no-fail-fast: without it one failing target hides every target after it, which is
-          # how a CalDAV keyword clash silently cut this audit short for weeks.
+          # The audits are modules of the `ratchets` binary, selected by module path; the
+          # startup smoke test is a binary of its own (it probes this process's ports and
+          # carries a watchdog that exits the process, so it shares one with nothing).
+          # Both commands always run: one failing must not hide the other, which is how a
+          # CalDAV keyword clash silently cut this audit short for weeks.
+          status=0
+          cargo test --locked --all-features --no-fail-fast --test ratchets -- \
+            event_action_declarations_test:: \
+            placeholder_examples_test:: \
+            base_stack_test:: \
+            advertised_actions_test:: \
+            protocol_dependencies_test:: \
+            privilege_requirement_test:: \
+            startup_privilege_transport_test:: \
+            connectionless_audit_test:: \
+            --test-threads=100 --nocapture || status=1
           cargo test --locked --all-features --no-fail-fast \
-            --test event_action_declarations_test \
-            --test placeholder_examples_test \
-            --test base_stack_test \
-            --test advertised_actions_test \
-            --test protocol_dependencies_test \
-            --test privilege_requirement_test \
-            --test startup_privilege_transport_test \
             --test protocol_startup_smoke_test \
-            --test connectionless_audit_test \
-            -- --test-threads=100 --nocapture
+            -- --test-threads=100 --nocapture || status=1
+          exit $status
 
       # The generated evidence table. It reads source only, so it needs no build and
       # no binaries — but it is here because this is the job that is about ratings.
@@ -1330,13 +1314,15 @@ jobs:
     # going back to 3.6 or earlier, so nothing else in that table was riding on this.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # The top-level targets split five ways (scripts/test_batches.sh's SHARD), and the
-    # CI_PROTOCOL_TESTS suites on a sixth: one job building every target took over 30 minutes
-    # to reach the 90th of ~230.
+    # One job per large test binary, one for all the small ones, and the CI_PROTOCOL_TESTS
+    # suites on a fourth. `inprocess` and `cli` are the two group binaries with the most to
+    # run (tests/inprocess.rs, tests/cli.rs); `rest` is every other [[test]] target in
+    # Cargo.toml but the protocol suites, computed rather than listed, so a target added
+    # there is run here without being named.
     strategy:
       fail-fast: false
       matrix:
-        part: ['1', '2', '3', '4', '5', suites]
+        part: [inprocess, cli, rest, suites]
     steps:
       - uses: actions/checkout@v4
 
@@ -1454,22 +1440,31 @@ jobs:
             print "resp dissector present"
           }'
 
-      # Every protocol is in every test binary (~870 MB each, ~230 targets), so the targets
-      # are built and run ten at a time with each batch's executables deleted after it; all
-      # at once would not fit on the runner.
+      # Every protocol is in every test binary (~870 MB each), so the files under tests/ are
+      # modules of a few group binaries (Cargo.toml's [[test]] entries). The script still
+      # builds two targets at a time and deletes each batch's executables, which matters
+      # for `rest`: its dozen small targets would otherwise sit on the disk together.
+      #
+      # 32 threads, not the 100 the one-file binaries ran with: a file's tests used to share
+      # a process with only each other, and `inprocess` runs a thousand tests in one.
       #
       # `eval::probe_check::` is skipped for the reason the protocol suites are filtered: each
       # case drives the eval's real third-party client for its protocol (cypher-shell, nak,
       # mosquitto_sub, ...) and none of those protocols is in CI_PROTOCOL_TESTS.
-      - name: cargo test (every target but the protocol suites, in batches)
+      - name: cargo test (every target but the protocol suites)
         if: matrix.part != 'suites'
         env:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
-          TEST_THREADS: '100'
-          SHARD: ${{ matrix.part }}/5
+          TEST_THREADS: '32'
+          PART: ${{ matrix.part }}
         run: |
+          if [ "$PART" = rest ]; then
+            export EXCLUDE="inprocess cli"
+          else
+            export TARGETS="$PART"
+          fi
           scripts/test_batches.sh --locked --no-default-features --features "$CI_FEATURES" \
             -- --skip eval::probe_check::
 
@@ -1560,27 +1555,36 @@ jobs:
           key: resource-lifecycles
       - name: Install fixture runtimes and fonts
         run: sudo apt-get update && sudo apt-get install -y python3 perl golang-go fonts-dejavu-core
+      # The regressions are modules of the group binaries (tests/<group>.rs), selected by
+      # module path. Both commands always run, so one failure does not hide the other.
       - name: Run native regressions without real models
         run: |
+          status=0
           cargo test --locked --no-default-features \
             --features "$AUDIT_CPU_FEATURES" \
             --no-fail-fast \
-            --test core_followup_test --test eval_probe_followup_test --test eval_probe_classification_test \
-            --test llm_circuit_breaker_test --test llm_rate_limiter_test \
-            --test client_credential_logging_test --test secret_redaction_test \
-            --test scheduled_task_lifecycle_test --test scheduled_task_claim_test \
-            --test sqlite_query_bounds_test --test sqlite_identifier_test \
-            --test utils_save_load_test \
-            --test startup_cancellation_test --test non_interactive_run_limits_test \
-            --test scripting_resources_test --test scripting_resident_test \
-            --test static_handler_interpolation_test --test mcp_stop_cleanup_test --test mcp_startup_config_test \
-            --test client_followup_test --test client_review_regression_test \
-            --test dashboard_frame_test --test display_rendering_test \
-            --test test_infrastructure_review_test \
-            --test grpc_value_bounds_test --test vendored_tonic_patch_test --test audit_server_decoder_bounds_test \
-            --test wrapper_lifecycle_test --test task_registration_cancellation_test \
-            --test recursive_decoder_depth_test --test spawned_netget_is_tied_test \
-            -- --test-threads=32
+            --test portable --test inprocess --test cli --test tui --test ratchets -- \
+            core_followup_test:: eval_probe_followup_test:: eval_probe_classification_test:: \
+            llm_circuit_breaker_test:: llm_rate_limiter_test:: \
+            secret_redaction_test:: \
+            scheduled_task_lifecycle_test:: scheduled_task_claim_test:: \
+            sqlite_query_bounds_test:: sqlite_identifier_test:: \
+            utils_save_load_test:: \
+            startup_cancellation_test:: non_interactive_run_limits_test:: \
+            scripting_resources_test:: scripting_resident_test:: \
+            static_handler_interpolation_test:: mcp_stop_cleanup_test:: mcp_startup_config_test:: \
+            client_followup_test:: client_review_regression_test:: \
+            dashboard_frame_test:: display_rendering_test:: \
+            test_infrastructure_review_test:: \
+            grpc_value_bounds_test:: vendored_tonic_patch_test:: audit_server_decoder_bounds_test:: \
+            wrapper_lifecycle_test:: task_registration_cancellation_test:: \
+            recursive_decoder_depth_test:: spawned_netget_is_tied_test:: \
+            --test-threads=32 || status=1
+          # A binary of its own: it installs a process-wide tracing subscriber.
+          cargo test --locked --no-default-features \
+            --features "$AUDIT_CPU_FEATURES" \
+            --test client_credential_logging_test -- --test-threads=32 || status=1
+          exit $status
       - name: Focused PTY lifecycle regressions with inert fixtures
         run: |
           cargo test --locked --no-default-features --features "$AUDIT_CPU_FEATURES" \
@@ -1687,12 +1691,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # These targets use local fixtures only. Native Job Object tests exercise
-      # descendant termination on normal drop and abrupt owner termination.
+      # The `portable` group (tests/portable.rs): the files that must build and pass on
+      # Windows with no optional feature. They use local fixtures only. Native Job Object
+      # tests exercise descendant termination on normal drop and abrupt owner termination.
       - name: Native Windows configuration and concurrency regressions
         run: >-
-          cargo test --locked --no-default-features
-          --test core_followup_test --test llm_rate_limiter_test --test llm_config_test
-          --test process_group_windows_test
+          cargo test --locked --no-default-features --test portable
       - name: Native Windows package launcher and archive fixtures
         run: node --test tests/npm_launcher_test.cjs tests/npm_download_test.cjs

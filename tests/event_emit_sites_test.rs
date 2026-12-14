@@ -44,7 +44,7 @@
 //! hit at least three times in bulk.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test event_emit_sites_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- event_emit_sites_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

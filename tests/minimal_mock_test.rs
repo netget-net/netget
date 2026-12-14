@@ -1,7 +1,5 @@
 //! Minimal test to verify mock Ollama server works
 
-mod helpers;
-
 mod minimal_test {
     use crate::helpers::common::E2EResult;
     use crate::helpers::netget::NetGetConfig;

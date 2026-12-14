@@ -1,4 +1,4 @@
-mod helpers;
+use crate::helpers;
 use bytes::{Buf, BufMut, Bytes};
 use helpers::gnmi_peer as peer;
 use netget::server::gnmi::{codec::MAX_MESSAGE_BYTES, proto::gnmi as pb};

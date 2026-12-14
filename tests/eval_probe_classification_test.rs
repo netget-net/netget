@@ -1,15 +1,5 @@
 //! Pure scoring regressions. No subprocess, NetGet binary, network, or model calls.
-mod helpers {
-    pub mod child_guard;
-}
-#[path = "eval/case.rs"]
-mod case;
-#[path = "eval/classify.rs"]
-mod classify;
-#[path = "eval/probe.rs"]
-mod probe;
-#[path = "eval/scoring.rs"]
-mod scoring;
+use crate::eval::{case, probe, scoring};
 
 fn outcome(output: &str, truncated: bool) -> probe::ProbeOutcome {
     probe::ProbeOutcome {

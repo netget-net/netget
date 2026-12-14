@@ -12,10 +12,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test non_interactive_run_limits_test -- --test-threads=100
+//!       --test cli -- non_interactive_run_limits_test:: --test-threads=100
 
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
+use crate::helpers::child_guard;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

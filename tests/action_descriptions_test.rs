@@ -37,7 +37,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features all-protocols \
-//!       --test action_descriptions_test -- --test-threads=100 --nocapture
+//!       --test ratchets -- action_descriptions_test:: --test-threads=100 --nocapture
 
 use std::collections::BTreeSet;
 

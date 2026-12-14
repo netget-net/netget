@@ -1,7 +1,6 @@
 //! Wire regressions for NetGet's tonic receive-limit patch (the `netget-tonic` fork,
 //! github.com/netget-net/tonic), independent of OTLP runtime.
-#[path = "helpers/fork_source.rs"]
-mod fork_source;
+use crate::helpers::fork_source;
 
 #[test]
 fn cargo_builds_the_tonic_fork_with_its_license() {

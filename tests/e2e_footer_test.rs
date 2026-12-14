@@ -11,7 +11,7 @@
 //!
 //! These tests ensure the fix remains effective.
 
-mod helpers;
+use crate::helpers;
 
 use helpers::{start_netget_server, E2EResult, NetGetConfig};
 use tokio::net::TcpStream;

@@ -15,7 +15,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,tcp \
-//!       --test mcp_intercept_test -- --test-threads=100
+//!       --test inprocess -- mcp_intercept_test:: --test-threads=100
 
 #![cfg(feature = "mcp-stdio")]
 

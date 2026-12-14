@@ -20,7 +20,7 @@
 //!
 //! ```bash
 //! ./cargo-isolated.sh test --no-default-features --features tcp \
-//!     --test client_provide_feedback_test -- --test-threads=100
+//!     --test inprocess -- client_provide_feedback_test:: --test-threads=100
 //! ```
 
 use netget::llm::action_helper::{split_client_common_actions, CLIENT_COMMON_ACTION_NAMES};

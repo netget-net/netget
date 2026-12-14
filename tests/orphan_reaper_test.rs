@@ -39,7 +39,7 @@
 // and the test then passes for the wrong reason. It did exactly that once: with
 // the reaper deliberately neutered to prove the test could fail, the netget case
 // still went green, because its child had died on its own.
-mod helpers;
+use crate::helpers;
 
 use helpers::child_guard;
 
@@ -209,7 +209,8 @@ fn pid_is_alive(pid: u32) -> bool {
 fn spawn_worker(test_name: &str) -> (std::process::Child, u32) {
     let exe = std::env::current_exe().expect("current_exe");
     let mut worker = Command::new(exe)
-        .args([test_name, "--exact", "--nocapture", "--test-threads=1"])
+        .arg(helpers::self_exec::test_path(module_path!(), test_name))
+        .args(["--exact", "--nocapture", "--test-threads=1"])
         .env(WORKER_ENV, "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

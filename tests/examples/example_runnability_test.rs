@@ -51,7 +51,7 @@
 //! Set `NETGET_EXAMPLE_WORKLIST=<path>` to also dump the full categorized report to a file.
 //!
 //! ```bash
-//! ./cargo-isolated.sh test --all-features --test examples \
+//! ./cargo-isolated.sh test --all-features --test cli -- examples:: \
 //!     -- examples::example_runnability --nocapture --test-threads=100
 //! ```
 
@@ -528,7 +528,7 @@ fn example_runnability_report() {
 /// Regenerate the seed with:
 /// ```bash
 /// NETGET_EXAMPLE_WORKLIST=/tmp/wl ./cargo-isolated.sh test --all-features \
-///     --test examples -- examples::example_runnability::example_runnability_report --nocapture
+///     --test cli -- examples:: examples::example_runnability::example_runnability_report --nocapture
 /// ```
 /// then paste the "allowlist seed" section here.
 const KNOWN_BROKEN: &[(&str, &[&str])] = &[
