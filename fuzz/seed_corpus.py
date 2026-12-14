@@ -1913,6 +1913,24 @@ def xerial_snappy(blocks):
             + b"".join(struct.pack(">i", n) + b for n, b in blocks))
 
 
+# Element bombs: a Produce v3 naming 9 000 partitions with no records (past
+# MAX_PRODUCE_ELEMENTS), and a Produce v9 whose body carries 9 000 empty tagged fields.
+write("kafka_request", "produce_v3_partition_count_bomb",
+      k_header(0, 3, 7, False) + struct.pack(">h", -1) + struct.pack(">hi", 1, 30000)
+      + struct.pack(">i", 1) + k_str("orders") + struct.pack(">i", 9000)
+      + b"".join(struct.pack(">ii", i, -1) for i in range(9000)))
+write("kafka_request", "produce_v9_tagged_field_bomb",
+      k_header(0, 9, 7, True) + b"\x00" + struct.pack(">hi", 1, 30000)
+      + pbv(2) + k_compact_str("orders") + pbv(2) + struct.pack(">i", 0) + b"\x00" + b"\x00"
+      + b"\x00" + pbv(9000) + b"".join(pbv(t) + b"\x00" for t in range(9000)))
+
+# The codec reads an unsigned varint as at most five bytes and stops there even when the
+# fifth says more follow; the element walker refused that once (found by this target).
+write("kafka_request", "produce_v9_five_byte_tag_varint",
+      k_header(0, 9, 7, True) + b"\x00" + struct.pack(">hi", 1, 30000)
+      + pbv(2) + k_compact_str("orders") + pbv(2) + struct.pack(">i", 0) + b"\x00" + b"\x00"
+      + b"\x00" + pbv(1) + b"\xff\xff\xff\xff\xdf" + b"\x00")
+
 xerial_block = snappy_literal(two_records)
 write("kafka_request", "produce_v3_snappy_stream_framing",
       k_produce_v3(k_batch(xerial_snappy([(len(xerial_block), xerial_block)]), 2,
