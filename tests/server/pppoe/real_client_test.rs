@@ -255,7 +255,7 @@ async fn kernel_pppoe_host_completes_a_chap_session() -> E2EResult<()> {
             Duration::from_secs(5),
         )
         .await?;
-    peer.wait_for("rcvd [LCP EchoReq", 10).await;
+    // pppd never logs LCP Echo packets; its Echo-Reply reaching NetGet is the evidence.
     assert!(server.wait_for_status("LCP Echo-Reply", 10).await.is_some());
 
     terminate_from_netget(&mut server).await?;

@@ -3,7 +3,7 @@
 | File | Peer | What it proves |
 |---|---|---|
 | `e2e_test.rs` | NetGet's own access concentrator, in-process | The model's answers drive the host: it dials the AC the model picks, sends the Echo-Request it asks for, hangs up when told; and with no answer it dials nothing |
-| `real_server_test.rs` | rp-pppoe 4 `pppoe-server` + pppd 2.5, in a container | A real session with PAP and with CHAP, asserted from pppd's and pppoe-server's own logs: the session is created, authentication succeeds, the address is assigned, the Echo-Request arrives, and pppd logs `LCP terminated by peer` after the model's terminate |
+| `real_server_test.rs` | rp-pppoe 4 `pppoe-server` + pppd 2.5, in a container | A real session with PAP and with CHAP, asserted from pppd's and pppoe-server's own logs: the session is created, authentication succeeds (`PAP peer authentication succeeded`; for CHAP pppd logs only the `sent [CHAP Success` packet), the address is assigned, pppd answers the Echo-Request (pppd never logs LCP Echo packets, so the evidence is its Echo-Reply reaching NetGet), and pppd logs `LCP terminated by peer` after the model's terminate |
 
 ```bash
 /Users/matus/dev/netget-build.sh cargo test --no-default-features \

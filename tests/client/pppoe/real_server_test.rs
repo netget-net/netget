@@ -213,7 +213,7 @@ async fn netget_dials_pppoe_server_with_pap_and_hangs_up_on_the_models_word() ->
 }
 
 /// The same server demanding CHAP; the model asks for an LCP Echo-Request once the session is
-/// up, and pppd's log shows it arriving before the model's terminate.
+/// up; pppd's Echo-Reply reaches NetGet, and the model's terminate ends the session.
 #[tokio::test]
 async fn netget_dials_pppoe_server_with_chap_and_echoes() -> E2EResult<()> {
     let ac = AccessConcentrator::start("chap", "chap");
@@ -240,11 +240,24 @@ async fn netget_dials_pppoe_server_with_chap_and_echoes() -> E2EResult<()> {
         &mock.base_url(),
     )
     .await?;
-    ac.wait_for("CHAP peer authentication succeeded for alice", 60)
-        .await;
-    ac.wait_for("rcvd [LCP EchoReq", 30).await;
+    // pppd logs a CHAP success it sends, not a notice; and it never logs LCP Echo packets, so
+    // the Echo is evidenced by pppd's Echo-Reply arriving at NetGet with the identifier sent.
+    ac.wait_for("rcvd [CHAP Response", 60).await;
+    ac.wait_for("sent [CHAP Success", 30).await;
+    ac.wait_for("remote IP address 10.67.15.2", 30).await;
+    let request = client
+        .wait_for("LCP Echo-Request id", 30)
+        .await
+        .expect("an Echo-Request");
+    let id = request.rsplit(' ').next().unwrap().to_string();
+    assert!(
+        client
+            .wait_for(&format!("LCP Echo-Reply id {id}"), 30)
+            .await
+            .is_some(),
+        "pppd's Echo-Reply must carry the Echo-Request's identifier {id}"
+    );
     ac.wait_for("LCP terminated by peer", 30).await;
-    assert!(client.wait_for("LCP Echo-Reply", 10).await.is_some());
     mock.wait_for_expectations(30).await;
     mock.verify_calls().await?;
     Ok(())

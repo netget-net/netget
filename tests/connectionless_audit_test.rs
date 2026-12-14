@@ -66,6 +66,12 @@ const CONNECTIONLESS_EXCEPTIONS: &[&str] = &[
     // heartbeat (CONNECTIONSTATE_REQUEST) keeps it alive; a tunnel silent for 120 s is dropped
     // by the server itself. A 10-second sweep would cut a tunnel that is behaving correctly.
     "KNX/IP",
+    // A PPPoE session is a connection: PADS assigns a session id, LCP, PAP/CHAP and IPCP are
+    // each interpreted against the last packet, and the row is closed when the session ends
+    // (Terminate, PADT, the automaton giving up, or `idle_timeout_secs`). The UdpSocket is the
+    // test transport carrying Ethernet frames; discovery creates no row. A 10-second sweep
+    // would cut a session that is waiting on the model to decide its authentication.
+    "PPPoE",
     // A LoRaWAN gateway is a session: its PULL_DATA keepalive holds the only downlink path,
     // and the devices behind it have counters and queued downlinks. The server drops a
     // gateway silent for 90 s itself; a 10-second sweep would cut one between keepalives.
