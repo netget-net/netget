@@ -78,7 +78,7 @@ Unlike TCP-based clients, SMB client doesn't maintain a persistent connection. I
     - Parameters: `path` (smb://server/share/dir)
     - Returns: Array of entries with name, type, comment
 
-2. **read_file**: Read file from SMB share
+2. **smb_read_file**: Read file from SMB share
     - Parameters: `path` (smb://server/share/file.txt)
     - Returns: File content (text or base64 for binary)
 
@@ -100,7 +100,7 @@ Unlike TCP-based clients, SMB client doesn't maintain a persistent connection. I
 ### Sync Actions (Response Actions)
 
 1. **list_directory**: List directory after previous operation
-2. **read_file**: Read file after previous operation
+2. **smb_read_file**: Read file after previous operation
 3. **wait_for_more**: No-op (wait for user input)
 
 ## Events
@@ -377,8 +377,9 @@ Outcomes:
 
 | action | `ClientSendOutcome` |
 |---|---|
-| `list_directory` | `Executed { detail: "list_directory \"…\": N entries" }` (or `… failed: <err>`) |
-| `read_file` | `Executed { detail: "read_file \"…\": N bytes read" }` |
+| `list_directory` | `Executed { detail: "list_directory \"…\": N entries" }` |
+| any share operation libsmbclient fails | `Err("SMB operation failed: <err>")`; the `smb_error` event and the `injected_action` access-log entry carry the action and the error |
+| `smb_read_file` | `Executed { detail: "smb_read_file \"…\": N bytes read" }` |
 | `write_file` | `Executed { detail: "write_file \"…\": N bytes written" }` |
 | `create_directory` / `delete_file` / `delete_directory` | `Executed { detail: "<verb> \"…\": created/deleted" }` |
 | `disconnect` | `Disconnected` (handle dropped) |
