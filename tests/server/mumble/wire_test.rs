@@ -208,7 +208,10 @@ impl Client {
         .expect("TLS handshake");
         let mut client = Self { tls };
         let version: proto::Version = client.expect(proto::VERSION).await;
-        assert_eq!(version.version_v1, Some(netget::server::mumble::SERVER_VERSION));
+        assert_eq!(
+            version.version_v1,
+            Some(netget::server::mumble::SERVER_VERSION)
+        );
         client
     }
 
@@ -346,7 +349,10 @@ async fn a_login_gets_the_channel_tree_the_user_and_server_sync_in_order() {
             .await,
     )
     .unwrap();
-    assert!(!everything.contains("hunter2"), "the password is in an event");
+    assert!(
+        !everything.contains("hunter2"),
+        "the password is in an event"
+    );
     assert!(
         !s.logs.lock().unwrap().iter().any(|l| l.contains("hunter2")),
         "the password is in a log line"
@@ -443,13 +449,21 @@ async fn a_refused_login_is_a_reject_of_the_handlers_type_and_a_close() {
         assert_eq!(refused.kind, Some(reject::INVALID_USERNAME), "{name:?}");
         client.closed().await;
     }
-    assert_eq!(events_now(&s.state, s.id, "mumble_authenticate").await.len(), 1);
+    assert_eq!(
+        events_now(&s.state, s.id, "mumble_authenticate")
+            .await
+            .len(),
+        1
+    );
     // The longest name is still asked about.
     let mut client = Client::connect(s.addr).await;
     client.authenticate(&"n".repeat(128), None).await;
     let refused: proto::Reject = client.expect(proto::REJECT).await;
     assert_eq!(refused.kind, Some(reject::WRONG_USER_PW));
-    assert_eq!(events(&s.state, s.id, "mumble_authenticate", 2).await.len(), 2);
+    assert_eq!(
+        events(&s.state, s.id, "mumble_authenticate", 2).await.len(),
+        2
+    );
 }
 
 #[tokio::test]
@@ -545,9 +559,7 @@ async fn the_text_bound_admits_its_limit_and_refuses_one_character_over() {
     let mut client = Client::connect(s.addr).await;
     client.login("dave", 1).await;
     // Multi-byte characters: the bound counts characters, as Murmur does.
-    client
-        .text_to_channel(0, &"é".repeat(MAX_TEXT_CHARS))
-        .await;
+    client.text_to_channel(0, &"é".repeat(MAX_TEXT_CHARS)).await;
     let reply: proto::TextMessage = client.expect(proto::TEXT_MESSAGE).await;
     assert_eq!(reply.message, format!("len={MAX_TEXT_CHARS}  in Root"));
     client
@@ -555,7 +567,12 @@ async fn the_text_bound_admits_its_limit_and_refuses_one_character_over() {
         .await;
     let denied: proto::PermissionDenied = client.expect(proto::PERMISSION_DENIED).await;
     assert_eq!(denied.kind, Some(proto::DENY_TEXT_TOO_LONG));
-    assert_eq!(events_now(&s.state, s.id, "mumble_text_message").await.len(), 1);
+    assert_eq!(
+        events_now(&s.state, s.id, "mumble_text_message")
+            .await
+            .len(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -637,7 +654,12 @@ async fn an_operator_message_reaches_the_user_and_a_bad_one_is_refused() {
     })
     .await
     .expect("the connection registers a peer handle");
-    let early = send(&s, connection, json!({"type":"mumble_send_text","text":"hello"})).await;
+    let early = send(
+        &s,
+        connection,
+        json!({"type":"mumble_send_text","text":"hello"}),
+    )
+    .await;
     assert!(
         matches!(early, ClientSendOutcome::Rejected { .. }),
         "before login: {early:?}"

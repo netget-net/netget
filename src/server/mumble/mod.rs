@@ -347,8 +347,10 @@ impl<W: AsyncWrite + Unpin> Session<'_, W> {
             Ok(result) => result,
             Err(e) => {
                 self.outcome(&operation, "fail_closed_llm_error");
-                Log::new(Some(&self.ctx.status_tx))
-                    .debug(format!("Mumble connection {} handler error: {e:#}", self.id));
+                Log::new(Some(&self.ctx.status_tx)).debug(format!(
+                    "Mumble connection {} handler error: {e:#}",
+                    self.id
+                ));
                 return Err(WireFailure::classify(&e));
             }
         };
@@ -410,8 +412,7 @@ impl<W: AsyncWrite + Unpin> Session<'_, W> {
         };
         let release = crate::utils::sanitize::token(&version.release.unwrap_or_default(), 64);
         let os = crate::utils::sanitize::token(&version.os.unwrap_or_default(), 32);
-        let os_version =
-            crate::utils::sanitize::token(&version.os_version.unwrap_or_default(), 64);
+        let os_version = crate::utils::sanitize::token(&version.os_version.unwrap_or_default(), 64);
         self.release = release;
         self.os = if os_version.is_empty() {
             os
@@ -587,8 +588,11 @@ impl<W: AsyncWrite + Unpin> Session<'_, W> {
                     self.id
                 ));
             }
-            self.deny(proto::DENY_TEXT, Some("Too many messages on this connection"))
-                .await?;
+            self.deny(
+                proto::DENY_TEXT,
+                Some("Too many messages on this connection"),
+            )
+            .await?;
             return Ok(true);
         }
         let private = message.channel_id.is_empty() && message.tree_id.is_empty();

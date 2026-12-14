@@ -89,12 +89,7 @@ async fn pymumble_logs_in_moves_and_chats() {
     assert_eq!(texts[0]["channel"], "Engineering");
     assert_eq!(texts[0]["private"], false);
     assert_eq!(texts[1]["private"], true);
-    assert!(!s
-        .logs
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|l| l.contains("hunter2")));
+    assert!(!s.logs.lock().unwrap().iter().any(|l| l.contains("hunter2")));
 }
 
 #[tokio::test]

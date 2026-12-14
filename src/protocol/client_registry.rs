@@ -206,10 +206,14 @@ impl ClientRegistry {
         self.register(Arc::new(crate::client::ipp::IppClientProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
-        self.register(Arc::new(crate::client::jetdirect::actions::JetDirectClientProtocol::new()));
+        self.register(Arc::new(
+            crate::client::jetdirect::actions::JetDirectClientProtocol::new(),
+        ));
 
         #[cfg(not(target_arch = "wasm32"))]
-        self.register(Arc::new(crate::client::escl::actions::EsclClientProtocol::new()));
+        self.register(Arc::new(
+            crate::client::escl::actions::EsclClientProtocol::new(),
+        ));
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::client::irc::IrcClientProtocol::new()));
@@ -498,7 +502,9 @@ impl ClientRegistry {
         ));
 
         #[cfg(not(target_arch = "wasm32"))]
-        self.register(Arc::new(crate::client::iso8583::actions::Iso8583ClientProtocol::new()));
+        self.register(Arc::new(
+            crate::client::iso8583::actions::Iso8583ClientProtocol::new(),
+        ));
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
@@ -977,7 +983,9 @@ impl ClientRegistry {
         ));
 
         #[cfg(not(target_arch = "wasm32"))]
-        self.register(Arc::new(crate::client::gpsd::actions::GpsdClientProtocol::new()));
+        self.register(Arc::new(
+            crate::client::gpsd::actions::GpsdClientProtocol::new(),
+        ));
 
         self.register(Arc::new(crate::client::whois::WhoisClientProtocol::new()));
         self.register(Arc::new(crate::client::stomp::StompClientProtocol::new()));

@@ -339,7 +339,9 @@ impl ServerRegistry {
         self.register(Arc::new(crate::server::fix::actions::FixProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
-        self.register(Arc::new(crate::server::iso8583::actions::Iso8583Protocol::new()));
+        self.register(Arc::new(
+            crate::server::iso8583::actions::Iso8583Protocol::new(),
+        ));
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::wamp::actions::WampProtocol::new()));
@@ -617,7 +619,9 @@ impl ServerRegistry {
         self.register(Arc::new(crate::server::IrcProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
-        self.register(Arc::new(crate::server::mumble::actions::MumbleProtocol::new()));
+        self.register(Arc::new(
+            crate::server::mumble::actions::MumbleProtocol::new(),
+        ));
 
         #[cfg(unix)]
         self.register(Arc::new(crate::server::XmppProtocol::new()));
@@ -794,7 +798,9 @@ impl ServerRegistry {
         self.register(Arc::new(crate::server::IppProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
-        self.register(Arc::new(crate::server::jetdirect::actions::JetDirectProtocol::new()));
+        self.register(Arc::new(
+            crate::server::jetdirect::actions::JetDirectProtocol::new(),
+        ));
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::escl::actions::EsclProtocol::new()));

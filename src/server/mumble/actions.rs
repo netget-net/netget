@@ -26,11 +26,18 @@ fn parameter(name: &str, kind: &str, description: &str, required: bool) -> Param
     }
 }
 
-fn action(name: &str, description: &str, parameters: Vec<Parameter>, example: Value) -> ActionDefinition {
+fn action(
+    name: &str,
+    description: &str,
+    parameters: Vec<Parameter>,
+    example: Value,
+) -> ActionDefinition {
     let log_template = match name {
         "mumble_accept" => LogTemplate::new().with_info("-> Mumble accept"),
         "mumble_reject" => LogTemplate::new().with_info("-> Mumble reject {reason}"),
-        "mumble_send_text" => LogTemplate::new().with_info("-> Mumble text to {to}: {preview(text,80)}"),
+        "mumble_send_text" => {
+            LogTemplate::new().with_info("-> Mumble text to {to}: {preview(text,80)}")
+        }
         _ => LogTemplate::new().with_info(format!("-> Mumble {name}")),
     };
     ActionDefinition {
@@ -47,7 +54,10 @@ pub const REJECT_REASONS: [(&str, i32); 6] = [
     ("none", super::proto::reject::NONE),
     ("invalid_username", super::proto::reject::INVALID_USERNAME),
     ("wrong_password", super::proto::reject::WRONG_USER_PW),
-    ("wrong_server_password", super::proto::reject::WRONG_SERVER_PW),
+    (
+        "wrong_server_password",
+        super::proto::reject::WRONG_SERVER_PW,
+    ),
     ("username_in_use", super::proto::reject::USERNAME_IN_USE),
     ("server_full", super::proto::reject::SERVER_FULL),
 ];
@@ -192,7 +202,13 @@ impl Protocol for MumbleProtocol {
         "Mumble voice-chat server (control channel only): TLS, protobuf messages, logins, channels and text chat; voice is not carried"
     }
     fn keywords(&self) -> Vec<&'static str> {
-        vec!["mumble", "murmur", "voice chat server", "voip chat", "64738"]
+        vec![
+            "mumble",
+            "murmur",
+            "voice chat server",
+            "voip chat",
+            "64738",
+        ]
     }
     fn get_async_actions(&self, _: &AppState) -> Vec<ActionDefinition> {
         vec![]

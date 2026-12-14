@@ -28,7 +28,9 @@ async fn the_model_admits_refuses_and_chats() -> E2EResult<()> {
             .and()
             .on_event("mumble_authenticate")
             .and_event_data_contains("username", "alice")
-            .respond_with_actions(json!([{"type": "mumble_accept", "welcome_text": "Welcome, alice"}]))
+            .respond_with_actions(
+                json!([{"type": "mumble_accept", "welcome_text": "Welcome, alice"}]),
+            )
             .expect_calls(1)
             .and()
             .on_event("mumble_authenticate")
