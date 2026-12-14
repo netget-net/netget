@@ -124,6 +124,8 @@ impl Protocol for TcpProtocol {
             // Bytes arriving during a call are the next call's payload, whole (batching on) or
             // one read at a time (off) — `ReadQueue::next_or_idle`.
             .batching(crate::protocol::metadata::BatchingMode::On)
+            // Every connection is wrapped with `CapturedStream::with_fault_slot` (mod.rs).
+            .transport_faults()
             .build()
     }
     fn description(&self) -> &'static str {

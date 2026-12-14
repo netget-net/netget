@@ -22,12 +22,12 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,mcp-http,sqlite,terminal-snapshot \
-//!       --test llm_model_not_installed_test
+//!       --test inprocess -- llm_model_not_installed_test::
 
 #![cfg(feature = "mcp-stdio")]
 #![allow(dead_code, unused_imports)]
 
-mod helpers;
+use crate::helpers;
 
 use std::time::Duration;
 

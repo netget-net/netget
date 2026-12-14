@@ -22,6 +22,12 @@ RENAMESCRIPT, HAVESPACE) with `managesieve_scripts` (LISTSCRIPTS), `managesieve_
 NetGet does not parse Sieve: validation and storage are the handler's (memory or SQLite), and no
 script is ever executed. No answer, or the wrong kind, is NO (TRYLATER).
 
+`managesieve_auth` is declared `EventType::decision_only`, so the login is offered OK and NO and
+no memory or log action (`managesieve_command` keeps both, since the handler stores scripts in
+memory). Replaying the login prompt over 40 seeds, llama3.1:8b decided 40 of 40 correctly under
+"accepts any login" and under an instruction refusing the user, either way
+(`eval-results/2026-11-18-decision-only/`).
+
 ## Batching (on by default)
 
 Script commands whose arguments are names and numbers - `LISTSCRIPTS`, `GETSCRIPT`, `SETACTIVE`,

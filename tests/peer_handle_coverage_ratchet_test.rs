@@ -64,7 +64,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test peer_handle_coverage_ratchet_test
+//!       --test ratchets -- peer_handle_coverage_ratchet_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

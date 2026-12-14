@@ -294,6 +294,12 @@ pub mod dicom;
 
 pub mod acme;
 
+pub mod ocsp;
+
+pub mod tsa;
+
+pub mod est;
+
 pub mod fix;
 
 pub mod wamp;

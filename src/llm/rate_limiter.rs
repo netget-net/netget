@@ -135,8 +135,13 @@ impl std::error::Error for RateLimitError {}
 /// Protocols use this to answer a peer with an overload status instead of a
 /// generic failure — the distinction matters because an overload is transient
 /// and retryable while a malformed model answer is not.
+///
+/// An injected `fail` fault (`crate::faults`) in the overloaded category counts: it exists to
+/// make a protocol answer exactly as it answers a saturated backend.
 pub fn is_overload_error(err: &anyhow::Error) -> bool {
     err.downcast_ref::<RateLimitError>().is_some()
+        || crate::faults::FaultInjected::find(err)
+            .is_some_and(|fault| fault.category == crate::faults::FailCategory::Overloaded)
 }
 
 /// Token usage record with timestamp

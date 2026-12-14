@@ -24,7 +24,7 @@
 //!
 //! ```bash
 //! cargo test --no-default-features --features arp,datalink,isis,icmp \
-//!   --test capture_startup_reports_failure_test -- --test-threads=100
+//!   --test inprocess -- capture_startup_reports_failure_test:: --test-threads=100
 //! ```
 
 #![cfg(unix)]

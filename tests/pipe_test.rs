@@ -9,7 +9,7 @@
 //!
 //! Run:
 //!   ./cargo-isolated.sh test --no-default-features --features http,mysql,tcp \
-//!       --test pipe_test -- --test-threads=100
+//!       --test inprocess -- pipe_test:: --test-threads=100
 
 use netget::pipe::{render_payload, would_create_cycle, PipeSpec};
 use netget::state::app_state::AppState;

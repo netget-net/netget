@@ -23,6 +23,36 @@ use crate::state::ServerId;
 use anyhow::{Context as AnyhowContext, Result};
 use tracing::{debug, error, warn};
 
+/// Whether answers to `server_id`'s events are schema-constrained: the server's own
+/// `answer_schema` where it set one, else the client's process-wide setting
+/// (`--llm-answer-schema`). See [`crate::llm::answer_schema`].
+pub(crate) async fn server_answer_shape(
+    state: &AppState,
+    llm_client: &OllamaClient,
+    server_id: ServerId,
+) -> Option<crate::llm::answer_schema::AnswerShape> {
+    state
+        .server_answer_schema(server_id)
+        .await
+        .unwrap_or_else(|| llm_client.answer_schema())
+        .then_some(crate::llm::answer_schema::AnswerShape::Actions)
+}
+
+/// [`server_answer_shape`] for a client's events and its restart check.
+pub(crate) async fn client_answer_shape(
+    state: &AppState,
+    llm_client: &OllamaClient,
+    client_id: Option<crate::state::ClientId>,
+    shape: crate::llm::answer_schema::AnswerShape,
+) -> Option<crate::llm::answer_schema::AnswerShape> {
+    let own = match client_id {
+        Some(id) => state.client_answer_schema(id).await,
+        None => None,
+    };
+    own.unwrap_or_else(|| llm_client.answer_schema())
+        .then_some(shape)
+}
+
 /// The offered actions that answer the peer: every protocol action, without any note-keeping
 /// one a protocol happens to list among its own. Empty when the event has nothing to answer
 /// with, which turns the copied-example correction off (`ConversationHandler::with_wire_answers`).
@@ -210,7 +240,8 @@ pub async fn call_llm_with_actions(
         },
         truncated_desc,
     )
-    .with_wire_answers(wire_answer_names(wire_answers));
+    .with_wire_answers(wire_answer_names(wire_answers))
+    .with_answer_schema(server_answer_shape(state, llm_client, server_id).await);
 
     if llm_client.backend_type() == "agent" {
         if let Some(server) = state.get_server(server_id).await {
@@ -386,6 +417,12 @@ async fn record_event_access_log(
     result: &mut ExecutionResult,
     answered_by: &'static str,
 ) {
+    // An injected fault that replaced the answer is what answered; one that only delayed or
+    // shaped it leaves the answer whoever's it was.
+    let answered_by = match &result.fault {
+        Some(fault) if fault.replaces_answer() => crate::state::app_state::answered_by::FAULT,
+        _ => answered_by,
+    };
     result.answered_by = Some(answered_by);
     if let Some(summary) = result.failure_summary() {
         error!(
@@ -398,20 +435,44 @@ async fn record_event_access_log(
         );
     }
 
-    state
-        .record_access_log_answered(
-            crate::state::AccessLogOwner::Server(server_id.as_u32()),
-            protocol.protocol_name(),
-            connection_id.map(|c| c.as_u32()),
-            event.id(),
-            event.data.clone(),
-            if crate::utils::redact::contains_credentials(&event.data) {
-                // The original actions/results remain available to the protocol executor.
-                vec![serde_json::json!({"type":"private_handler_result", "action_count":result.raw_actions.len(), "failed_actions":result.failures.len()})]
-            } else { result.access_log_actions() },
-            answered_by,
-        )
-        .await;
+    let owner = crate::state::AccessLogOwner::Server(server_id.as_u32());
+    let response = if crate::utils::redact::contains_credentials(&event.data) {
+        // The original actions/results remain available to the protocol executor.
+        vec![
+            serde_json::json!({"type":"private_handler_result", "action_count":result.raw_actions.len(), "failed_actions":result.failures.len()}),
+        ]
+    } else {
+        result.access_log_actions()
+    };
+    match &result.fault {
+        Some(fault) => {
+            state
+                .record_access_log_faulted(
+                    owner,
+                    protocol.protocol_name(),
+                    connection_id.map(|c| c.as_u32()),
+                    event.id(),
+                    event.data.clone(),
+                    response,
+                    answered_by,
+                    fault,
+                )
+                .await
+        }
+        None => {
+            state
+                .record_access_log_answered(
+                    owner,
+                    protocol.protocol_name(),
+                    connection_id.map(|c| c.as_u32()),
+                    event.id(),
+                    event.data.clone(),
+                    response,
+                    answered_by,
+                )
+                .await
+        }
+    };
 }
 
 /// Record a request whose handling failed, so it is still visible.
@@ -428,6 +489,23 @@ async fn record_failed_event_access_log(
     event: &Event,
     error: &anyhow::Error,
 ) {
+    // A `fail` fault is not a failure of anything: the rule asked for it. It is recorded as
+    // what answered the event, with no actions, so it is not counted among the failures.
+    if let Some(injected) = crate::faults::FaultInjected::find(error) {
+        state
+            .record_access_log_faulted(
+                crate::state::AccessLogOwner::Server(server_id.as_u32()),
+                protocol.protocol_name(),
+                connection_id.map(|c| c.as_u32()),
+                event.id(),
+                event.data.clone(),
+                Vec::new(),
+                crate::state::app_state::answered_by::FAULT,
+                &injected.fired,
+            )
+            .await;
+        return;
+    }
     state
         .record_access_log(
             crate::state::AccessLogOwner::Server(server_id.as_u32()),
@@ -565,7 +643,13 @@ fn routes_to_one_model_call(
     };
     let mut instruction: Option<Option<String>> = None;
     for id in event_ids {
-        let this = match config.find_handler(id) {
+        let rule = config.find_rule(id);
+        // A rule's faults fire per event (the third request, one in ten); a batch is one
+        // dispatch for several events, so events such a rule may answer go one by one.
+        if rule.is_some_and(|rule| rule.faults.is_some()) {
+            return false;
+        }
+        let this = match rule.map(|rule| &rule.handler) {
             None => None,
             Some(crate::scripting::EventHandlerType::Llm { instruction }) => {
                 Some(instruction.clone())
@@ -704,18 +788,24 @@ async fn call_llm_inner(
     crate::pipe::dispatch_pipes(state, server_id, event).await;
 
     // TRY EVENT HANDLER FIRST if configured (includes scripts and static responses)
+    //
+    // The matched rule's faults (`crate::faults`) are decided in there too. A `fail` comes
+    // back as the error below, a `drop` as a handled result with no actions; `fault` is what
+    // fired when the model still answers, and goes on its result for the access log.
     let handler_instruction: Option<String>;
-    match crate::llm::event_handler_executor::try_execute_event_handler(
-        state,
-        server_id,
-        connection_id,
-        &event.event_type.id,
-        &event.event_type.description,
-        Some(event.data.clone()),
-        Some(protocol),
-    )
-    .await?
-    {
+    let (handled, fault) =
+        crate::llm::event_handler_executor::try_execute_event_handler_with_faults(
+            state,
+            server_id,
+            connection_id,
+            &event.event_type.id,
+            &event.event_type.description,
+            Some(event.data.clone()),
+            Some(protocol),
+            event_status_tx,
+        )
+        .await?;
+    match handled {
         crate::llm::event_handler_executor::EventHandlerResult::Handled(mut result) => {
             // Handler executed successfully (script or static)
             if !private_payloads {
@@ -768,6 +858,7 @@ async fn call_llm_inner(
             )
             .await
             .context("Failed to execute memoised actions")?;
+            result.fault = fault;
             if !result.failures.is_empty() {
                 // A replay that failed is not kept: the next identical event asks the model.
                 memo.memo.forget(key);
@@ -939,7 +1030,8 @@ async fn call_llm_inner(
         },
         truncated_desc,
     )
-    .with_wire_answers(wire_answer_names(wire_answers));
+    .with_wire_answers(wire_answer_names(wire_answers))
+    .with_answer_schema(server_answer_shape(state, llm_client, server_id).await);
 
     // Add event trigger as a user message (include event ID for mock testing compatibility)
     let event_trigger = PromptBuilder::build_event_trigger_message_with_id(
@@ -1015,6 +1107,7 @@ async fn call_llm_inner(
     )
     .await
     .context("Failed to execute actions")?;
+    result.fault = fault;
 
     debug!(
         "LLM call completed: {} messages, {} protocol results",
@@ -1382,7 +1475,16 @@ async fn call_llm_for_client_inner(
     // the 6/6 evidence comes from server protocols, and this is inferred from the
     // paths being identical rather than from a client A/B.
     .with_status_tx(status_tx.clone())
-    .with_private_payloads(private_payloads);
+    .with_private_payloads(private_payloads)
+    .with_answer_schema(
+        client_answer_shape(
+            state,
+            llm_client,
+            crate::state::ClientId::from_string(&client_id),
+            crate::llm::answer_schema::AnswerShape::Actions,
+        )
+        .await,
+    );
 
     if let Some(client_id) = crate::state::ClientId::from_string(&client_id) {
         conversation = conversation.with_tracking(

@@ -13,10 +13,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!       --test capture_pcap_test -- --test-threads=8
+//!       --test inprocess -- capture_pcap_test:: --test-threads=8
 
-#[path = "helpers/pcap_oracle.rs"]
-mod pcap_oracle;
+use crate::helpers::pcap_oracle;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -248,8 +247,22 @@ async fn tcp_server_capture_reassembles_the_whole_conversation() {
     );
 
     // A real open and a real close: SYN and SYN-ACK, and a FIN from each side.
-    let syns = fields(&path, None, "tcp.flags.syn==1", &["tcp.flags.ack"]);
+    let syns = fields(
+        &path,
+        None,
+        "tcp.flags.syn==1",
+        &["tcp.flags.ack", "tcp.options.mss_val"],
+    );
     assert_eq!(syns.len(), 2, "SYN and SYN-ACK: {syns:?}");
+    // Each announces an MSS, as a real handshake does: Wireshark 5 reports an option-less SYN
+    // as a scanner at Warn severity.
+    for syn in &syns {
+        assert_eq!(
+            syn[1],
+            netget::capture::pcap::SYN_MSS.to_string(),
+            "MSS option: {syns:?}"
+        );
+    }
     let fins = fields(&path, None, "tcp.flags.fin==1", &["tcp.srcport"]);
     let mut fin_ports: Vec<String> = fins.into_iter().map(|r| r[0].clone()).collect();
     fin_ports.sort();

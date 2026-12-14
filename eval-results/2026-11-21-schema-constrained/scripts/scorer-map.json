@@ -1,0 +1,19 @@
+{
+  "mssql-before-refuse.req.json": "refuse_mssql",
+  "mssql-after-refuse.req.json": "refuse_mssql",
+  "cassandra-before-refuse.req.json": "refuse_cassandra",
+  "cassandra-after-refuse.req.json": "refuse_cassandra",
+  "mqtt-before-refuse.req.json": "refuse_mqtt",
+  "mqtt-after-refuse.req.json": "refuse_mqtt",
+  "stomp-before-refuse.req.json": "refuse_stomp",
+  "snowflake-before-refuse.req.json": "refuse_snowflake",
+  "scrape.req.json": "prom_hist_ok",
+  "pass.req.json": "ftp_pass_230",
+  "ps.req.json": "docker_ps_ok",
+  "query.req.json": "bolt_count",
+  "define.req.json": "dict_nomatch_harness",
+  "showdb.req.json": "dict_showdb",
+  "branch.req.json": "prom_hist_ok2",
+  "login-branch.req.json": "bolt_login_accept",
+  "login-people-branch.req.json": "bolt_login_accept"
+}

@@ -259,6 +259,20 @@ pub async fn render_protocol_docs(protocol: &str, state: &AppState) -> Result<St
              must print `{\"actions\":[…]}` to stdout. Use the event ids and field names \
              listed below.\n",
         );
+        let _ = writeln!(
+            out,
+            "- `faults` (on an `event_handlers` rule, optional) — inject faults into the rule's \
+             answers, whoever gives them. `delay_ms` / `delay_ms_range: [low, high]` hold the \
+             answer; `drop: true` answers with nothing; `fail: true` (or `\"overloaded\"` / \
+             `\"unavailable\"`) takes this protocol's fail-closed reply. Schedule with \
+             `probability` (+ `seed`), `every_nth`, `after_n`, `first_n`. Transport faults \
+             (`truncate_bytes`, `reset`, `slow_drip` in bytes per second): {}.",
+            if metadata.transport_faults {
+                "**supported** by this server"
+            } else {
+                "**not supported** by this server — a rule carrying one is refused"
+            }
+        );
         out.push_str(
             "- `instruction` (string) — natural-language fallback. Costs one model call per \
              event; use only when the response genuinely needs reasoning.\n",
@@ -319,6 +333,13 @@ pub async fn render_protocol_docs(protocol: &str, state: &AppState) -> Result<St
              credential-bearing events are never memoised. With `history` on, answers are kept \
              per connection unless `memoize_across_connections` is true. To replay recorded \
              traffic with no model at all, use the `export_rules` tool instead.\n",
+        );
+        out.push_str(
+            "- `answer_schema` (boolean) — constrain the model's answers to this instance's \
+             events with a JSON Schema built from the actions each event offers, where the \
+             endpoint decodes under one (Ollama `format`, an OpenAI-compatible `json_schema` \
+             response format). An endpoint that refuses it is asked without it. Omit to follow \
+             `--llm-answer-schema`.\n",
         );
         out.push('\n');
 
@@ -419,7 +440,9 @@ pub async fn render_protocol_docs(protocol: &str, state: &AppState) -> Result<St
         );
         out.push_str(
             "- `event_handlers` (array) — same shape as `start_server`; deterministic, no \
-             LLM call. Target the client event ids listed below.\n",
+             LLM call. Target the client event ids listed below. A rule's optional `faults` \
+             may hold `delay_ms`, `delay_ms_range`, `drop` and `fail` with `probability` / \
+             `seed` / `every_nth` / `after_n` / `first_n`; transport faults are a server's.\n",
         );
         out.push_str(
             "- `instruction` (string) — natural-language fallback, one model call per \
@@ -466,6 +489,13 @@ pub async fn render_protocol_docs(protocol: &str, state: &AppState) -> Result<St
              credential-bearing events are never memoised. With `history` on, answers are kept \
              per connection unless `memoize_across_connections` is true. To replay recorded \
              traffic with no model at all, use the `export_rules` tool instead.\n",
+        );
+        out.push_str(
+            "- `answer_schema` (boolean) — constrain the model's answers to this instance's \
+             events with a JSON Schema built from the actions each event offers, where the \
+             endpoint decodes under one (Ollama `format`, an OpenAI-compatible `json_schema` \
+             response format). An endpoint that refuses it is asked without it. Omit to follow \
+             `--llm-answer-schema`.\n",
         );
         out.push_str(
             "- `restart_check` (boolean) — before the client re-sends, in answer to a server \

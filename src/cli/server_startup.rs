@@ -740,6 +740,7 @@ pub async fn start_server_from_action(
         exchange_history: Default::default(),
         connection_memory: Default::default(),
         memo: Default::default(),
+        answer_schema: None,
     };
 
     let server_id = state.add_server(server).await;

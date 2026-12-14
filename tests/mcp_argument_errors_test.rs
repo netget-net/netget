@@ -14,12 +14,11 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!       --test mcp_argument_errors_test
+//!       --test cli -- mcp_argument_errors_test::
 
 #![cfg(feature = "mcp-stdio")]
 
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
+use crate::helpers::child_guard;
 
 use serde_json::{json, Value};
 use std::process::Stdio;

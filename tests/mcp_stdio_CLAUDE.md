@@ -44,7 +44,7 @@ The non-agent tests only read the protocol registry / app state.
 
 ```bash
 ./cargo-isolated.sh test --no-default-features --features mcp-stdio \
-    --test mcp_stdio_test -- --test-threads=100
+    --test inprocess -- mcp_stdio_test:: --test-threads=100
 ```
 
 ## Expected runtime

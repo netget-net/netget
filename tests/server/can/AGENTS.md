@@ -136,8 +136,8 @@ exist to catch:
 
 ```bash
 ./cargo-isolated.sh test --no-default-features --features can \
-    --test event_emit_sites_test --test startup_param_drift_test \
-    --test executable_examples_test --test wire_failure_test -- --test-threads=100
+    --test ratchets -- event_emit_sites_test:: startup_param_drift_test:: \
+    executable_examples_test:: wire_failure_test:: --test-threads=100
 ```
 
 Two failures in that second command are **pre-existing and unrelated** — they assert whole-registry

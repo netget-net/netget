@@ -10,7 +10,7 @@
 //! Gated behind the project's existing opt-in convention, matching `tests/ollama_model_test.rs`:
 //!
 //! ```bash
-//! NETGET_USE_NETWORK=1 cargo test --test integration_toolcall web_search
+//! NETGET_USE_NETWORK=1 cargo test --test cli -- toolcall::web_search
 //! ```
 
 use netget::llm::actions::tools::execute_web_search;

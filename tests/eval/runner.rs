@@ -81,6 +81,20 @@ pub fn eval_temperature() -> Option<f32> {
         })
 }
 
+/// `--llm-answer-schema` for every run, from `NETGET_EVAL_ANSWER_SCHEMA` (`on` or `off`).
+/// Unset by default: the netget under test decides, as it does for an operator who passes
+/// nothing. Set, it measures the other mode with the same binary.
+pub fn eval_answer_schema() -> Option<bool> {
+    std::env::var("NETGET_EVAL_ANSWER_SCHEMA")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| match v.trim() {
+            "on" => true,
+            "off" => false,
+            other => panic!("NETGET_EVAL_ANSWER_SCHEMA={other:?} is not `on` or `off`"),
+        })
+}
+
 /// How long a third-party client may wait for the answer.
 ///
 /// Measured rather than guessed: a network event carries a ~19,500-character
@@ -361,7 +375,8 @@ async fn run_once(case: &EvalCase, probe_spec: &super::case::Probe, run: usize) 
             continue;
         }
         let mut builder = LiveRequestTest::new(case.protocol, case.instruction)
-            .sampling(run_seed(eval_seed(), run), eval_temperature());
+            .sampling(run_seed(eval_seed(), run), eval_temperature())
+            .answer_schema(eval_answer_schema());
         if let Some(params) = &case.server_params {
             builder = builder.server_params(params.clone());
         }

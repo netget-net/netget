@@ -80,6 +80,11 @@ pub struct EventType {
     /// instruction refusing the user was still refused 40 of 40
     /// (`eval-results/2026-11-13-structural-cases/`). Rules (`event_handlers`) still answer
     /// these events as any other.
+    ///
+    /// Measure before declaring it: `eval-results/2026-11-18-decision-only/` replays each
+    /// login prompt with and without the flag, and RADIUS's Access-Request is undeclared
+    /// because without memory on offer its misses became wrongful Access-Accepts.
+    /// `tests/decision_only_prompt_test.rs` pins what every declared event is offered.
     pub decision_only: bool,
 }
 

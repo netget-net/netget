@@ -478,6 +478,16 @@ impl ClientRegistry {
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
+            crate::client::ocsp::actions::OcspClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::tsa::actions::TsaClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
             crate::client::fix::actions::FixClientProtocol::new(),
         ));
 
@@ -1367,6 +1377,8 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("CardDAV", "a native build (not the browser)"),
     ("DICOM", "a native build (not the browser)"),
     ("ACME", "a native build (not the browser)"),
+    ("OCSP", "a native build (not the browser)"),
+    ("TSA", "a native build (not the browser)"),
     ("FIX", "a native build (not the browser)"),
     ("WAMP", "a native build (not the browser)"),
     ("RTMP", "a native build (not the browser)"),

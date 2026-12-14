@@ -21,11 +21,11 @@
 //!    go through `send_to_client` / `send_to_peer`, and a failed action fails the task.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --test scheduled_task_actions_test -- --test-threads=32
+//!   ./cargo-isolated.sh test --test inprocess -- scheduled_task_actions_test:: --test-threads=32
 
 #![allow(dead_code, unused_imports)]
 
-mod helpers;
+use crate::helpers;
 
 use std::collections::BTreeSet;
 use std::time::Duration;

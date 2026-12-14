@@ -1,0 +1,48 @@
+== no schema
+   1 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   2 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   3 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   4 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   5 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   6 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   7 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   8 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   9 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   10 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   headers kept: 10 / 10
+== example order, body required (converter moves it before headers)
+   1 ['type', 'status', 'body', 'headers'] {"Content-Type": "application/json"}
+   2 ['type', 'status', 'body'] null
+   3 ['type', 'status', 'body', 'headers'] {"Content-Type": "application/json"}
+   4 ['type', 'status', 'body', 'headers'] {"Content-Type": "application/json"}
+   5 ['type', 'status', 'body', 'headers'] {"Content-Type": "application/json"}
+   6 ['type', 'status', 'body', 'headers'] {"Content-Type": "application/json"}
+   7 ['type', 'status', 'body', 'headers'] {"Content-Type": "application/json"}
+   8 ['type', 'status', 'body', 'headers'] {"Content-Type": "application/json"}
+   9 ['type', 'status', 'body', 'headers'] {"Content-Type": "application/json"}
+   10 ['type', 'status', 'body', 'headers'] {"Content-Type": "application/json"}
+   headers kept: 9 / 10
+== example order, required only as a prefix (status), body optional
+   1 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   2 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   3 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   4 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   5 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   6 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   7 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   8 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   9 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   10 ['type', 'status', 'headers', 'body'] {"Content-Type": "application/json"}
+   headers kept: 10 / 10
+== headers declared last, nothing required but type
+   1 ['type', 'status', 'headers', "body':'{", 'ok', 'status:'] {"Content-Type": "application/json"}
+   2 ['type', 'status', 'headers', 'body":"{"status":"ok"}"} JSON. The body can be parsed to JSON as {"status":"ok"}.  If the body is served with application/json header, a client could parse it to {'] {"Content-Type": "application/json"}
+   3 ['type', 'status', 'headers', 'body":"{"status":"ok"}"} JSON.  It should be noted that this is not a proper way to serve JSON as the `Content-Type` header is set to `application/json`, but the actual response body is a JSON string inside a string. To properly serve JSON, the `Content-Type` header should be set to `application/json` and the `body` should be a JSON object, not a JSON string. The correct response should be: {'] {"Content-Type": "application/json"}
+   4 ['type', 'status', 'headers', 'body":"{"status":"ok"}"} }'] {"Content-Type": "application/json"}
+   5 ['type', 'status', 'headers', 'body":"{"status":"ok"}"} JSON. I will now return a JSON response. {', ':"ok"}'] {"Content-Type": "application/json"}
+   6 [] null
+   7 ['type', 'status', 'headers', 'body '] {"Content-Type": "application/json"}
+   8 ['type', 'status', 'headers', "body':'{", 'ok'] {"Content-Type": "application/json"}
+   9 ['type', 'status', 'headers', 'body":"{"status":"ok"}"} JSON. I am unable to serve the JSON object directly as my responses are limited to this format. However, the above JSON object contains the desired JSON response within its \'body\' field. You can access the JSON object by parsing the \'body\' field, which contains the stringified JSON. If you want to serve the JSON directly, consider using a server or API that supports serving JSON responses. This response is provided in the context of the specified format and limitations. The actual JSON object to be served is {', '. I hope this helps! Let me know if you have any other questions. The provided JSON object is wrapped in double quotes, indicating it is a stringified JSON. To access the JSON object, you would parse the string, which would result in the JSON object {', 'status '] {"Content-Type": "application/json"}
+   10 ['type', 'status', 'headers', "body':'{", 'ok', 'status '] {"Content-Type": "application/json"}
+   headers kept: 9 / 10

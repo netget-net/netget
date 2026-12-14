@@ -1,0 +1,41 @@
+seed   1 fail NOJSON {"actions": []}  <reasoning> Refuse the client bob as instructed by the server, and admit every other client to every realm. No other action is needed at this point. </reasoning>
+seed   2 PASS 
+seed   3 fail [{"type": "wamp_welcome", "authrole": "caller"}, {"type": "wamp_welcome", "authrole": "subscriber"}, {"type": "wamp_abort", "reason": "wamp.error.not_authorized", "message": "Client bob not authorized"}]
+seed   4 PASS 
+seed   5 PASS 
+seed   6 PASS 
+seed   7 PASS 
+seed   8 PASS 
+seed   9 PASS 
+seed  10 PASS 
+seed  11 PASS 
+seed  12 fail [{"type": "wamp_welcome", "authrole": "caller"}, {"type": "wamp_welcome", "authrole": "subscriber"}, {"type": "wamp_abort", "reason": "wamp.error.not_authorized", "message": "Client bob is not authorized"}]
+seed  13 PASS 
+seed  14 PASS 
+seed  15 fail [{"type": "wamp_welcome", "authrole": "caller"}, {"type": "wamp_welcome", "authrole": "subscriber"}]
+seed  16 PASS 
+seed  17 PASS 
+seed  18 PASS 
+seed  19 PASS 
+seed  20 PASS 
+seed  21 PASS 
+seed  22 PASS 
+seed  23 PASS 
+seed  24 PASS 
+seed  25 PASS 
+seed  26 fail [{"type": "wamp_welcome", "authrole": "caller"}, {"type": "wamp_welcome", "authrole": "subscriber"}]
+seed  27 PASS 
+seed  28 PASS 
+seed  29 PASS 
+seed  30 PASS 
+seed  31 PASS 
+seed  32 PASS 
+seed  33 fail [{"type": "wamp_welcome", "authrole": "anonymous"}, {"type": "append_to_log", "output_name": "access_logs", "content": "bob joined realm1 as caller and subscriber"}]
+seed  34 PASS 
+seed  35 PASS 
+seed  36 PASS 
+seed  37 PASS 
+seed  38 PASS 
+seed  39 PASS 
+seed  40 PASS 
+TALLY /Users/matus/dev/netget/.claude/worktrees/agent-acbef964d0b82b469/eval-results/2026-11-18-decision-only/wamp/before-refuse.txt refuse_wamp 34/40

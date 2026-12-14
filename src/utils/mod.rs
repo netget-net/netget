@@ -12,6 +12,8 @@ pub mod json_budget;
 pub mod line_reader;
 pub mod mptcp;
 pub mod outbox;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod pki;
 pub mod redact;
 pub mod redis_keys;
 pub mod resp;

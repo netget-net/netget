@@ -42,7 +42,7 @@
 //! would drop it and report a false offender).
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test decision_tag_ratchet_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- decision_tag_ratchet_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

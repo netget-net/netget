@@ -34,9 +34,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features all-protocols \
-//!       --test startup_examples_actually_start_test -- --test-threads=100 --nocapture
+//!       --test inprocess -- startup_examples_actually_start_test:: --test-threads=100 --nocapture
 
-mod helpers;
+use crate::helpers;
 
 use std::time::Duration;
 
@@ -233,6 +233,7 @@ fn form_from_example(example: &serde_json::Value) -> Result<ServerForm, String> 
         batching,
         memoize_ttl_secs: None,
         memoize_across_connections: None,
+        answer_schema: None,
         // No startup example records a capture; one that did would write a file here.
         capture: None,
     })

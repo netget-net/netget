@@ -217,6 +217,22 @@ pub struct StartServerParams {
     ///   - {"type":"manual","timeout_secs":300} — park the event for YOU: list_intercepts
     ///     shows it, answer_intercept answers it; unanswered, it fails closed at the timeout.
     ///
+    /// FAULT INJECTION: a rule may also carry "faults" to make the server misbehave on
+    /// purpose, whoever answers the event (static, script, manual or the model via an llm
+    /// rule). One block or an array of blocks; each has what to do and when:
+    ///   what — "delay_ms": 3000 | "delay_ms_range": [100, 2000] (hold the answer);
+    ///     "drop": true (answer with nothing, the handler is not run); "fail": true |
+    ///     "overloaded" | "unavailable" (the protocol's own fail-closed reply, e.g. HTTP 503,
+    ///     DNS SERVFAIL); and, only on servers get_protocol_docs lists as supporting transport
+    ///     faults (tcp, telnet, http, redis): "truncate_bytes": N (write N bytes of the reply,
+    ///     then close), "reset": true (close with a TCP RST; alone, instead of answering),
+    ///     "slow_drip": N (bytes per second).
+    ///   when — "probability": 0..1 with optional "seed" (reproducible), "every_nth": N,
+    ///     "after_n": N, "first_n": N; all given conditions must hold, counted per rule from 1.
+    ///   e.g. {"event_pattern":"http_request","handler":{"type":"llm","instruction":"..."},
+    ///     "faults":{"delay_ms":3000,"probability":0.1,"seed":7}}
+    /// A fired fault is in the event's access-log entry (`fault`) and logged decision=fault_<kind>.
+    ///
     /// Example — a Telnet echo server with ZERO LLM calls (echoes each line back
     /// verbatim):
     ///   [{"event_pattern":"telnet_message_received","handler":{"type":"script",
@@ -292,6 +308,15 @@ pub struct StartServerParams {
     /// with history off answers are shared anyway. Needs memoize_ttl_secs.
     #[serde(default)]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers, where the model's endpoint decodes under one (Ollama
+    /// `format`, an OpenAI-compatible `json_schema` response format): the model can then name
+    /// only an offered action, in the {"actions": [...]} envelope, with the required fields
+    /// each action leads with of their declared type. An endpoint that refuses the schema is
+    /// asked without it. Omitted follows the process-wide
+    /// setting (--llm-answer-schema). Hot-applied.
+    #[serde(default)]
+    pub answer_schema: Option<bool>,
     /// Server-scoped scheduled LLM tasks, removed when the server stops. Array of
     /// objects: {"task_id":"...", "recurring":true, "interval_secs":60,
     /// "instruction":"..."} for a repeating task, or {"task_id":"...",
@@ -321,6 +346,8 @@ pub struct StartClientParams {
     /// order, first match wins; `handler` is one of {"type":"script",...},
     /// {"type":"static","actions":[...]}, {"type":"llm","instruction":"..."} or
     /// {"type":"manual","timeout_secs":300} (parked for list_intercepts / answer_intercept).
+    /// A rule may carry "faults" as on start_server, limited to delay_ms, delay_ms_range,
+    /// drop and fail with the same scheduling keys; transport faults are a server's.
     /// Use get_protocol_docs for the protocol's client event ids and action names.
     #[serde(default)]
     pub event_handlers: Option<Vec<serde_json::Value>>,
@@ -358,6 +385,15 @@ pub struct StartClientParams {
     /// with history off answers are shared anyway. Needs memoize_ttl_secs.
     #[serde(default)]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers, where the model's endpoint decodes under one (Ollama
+    /// `format`, an OpenAI-compatible `json_schema` response format): the model can then name
+    /// only an offered action, in the {"actions": [...]} envelope, with the required fields
+    /// each action leads with of their declared type. An endpoint that refuses the schema is
+    /// asked without it. Omitted follows the process-wide
+    /// setting (--llm-answer-schema). Hot-applied.
+    #[serde(default)]
+    pub answer_schema: Option<bool>,
     /// Ask the model before re-sending, in answer to a server message, the actions the client
     /// opened its session with — the shape of a model starting its instruction over on every
     /// reply — and drop the repeat unless the instruction and the message share a trigger word.
@@ -548,6 +584,15 @@ pub struct UpdateServerParams {
     /// with history off answers are shared anyway. Needs memoize_ttl_secs.
     #[serde(default)]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers, where the model's endpoint decodes under one (Ollama
+    /// `format`, an OpenAI-compatible `json_schema` response format): the model can then name
+    /// only an offered action, in the {"actions": [...]} envelope, with the required fields
+    /// each action leads with of their declared type. An endpoint that refuses the schema is
+    /// asked without it. Omitted follows the process-wide
+    /// setting (--llm-answer-schema). Hot-applied.
+    #[serde(default)]
+    pub answer_schema: Option<bool>,
     /// Scheduled tasks to add (hot-applied). Same shape as start_server's.
     #[serde(default)]
     pub scheduled_tasks: Option<Vec<serde_json::Value>>,
@@ -608,6 +653,15 @@ pub struct UpdateClientParams {
     /// with history off answers are shared anyway. Needs memoize_ttl_secs.
     #[serde(default)]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers, where the model's endpoint decodes under one (Ollama
+    /// `format`, an OpenAI-compatible `json_schema` response format): the model can then name
+    /// only an offered action, in the {"actions": [...]} envelope, with the required fields
+    /// each action leads with of their declared type. An endpoint that refuses the schema is
+    /// asked without it. Omitted follows the process-wide
+    /// setting (--llm-answer-schema). Hot-applied.
+    #[serde(default)]
+    pub answer_schema: Option<bool>,
     /// Ask the model before re-sending, in answer to a server message, the actions the client
     /// opened its session with — the shape of a model starting its instruction over on every
     /// reply — and drop the repeat unless the instruction and the message share a trigger word.
@@ -1455,6 +1509,12 @@ impl NetGetMcpService {
         if memo.is_some() {
             self.state.app_state.set_server_memo(server_id, memo).await;
         }
+        if params.answer_schema.is_some() {
+            self.state
+                .app_state
+                .set_server_answer_schema(server_id, params.answer_schema)
+                .await;
+        }
 
         // Collect startup status messages. Control sentinels (`__UPDATE_UI__`, a protocol
         // asking the dashboard to repaint) share the stream and are not for the caller, and
@@ -1907,6 +1967,7 @@ impl NetGetMcpService {
             capture,
             memoize_ttl_secs: params.memoize_ttl_secs,
             memoize_across_connections: params.memoize_across_connections,
+            answer_schema: params.answer_schema,
         };
 
         let (status_tx, _status_rx) = mpsc::unbounded_channel();
@@ -1972,6 +2033,7 @@ impl NetGetMcpService {
             capture,
             memoize_ttl_secs: params.memoize_ttl_secs,
             memoize_across_connections: params.memoize_across_connections,
+            answer_schema: params.answer_schema,
             restart_check: params.restart_check,
         };
 
@@ -2147,7 +2209,7 @@ impl NetGetMcpService {
                      - **Owner**: {} ({})\n\
                      - **Connection**: {}\n\
                      - **Event**: {}\n\
-                     - **Answered by**: {}\n\
+                     - **Answered by**: {}\n{}\
                      - **When**: {}s ago (unix_ms {})\n\n\
                      ### Request\n```json\n{}\n```\n\n\
                      ### Response (actions)\n```json\n{}\n```\n",
@@ -2159,6 +2221,14 @@ impl NetGetMcpService {
                         .unwrap_or_else(|| "(connectionless)".to_string()),
                     e.event_type,
                     e.answered_by.as_deref().unwrap_or("(not recorded)"),
+                    match &e.fault {
+                        Some(fault) => format!(
+                            "- **Fault injected**: {} — `{}`\n",
+                            super::activity::describe_fault(fault),
+                            fault
+                        ),
+                        None => String::new(),
+                    },
                     age,
                     e.unix_ms,
                     request,
@@ -2358,6 +2428,12 @@ impl NetGetMcpService {
             .unwrap_or_default();
         if memo.is_some() {
             self.state.app_state.set_client_memo(client_id, memo).await;
+        }
+        if params.answer_schema.is_some() {
+            self.state
+                .app_state
+                .set_client_answer_schema(client_id, params.answer_schema)
+                .await;
         }
 
         // A protocol may say what it made of remote_addr (DataLink: a capture filter).

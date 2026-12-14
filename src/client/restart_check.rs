@@ -437,6 +437,15 @@ async fn ask(
     )
     .with_status_tx(status_tx.clone())
     .with_private_payloads(private_payloads)
+    .with_answer_schema(
+        crate::llm::action_helper::client_answer_shape(
+            state,
+            llm_client,
+            Some(client_id),
+            crate::llm::answer_schema::AnswerShape::OneAction,
+        )
+        .await,
+    )
     .with_tracking(
         state.clone(),
         crate::state::app_state::ConversationSource::Client { client_id },

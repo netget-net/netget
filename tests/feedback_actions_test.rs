@@ -8,7 +8,7 @@
 //! in process, against instances registered in an `AppState`.
 //!
 //! ```bash
-//! ./cargo-isolated.sh test --test feedback_actions_test
+//! ./cargo-isolated.sh test --test inprocess -- feedback_actions_test::
 //! ```
 
 use netget::llm::feedback::{apply_feedback_actions, get_feedback_actions, FeedbackTarget};

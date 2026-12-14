@@ -42,7 +42,7 @@
 //! marker here**, and the rule will start watching it.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test handler_result_decides_the_bound_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- handler_result_decides_the_bound_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

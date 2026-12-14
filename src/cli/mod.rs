@@ -49,6 +49,9 @@ pub fn create_llm_client(args: &Args) -> Result<OllamaClient> {
         seed: args.llm_seed,
         temperature: args.llm_temperature,
     });
+    if let Some(on) = args.llm_answer_schema {
+        client = client.with_answer_schema(on);
+    }
     Ok(client)
 }
 
@@ -115,6 +118,13 @@ pub async fn run() -> Result<()> {
     // Handle --docs flag (print all protocol documentation and exit)
     if args.docs {
         print!("{}", crate::protocol::render_all_protocol_docs());
+        return Ok(());
+    }
+
+    // Handle --dump-protocol-catalog <dir> (write the catalogue the website is built from)
+    if let Some(dir) = &args.dump_protocol_catalog {
+        let path = crate::protocol::catalog::write_catalog(dir)?;
+        println!("{}", path.display());
         return Ok(());
     }
 
@@ -600,16 +610,17 @@ async fn run_server_direct(protocol: &str, args: &Args) -> Result<()> {
 
     let startup_params = args.parse_server_params()?;
     let event_handlers = args.parse_server_handlers()?;
-    // Whether any event can reach the model. Parsed here only to answer that; the start
-    // validates the handlers against the protocol and reports a bad one itself.
+    // Whether any event can reach the model. A rule the protocol refuses is reported here:
+    // left to the start, it read as "needs a model" first, and a mistyped action name was
+    // answered with advice about Ollama.
     let needs_model = match &event_handlers {
         None => true,
         Some(handlers) => crate::events::handler::EventHandler::parse_event_handlers_for(
             handlers.clone(),
             crate::events::handler::HandlerOwner::Server(&canonical),
         )
-        .map(|config| config.may_reach_model())
-        .unwrap_or(true),
+        .map_err(|e| e.context("--server-handlers has a rule this server cannot use"))?
+        .may_reach_model(),
     };
     let instruction = args.server_instruction(&canonical);
     let settings = Settings::load();
