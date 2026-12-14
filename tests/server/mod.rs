@@ -401,3 +401,5 @@ pub mod adc_peer;
 pub mod dc_peer;
 
 pub mod gnutella;
+
+pub mod gdb;
