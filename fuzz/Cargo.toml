@@ -533,3 +533,17 @@ path = "fuzz_targets/websocket_session.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ftp_control"
+path = "fuzz_targets/ftp_control.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "smtp_session"
+path = "fuzz_targets/smtp_session.rs"
+test = false
+doc = false
+bench = false

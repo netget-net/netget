@@ -74,6 +74,18 @@ impl ControlReader {
         }
     }
 
+    /// A reader over bytes a peer sent before it closed, with no socket behind it: every line
+    /// comes out of [`take_line`](Self::take_line), ending in [`CommandLine::Eof`]. This is how
+    /// `fuzz/fuzz_targets/ftp_control.rs` drives the line framing without a connection.
+    pub fn from_received(bytes: &[u8]) -> Self {
+        Self {
+            half: None,
+            pending: bytes.to_vec(),
+            eof: true,
+            swallow_lf: false,
+        }
+    }
+
     /// Whether bytes the client sent are waiting that no line has returned yet.
     pub fn has_pending(&self) -> bool {
         !self.pending.is_empty()
@@ -116,7 +128,7 @@ impl ControlReader {
     }
 
     /// A line already in the buffer, or the outcome that ends reading, without waiting.
-    fn take_line(&mut self, max_len: usize) -> Option<(CommandLine, usize)> {
+    pub fn take_line(&mut self, max_len: usize) -> Option<(CommandLine, usize)> {
         self.drop_swallowed_lf();
         if let Some(idx) = self.pending.iter().position(|&b| b == b'\n') {
             let len = idx + 1;
