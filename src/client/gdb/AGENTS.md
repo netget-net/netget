@@ -41,8 +41,11 @@ unavailable.
 
 ## Bounds
 
-Replies are checksum-verified, acknowledged in ack mode (`-` for a corrupt one), and run-length
-decoded up to `wire::MAX_EXPANDED` (256 KiB): a 4 KB reply that expands past it fails the
+Replies are checksum-verified until `QStartNoAckMode` succeeds and not after it: Apple's
+debugserver stops computing checksums in no-ack mode and ends every packet `#00`, so a client
+that kept verifying would reject its first reply (`framer.set_verify(false)` in `mod.rs`; no-ack
+mode is the stub asserting the transport is reliable). In ack mode a corrupt reply is answered
+`-`. Replies are run-length decoded up to `wire::MAX_EXPANDED` (256 KiB): a 4 KB reply that expands past it fails the
 connection instead of allocating. Requests respect the stub's `PacketSize` (clamped to
 64..=16384). Console output kept per run is 64 KiB; reads and writes are 4096 bytes per action;
 connect, write and reply deadlines are 30 s, except the wait for a running program to stop,

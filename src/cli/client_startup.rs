@@ -408,6 +408,7 @@ pub async fn start_client_from_action(
     };
 
     // Build connect context
+    let failure_tx = status_tx.clone();
     let connect_ctx = crate::protocol::ConnectContext {
         remote_addr: remote_addr.to_string(),
         llm_client: llm_client.clone(),
@@ -427,11 +428,23 @@ pub async fn start_client_from_action(
             Ok(client_id)
         }
         Err(e) => {
+            // The client never came up, so, as for a server that fails to start
+            // (`server_startup`), the registration goes: an `Error` row could never move
+            // anywhere and has nothing to inspect or control. What the operator needs is the
+            // reason, so it goes on the status stream (the dashboard's log and the tracing
+            // log) as well as back to the caller.
             state
                 .update_client_status(client_id, ClientStatus::Error(e.to_string()))
                 .await;
             state.remove_client(client_id).await;
             startup_guard.disarm();
+            Log::to(&failure_tx).error(format!(
+                "Client #{} ({}) failed to start: {}",
+                client_id.as_u32(),
+                protocol,
+                e
+            ));
+            let _ = failure_tx.send("__UPDATE_UI__".to_string());
             Err(e)
         }
     }

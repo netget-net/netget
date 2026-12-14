@@ -19,7 +19,10 @@
 //!   (`set_memory`, `append_memory`, `notify_operator`).
 //!
 //! The example checked is the one the docs render (`effective_response_example_from` with
-//! `protocol::docs::example_fallback_actions`), and every alternative example.
+//! `protocol::docs::example_fallback_actions`), and every alternative example. Each must also
+//! be one action object: the renderers wrap it as `{"actions": [example]}`, so `{}` (the ident
+//! and wireguard clients' events) documented an answer with no action and an array (IMAP's
+//! `imap_command`) documented `{"actions": [[…]]}`.
 //!
 //! The field check is a ratchet (AGENTS.md "Whole-tree source ratchets"): events that declare
 //! no fields were counted when it was written, and the count may only go down.
@@ -163,6 +166,83 @@ fn every_event_example_uses_only_actions_its_event_offers() {
         offenders.len(),
         offenders.join("\n  ")
     );
+}
+
+/// Whether an example is one action object: a JSON object whose `type` names an action.
+///
+/// Every renderer shows an event's example as `{"actions": [example]}`
+/// (`protocol::docs::render_event`, which MCP's `get_protocol_docs` and the in-app docs share,
+/// and the catalogue's `example_answer` list), so `{}` documents an answer with no action in it
+/// and an array of actions documents `{"actions": [[…]]}`, which no parser accepts.
+fn is_one_action(example: &serde_json::Value) -> bool {
+    example
+        .get("type")
+        .and_then(|t| t.as_str())
+        .is_some_and(|t| !t.is_empty() && !EventType::is_placeholder(example))
+}
+
+/// Every event's rendered example, and every alternative, is one action object.
+#[test]
+fn every_event_example_is_one_action_object() {
+    let mut offenders = Vec::new();
+    let mut inspected = 0usize;
+    let mut check = |label: String, event: &EventType, fallback: &[ActionDefinition]| {
+        inspected += 1;
+        let primary = event.effective_response_example_from(fallback);
+        if !is_one_action(&primary) {
+            offenders.push(format!("{label} / {}: example {primary}", event.id));
+        }
+        for alternative in &event.alternative_examples {
+            if !is_one_action(alternative) {
+                offenders.push(format!("{label} / {}: alternative {alternative}", event.id));
+            }
+        }
+    };
+
+    for (name, p) in registry().all_protocols() {
+        for event in p.get_event_types() {
+            let fallback =
+                example_fallback_actions(p.as_ref(), fresh_state(), &event, Role::Server);
+            check(format!("server {name}"), &event, &fallback);
+        }
+    }
+    for p in CLIENT_REGISTRY.get_all() {
+        for event in p.get_event_types() {
+            let fallback =
+                example_fallback_actions(p.as_ref(), fresh_state(), &event, Role::Client);
+            check(format!("client {}", p.protocol_name()), &event, &fallback);
+        }
+    }
+
+    assert!(
+        inspected > 500,
+        "only {inspected} events inspected — the audit proves nothing"
+    );
+    assert!(
+        offenders.is_empty(),
+        "{} event example(s) are not one action object. Declare one action \
+         (`{{\"type\": \"…\", …}}`) as the example and put another answer in \
+         `with_alternative_example`; `{{}}` and an array of actions render wrong:\n  {}",
+        offenders.len(),
+        offenders.join("\n  ")
+    );
+}
+
+/// The two shapes the sweep above exists for are refused, and an ordinary action is not.
+#[test]
+fn an_empty_object_and_an_array_of_actions_are_not_one_action() {
+    use serde_json::json;
+    assert!(!is_one_action(&json!({})));
+    assert!(!is_one_action(&json!([
+        {"type": "send_imap_exists", "count": 5},
+        {"type": "send_imap_response", "tag": "A002", "status": "OK"}
+    ])));
+    assert!(!is_one_action(
+        &json!({"type": "placeholder", "event_id": "x"})
+    ));
+    assert!(is_one_action(
+        &json!({"type": "send_imap_exists", "count": 5})
+    ));
 }
 
 #[test]

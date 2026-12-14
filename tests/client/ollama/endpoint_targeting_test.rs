@@ -170,7 +170,7 @@ async fn every_verb_reaches_the_endpoint_the_operator_named() {
     for action in [
         serde_json::json!({"type": "send_generate_request", "prompt": "p", "model": "llama2"}),
         serde_json::json!({"type": "send_chat_request", "messages": [{"role": "user", "content": "hi"}], "model": "llama2"}),
-        serde_json::json!({"type": "list_models"}),
+        serde_json::json!({"type": "ollama_list_models"}),
         serde_json::json!({"type": "generate_embeddings", "prompt": "p", "model": "llama2"}),
     ] {
         let name = action["type"].as_str().unwrap().to_string();

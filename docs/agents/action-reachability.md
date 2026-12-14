@@ -95,3 +95,18 @@ and events were unreachable regardless of what they declared. Fifteen now delega
 calls `call_llm` with its own protocol and its own actions really are the ones offered and
 executed. That is the only way a profile can own a vocabulary — delegate the base's, or stop
 using the base.
+
+## Named after a tool or a common action
+
+The shared answer path classifies an item by its `type` before any protocol sees it.
+`ActionResponse::from_str` moves every item named in `TOOL_ACTION_NAMES` under `tools` and runs
+it as that tool, and `ConversationHandler` validates every item with a common action's name as
+that `CommonAction`. So a protocol action that shares such a name is advertised, answered, and
+never delivered: the CouchDB client's `list_databases` ran as the SQLite tool and its
+`create_database` / `delete_database` were refused as malformed SQLite actions, the SMB
+client's `read_file` read a local file, and the Ollama client's `list_models` listed NetGet's
+own models. They are `couchdb_list_databases`, `couchdb_create_database`,
+`couchdb_delete_database`, `smb_read_file` and `ollama_list_models`.
+`tests/reserved_action_names_test.rs` (in `ratchets`) walks both registries and fails on any
+declared action (async, sync or on an event type) whose name is a tool, a common action, a
+client common action or a SQLite name; prefix the action with its protocol.
