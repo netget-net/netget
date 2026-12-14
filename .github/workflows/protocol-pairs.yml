@@ -10586,18 +10586,19 @@ jobs:
       - name: Shared declarations
         run: |
           cargo test --locked --no-default-features \
-            --test event_action_declarations_test \
-            --test action_descriptions_test \
-            --test startup_examples_validation_test \
-            --test startup_param_defaults_test \
-            --test startup_param_drift_test \
-            --test executable_examples_test \
-            --test parameter_type_agreement_test \
-            --test well_known_port_declaration_test \
-            --test max_inbound_bytes_bound_plus_one_test \
-            --test real_client_evidence_is_run_test \
-            --test site_protocol_list_test \
-            -- --test-threads=32
+            --test ratchets --test inprocess -- \
+            event_action_declarations_test:: \
+            action_descriptions_test:: \
+            startup_examples_validation_test:: \
+            startup_param_defaults_test:: \
+            startup_param_drift_test:: \
+            executable_examples_test:: \
+            parameter_type_agreement_test:: \
+            well_known_port_declaration_test:: \
+            max_inbound_bytes_bound_plus_one_test:: \
+            real_client_evidence_is_run_test:: \
+            site_protocol_list_test:: \
+            --test-threads=32
 
   adb-pairs:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'adb-pairs')
