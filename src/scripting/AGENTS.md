@@ -60,7 +60,7 @@ it costs no model call, is reproducible, and returns in milliseconds.
 | `executor.rs` | Spawns the interpreter, feeds stdin, drains stdout/stderr, enforces the timeout |
 | `manager.rs` | Routes an event to a script when the config handles that context; falls back to LLM |
 | `types.rs` | `ScriptLanguage`, `ScriptConfig`, `ScriptSource`, `ScriptInput`, `ScriptResponse`, response parsing |
-| `event_handler.rs` | `EventHandler` / `EventHandlerType` (`llm` \| `script` \| `static` \| `manual`), pattern matching, the optional `match` conditions on event fields (`matches_event`, `find_handler_for`), and the optional `faults` a rule injects into its answers (`find_rule_for`; the faults themselves are `src/faults/mod.rs`) |
+| `event_handler.rs` | `EventHandler` / `EventHandlerType` (`llm` \| `script` \| `static` \| `manual` \| `upstream`, the last forwarding to a real server — `src/llm/upstream.rs`), pattern matching, the optional `match` conditions on event fields (`matches_event`, `find_handler_for`), and the optional `faults` a rule injects into its answers (`find_rule_for`; the faults themselves are `src/faults/mod.rs`) |
 | `environment.rs` | Detection, on first use, of which interpreters are installed |
 | `resident.rs` | Long-lived (persistent) script processes — opt-in `"resident": true`, keeps in-process state across events |
 | `highlight.rs` | Syntax highlighting of script source for the TUI |

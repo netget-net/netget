@@ -30,7 +30,12 @@ is looked for. `--server` and `--client`
 take a protocol *name*, resolved exactly as MCP's `start_server` / `start_client` resolve one
 (`resolve_name`: the canonical name, or a stack name or alias only one protocol declares; an
 alias several share is refused with their names, free text with suggestions —
-`tests/cli_protocol_names_test.rs`). `-h` is a one-line-per-flag screenful; `--help` has each
+`tests/cli_protocol_names_test.rs`). With exactly one server, `--export-rules <PATH>` (and
+`--export-fallback keep|llm|manual|fail`) and `--synthesize-script <PATH>` (and
+`--script-language`) run MCP's `export_rules` / `synthesize_script` when the run ends
+(`RunLimits::finish`) and write the result as a `.netget` file; nothing derived, or a script that
+disagrees with any recorded answer, writes nothing and exits non-zero. Interactive and MCP modes
+refuse both flags (`tests/record_replay_cli_test.rs`). `-h` is a one-line-per-flag screenful; `--help` has each
 flag's detail and the examples (`tests/cli_help_test.rs`). The test
 fixture helpers built on it are `crates/netget-fixture` (Rust, depends only on `serde_json`) and
 `sdk/python/netget_fixture` (stdlib, plus a pytest plugin); `tests/fixture_helpers_test.rs`

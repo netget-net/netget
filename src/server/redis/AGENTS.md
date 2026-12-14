@@ -392,6 +392,20 @@ There is no cluster bus: `redis_cluster_set_slot` changes one server's view, so 
 across a fake cluster means telling each server, and a client that reaches a server with a
 different view is redirected by it.
 
+## Recording a real server (`upstream.rs`)
+
+`Server::upstream_event_types()` returns `redis_command`, so an `upstream` rule may forward
+it to a real Redis (`src/llm/upstream.rs`, user guide `docs/guides/RECORD_AND_REPLAY.md`).
+Each command goes out on a fresh connection in RESP2 through the client's codec
+(`client::redis::resp`, depth- and size-bounded), so commands whose meaning is connection
+state (`CONNECTION_STATE_COMMANDS`: `AUTH`, `HELLO`, `SELECT`, transactions, `WATCH`, `RESET`,
+`QUIT`, `MONITOR`, replication, every (un)subscribe) are refused rather than forwarded.
+`reply_action` translates exactly or refuses: nil (`$-1`, `*-1`) → `redis_null`, simple string,
+error, integer, a UTF-8 bulk string, a flat array of bulk strings / integers / nils →
+`redis_array`. A non-UTF-8 value, a nested array, an error inside an array, or a RESP3 type is
+refused, so the command fails closed and nothing is recorded. A simple string inside an array
+replays as a bulk string. Tests: `tests/record_replay_test.rs` (real `redis-server`, required).
+
 ## Not implemented
 
 - **RESP3 attributes** (`|`), streamed strings and aggregates, and client-side caching

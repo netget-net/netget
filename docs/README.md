@@ -13,6 +13,8 @@ Install first ([below](guides/INSTALL.md)); each of these then runs with no mode
   [Rust](../crates/netget-fixture/src/lib.rs) fixture helpers.
 - [Honeypot](guides/HONEYPOT.md) — SSH, Telnet and HTTP with logging; binding and exposure caveats.
 - [Fuzzing a client](guides/FUZZ_A_CLIENT.md) — a server that answers with malformed responses.
+- [Record and replay](guides/RECORD_AND_REPLAY.md) — record a real HTTP or Redis server through
+  NetGet and replay it with no model; turn an instruction into a checked script handler.
 - [Fault injection](guides/FAULT_INJECTION.md) — a server that answers late, fails on a schedule,
   goes silent, or resets the connection mid-response.
 - [Interop testing](guides/INTEROP_TESTING.md) — one client against many protocols.
