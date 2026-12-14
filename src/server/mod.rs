@@ -1162,6 +1162,8 @@ pub mod guacamole;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod inetd;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod ipmi;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod jmap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kerberos;
@@ -1191,9 +1193,13 @@ pub mod minecraft;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod msgpack_rpc;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod nat_pmp;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ninep;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod nis;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod nts;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod onvif;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1204,6 +1210,8 @@ pub mod pfcp;
 pub mod pppoe;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod profinet;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ptp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pulsar;
 #[cfg(not(target_arch = "wasm32"))]

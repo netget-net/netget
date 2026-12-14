@@ -121,6 +121,21 @@ impl ClientRegistry {
             crate::client::adb::actions::AdbClientProtocol::new(),
         ));
 
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::ipmi::actions::IpmiClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::nat_pmp::actions::NatPmpClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::nts::actions::NtsClientProtocol::new(),
+        ));
+
         self.register(Arc::new(crate::client::dc::DcClientProtocol::new()));
 
         self.register(Arc::new(crate::client::dhcp::DhcpClientProtocol::new()));
@@ -1492,6 +1507,9 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("MySQL", "a native build (not the browser)"),
     ("nfc", "the `pcsc` feature, on Unix"),
     ("NTP", "a native build (not the browser)"),
+    ("IPMI", "a native build (not the browser)"),
+    ("NAT-PMP", "a native build (not the browser)"),
+    ("NTS", "a native build (not the browser)"),
     ("OpenAI", "a native build (not the browser)"),
     ("OTLP", "a native build (not the browser)"),
     ("PostgreSQL", "a native build (not the browser)"),
