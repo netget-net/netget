@@ -72,7 +72,8 @@ what each client drives against what the server implements; between them they co
 `EPSV`, `PORT`, `EPRT`, `TYPE A`/`I`, `LIST`, `NLST`, `MLSD`, `RETR` (both types, all four
 channel kinds, a binary file byte-exact, and a `550` refusal), `SIZE`, `MDTM`, `REST`, `STOR`
 (ASCII, binary text, binary non-UTF-8, restarted), `APPE`, `STOU`, `ABOR`, `AUTH TLS`/`SSL`,
-`PBSZ`, `PROT P`, implicit FTPS and `CCC`. The FTPS sessions have no pcap oracle: the oracle
+`PBSZ`, `PROT P`, `MODE S`, `STRU F` (and, from ftplib, `MODE B` refused `504`), implicit FTPS
+and `CCC`. The FTPS sessions have no pcap oracle: the oracle
 reads ftplib's clear-text session only, as no FTPS session here writes a TLS key log. Each upload is answered by a rule that compares what reached the handler —
 size, text or hex, restart offset — with what the client sent and says `intact` or `DIFFERENT`
 in the reply the client returns, so a conversion error on either side fails on the client's own
@@ -127,7 +128,10 @@ protected. The shutdown bound (`idle_timeout_secs` 3): a `close_notify` 1s after
 the session (`SYST` answered in clear text), neither a `close_notify` nor a command closes it at
 ~3s. Its byte bound (`tls::MAX_BEFORE_CLOSE_NOTIFY`, 64 KiB of records): 4 KiB of application
 data before the `close_notify` is discarded and the session goes on; 80 KiB and no
-`close_notify` closes the connection well inside a 60s `idle_timeout_secs`.
+`close_notify` closes the connection well inside a 60s `idle_timeout_secs`. Its record bound
+(`tls::MAX_TLS_RECORD`, 2^14 + 2048): a record header declaring 18432 bytes is waited for, one
+declaring 18433 closes the connection at once
+(`ccc_shutdown_refuses_a_record_longer_than_tls_allows`).
 
 ## `data_connection_test.rs` — bounds and fail-closed paths, in-process, mocked
 

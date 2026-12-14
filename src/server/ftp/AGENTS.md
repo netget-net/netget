@@ -199,7 +199,7 @@ Constants in `data.rs`, each overridable per server:
 | the data connection's TLS handshake (`PROT P`) | `data_connect_timeout_secs` | – | it shares the deadline that bounds opening the connection: `425` |
 | the control connection's TLS handshake after `234` | `idle_timeout_secs` | – | the connection is closed |
 | the implicit-TLS handshake (`implicit_tls`) | `first_byte_timeout_secs` | – | the connection is closed, nothing written |
-| `CCC`'s TLS shutdown, after its `200` | `idle_timeout_secs`; 64 KiB of records (`tls::MAX_BEFORE_CLOSE_NOTIFY`) | – | the connection is closed |
+| `CCC`'s TLS shutdown, after its `200` | `idle_timeout_secs`; 64 KiB of records (`tls::MAX_BEFORE_CLOSE_NOTIFY`); one record's declared length, 2^14 + 2048 bytes (`tls::MAX_TLS_RECORD`) | – | the connection is closed |
 
 The control connection's read deadlines (below) wrap only the read of a command line, so a long
 transfer is never cut off by them; reading for `ABOR` during a transfer has no deadline of its

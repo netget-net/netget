@@ -27,6 +27,7 @@
 //! | `RETR` | text in TYPE I and A, a binary file byte-exact (`encoding: "hex"`), active, a 550 refusal, over FTPS | text in TYPE I and A, a binary file byte-exact, PASV, EPRT, PORT, over FTPS |
 //! | `SIZE` | `size()` | before every binary `RETR`, and a 550 refusal (curl then gives up before `RETR`) |
 //! | `MDTM` | `sendcmd("MDTM …")` | `-R` |
+//! | `MODE S`, `STRU F` (server) | `sendcmd`, and `MODE B` refused `504` | `--quote` before a transfer |
 //! | `REST` (server) | `retrbinary(rest=6)`, a marker past the end (554), `storbinary(rest=6)` | `-C 6` |
 //! | `STOR` | `storlines` (ASCII), `storbinary` (binary, not UTF-8: the handler checks its hex), restarted, over FTPS | `-T` text and binary, over FTPS |
 //! | `APPE` | - | `--append -T` |
@@ -43,7 +44,8 @@
 //! clear. A `SYST` rule says back the event's `tls` field, so ftplib's own output shows what
 //! the handler saw: `true` over implicit FTPS, `false` after `CCC`.
 //!
-//! Not implemented, so neither client is asked to: `MODE`s other than stream, `TYPE E`.
+//! Not implemented, so no client drives them past the `504`: `MODE`s other than stream,
+//! `STRU`s other than file, `TYPE E`.
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,mcp-http,sqlite,terminal-snapshot \
@@ -447,6 +449,13 @@ out["blob_resp"] = f.retrbinary("RETR blob.bin", buf.write)
 out["blob_hex"] = buf.getvalue().hex()
 out["size"] = f.size("notes.txt")
 out["mdtm"] = f.sendcmd("MDTM notes.txt")
+out["mode"] = f.sendcmd("MODE S")
+out["stru"] = f.sendcmd("STRU F")
+try:
+    f.sendcmd("MODE B")
+    out["mode_b"] = "no error"
+except ftplib.error_perm as e:
+    out["mode_b"] = str(e)
 try:
     f.retrbinary("RETR missing.txt", lambda b: None)
     out["missing"] = "no error"
@@ -544,6 +553,9 @@ async fn ftplib_lists_retrieves_and_stores_against_the_ftp_server() -> E2EResult
     );
     assert_eq!(p["size"], 23);
     assert_eq!(p["mdtm"], "213 20260101000000");
+    assert_eq!(p["mode"], "200 Mode set to S");
+    assert_eq!(p["stru"], "200 Structure set to F");
+    assert_eq!(p["mode_b"], "504 Only stream mode (S) is implemented");
     assert_eq!(p["missing"], "550 missing.txt: no such file");
     assert_eq!(
         p["storlines"], "226 intact: 11 bytes, text true, hex false",
@@ -569,6 +581,7 @@ async fn ftplib_lists_retrieves_and_stores_against_the_ftp_server() -> E2EResult
         .collect();
     for verb in [
         "TYPE A", "TYPE I", "PASV", "PORT ", "NLST", "LIST", "MLSD", "RETR", "STOR", "SIZE", "MDTM",
+        "MODE S", "STRU F",
     ] {
         assert!(
             control.contains(verb),
@@ -1140,12 +1153,29 @@ async fn curl_lists_retrieves_and_uploads_against_the_ftp_server() -> E2EResult<
         "an ASCII download must come back to the client's own line endings"
     );
 
+    // `--quote` sends MODE and STRU after the login; curl fails the transfer unless each
+    // gets a 2xx, so a refusal is exit 21, not a pass.
     let (file, t) = ok(
-        curl(vec!["--disable-epsv".into(), format!("{base}/notes.txt")]).await?,
+        curl(vec![
+            "--disable-epsv".into(),
+            "--quote".into(),
+            "MODE S".into(),
+            "--quote".into(),
+            "STRU F".into(),
+            format!("{base}/notes.txt"),
+        ])
+        .await?,
         "RETR over PASV",
     );
     assert!(
         t.contains("> PASV") && t.contains("227 Entering Passive Mode (127,0,0,1,"),
+        "{t}"
+    );
+    assert!(
+        t.contains("> MODE S")
+            && t.contains("< 200 Mode set to S")
+            && t.contains("> STRU F")
+            && t.contains("< 200 Structure set to F"),
         "{t}"
     );
     assert_eq!(text(file), NOTES);

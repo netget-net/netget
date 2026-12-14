@@ -8,6 +8,8 @@
 //! | data handshake, `data_connect_timeout_secs` (3) | the client completes it 1s in: the file crosses | TCP connects, no ClientHello: `425` at ~3s |
 //! | implicit handshake, `first_byte_timeout_secs` (3) | the ClientHello comes 1s in: TLS session, greeting | none comes: closed at ~3s, nothing written |
 //! | `CCC` shutdown, `idle_timeout_secs` (3) | the client's `close_notify` (or its next clear-text command) comes 1s in: the session goes on in clear text | neither comes: closed at ~3s |
+//! | `CCC` shutdown, 64 KiB of records (`tls::MAX_BEFORE_CLOSE_NOTIFY`) | 4 KiB of application data, then `close_notify`: the session goes on | 80 KiB and no `close_notify`: closed long before `idle_timeout_secs` |
+//! | `CCC` shutdown, one record's length (`tls::MAX_TLS_RECORD`, 18432) | a header declaring 18432 bytes: waited for | 18433: closed at once |
 //! | `require_tls` | off: `USER` and a clear transfer are served | on: `530` before `AUTH TLS`, `521` before `PROT P`, `534` to `CCC` |
 //! | `allow_ccc` | on: `CCC` is `200` and the control connection is clear | off (the default): `534`, and the session stays TLS |
 //! | a login before `CCC` | after the handler's `230`: `CCC` is `200` | before it: `530`, and the session stays TLS |
@@ -962,4 +964,47 @@ async fn ccc_shutdown_reads_at_most_64_kib_of_records() {
         "closed after {:?}, which is the idle bound, not the byte bound",
         started.elapsed()
     );
+}
+
+/// The record-length bound on `CCC`'s shutdown (`tls::MAX_TLS_RECORD`, 2^14 + 2048 bytes),
+/// both sides: a record header declaring exactly the bound is waited for, while one declaring
+/// a byte more closes the connection at once rather than at `idle_timeout_secs`.
+#[tokio::test]
+async fn ccc_shutdown_refuses_a_record_longer_than_tls_allows() {
+    const MAX_TLS_RECORD: u16 = 16384 + 2048;
+    let c = certs();
+    let mut params = c.params.clone();
+    params["allow_ccc"] = json!(true);
+    params["idle_timeout_secs"] = json!(60);
+    let ftp = start(params).await;
+
+    for (declared, closes) in [(MAX_TLS_RECORD, false), (MAX_TLS_RECORD + 1, true)] {
+        let mut tls = BufReader::new(
+            c.connector
+                .connect(ip(), auth(ftp.port).await)
+                .await
+                .unwrap(),
+        );
+        assert_eq!(send(&mut tls, "USER alice").await, "230 in");
+        assert!(send(&mut tls, "CCC").await.starts_with("200 "));
+        let (mut tcp, _conn) = tls.into_inner().into_inner();
+        // An application-data record header and none of the body it declares.
+        let [hi, lo] = declared.to_be_bytes();
+        tcp.write_all(&[23, 3, 3, hi, lo]).await.unwrap();
+        let started = Instant::now();
+        let mut rest = Vec::new();
+        let read = tokio::time::timeout(Duration::from_secs(5), tcp.read_to_end(&mut rest)).await;
+        if closes {
+            assert!(
+                read.is_ok(),
+                "a header declaring {declared} bytes did not close the connection within 5s"
+            );
+            assert!(started.elapsed() < Duration::from_secs(5));
+        } else {
+            assert!(
+                read.is_err(),
+                "a header declaring {declared} bytes, the bound itself, closed the connection"
+            );
+        }
+    }
 }
