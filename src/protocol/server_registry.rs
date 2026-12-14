@@ -313,6 +313,15 @@ impl ServerRegistry {
         self.register(Arc::new(crate::server::acme::actions::AcmeProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::ocsp::actions::OcspProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::tsa::actions::TsaProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::est::actions::EstProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::fix::actions::FixProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -1734,6 +1743,9 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("CardDAV", "a native build (not the browser)"),
     ("DICOM", "a native build (not the browser)"),
     ("ACME", "a native build (not the browser)"),
+    ("OCSP", "a native build (not the browser)"),
+    ("TSA", "a native build (not the browser)"),
+    ("EST", "a native build (not the browser)"),
     ("FIX", "a native build (not the browser)"),
     ("WAMP", "a native build (not the browser)"),
     ("RTMP", "a native build (not the browser)"),

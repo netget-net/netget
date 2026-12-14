@@ -20,6 +20,7 @@
 #   ./run-eval.sh --model llama3.1:8b   # pick the model explicitly
 #   ./run-eval.sh --seed 7              # base sampler seed (default 42; 'none' = unpinned)
 #   ./run-eval.sh --temperature 0       # also pin the temperature (default: model's own)
+#   ./run-eval.sh --answer-schema on    # --llm-answer-schema on|off for every run (default: netget's own)
 #   ./run-eval.sh --out /tmp/ipp ipp    # write the two artefacts there, not over the baseline
 #   ./run-eval.sh --list                # what would run, and with what client
 #
@@ -63,6 +64,7 @@ MODEL="${NETGET_LLM_TEST_MODEL:-llama3.1:8b}"
 RUNS="${NETGET_EVAL_RUNS:-3}"
 SEED="${NETGET_EVAL_SEED:-42}"
 TEMPERATURE="${NETGET_EVAL_TEMPERATURE:-}"
+ANSWER_SCHEMA="${NETGET_EVAL_ANSWER_SCHEMA:-}"
 OUT_DIR="${NETGET_EVAL_OUT_DIR:-}"
 
 # A LITERAL IP, not `localhost`, and this is load-bearing rather than tidiness.
@@ -96,6 +98,10 @@ while [ $# -gt 0 ]; do
             TEMPERATURE="$2"
             shift 2
             ;;
+        --answer-schema)
+            ANSWER_SCHEMA="$2"
+            shift 2
+            ;;
         --out)
             OUT_DIR="$2"
             shift 2
@@ -105,7 +111,7 @@ while [ $# -gt 0 ]; do
             shift
             ;;
         --help | -h)
-            sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         -*)
@@ -202,6 +208,7 @@ export NETGET_EVAL_RUNS="$RUNS"
 export NETGET_EVAL_PROTOCOLS="$PROTO_LIST"
 export NETGET_EVAL_SEED="$SEED"
 export NETGET_EVAL_TEMPERATURE="$TEMPERATURE"
+export NETGET_EVAL_ANSWER_SCHEMA="$ANSWER_SCHEMA"
 export NETGET_EVAL_OUT_DIR="$OUT_DIR"
 
 # A separate target dir by default: sharing target/ means contending on the lock

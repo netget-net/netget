@@ -1,0 +1,2 @@
+# The Python peer of tests/server/ocsp/ocsp_get.py, pinned for the pki-pairs job.
+cryptography==43.0.3

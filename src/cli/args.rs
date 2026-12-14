@@ -583,6 +583,17 @@ pub struct Args {
     )]
     pub llm_seed: Option<u64>,
 
+    /// Constrain network-event answers with a JSON Schema of the offered actions
+    #[clap(
+        help_heading = "Model",
+        long = "llm-answer-schema",
+        value_name = "on|off",
+        value_parser = parse_on_off,
+        help = "Schema-constrain network-event answers to the offered actions",
+        long_help = "Send, with every network-event request, a JSON Schema of the answer built from the actions that event offers: the envelope {\"actions\": [...]}, one branch per offered action with its name as a constant and the required fields its example leads with typed; every other field is left free, because a grammar fixes key order and a model forced out of its own order garbles fields. A backend that decodes under a schema (Ollama `format`, an OpenAI-compatible `response_format` of type `json_schema`) can then only name an offered action and cannot write prose, comments or a bare action name. An endpoint that refuses the schema is asked again without it, once, with a warning, and is not offered one again. Applies to server events, client events, batches and the client restart check; not to the operator chat. `off` sends requests exactly as before. An instance's own `answer_schema` (start_server, start_client, update_*) overrides this for that instance. Default: off (measured with llama3.1:8b, eval-results/2026-11-21-schema-constrained/)."
+    )]
+    pub llm_answer_schema: Option<bool>,
+
     /// Sampling temperature sent to the LLM backend
     #[clap(help_heading = "Model", 
         long = "llm-temperature",

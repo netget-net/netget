@@ -3104,6 +3104,82 @@ jobs:
             --test client_credential_logging_test \
             -- --test-threads=32
 
+  pki-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'pki-pairs')
+    name: OCSP, RFC 3161 TSA and EST with OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client and globalsign/est
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Install the independent peers (OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client, globalsign/est) and the fixture compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler openssl gnutls-bin
+          python3 -m pip install --disable-pip-version-check -r tests/server/ocsp/peer-requirements.txt
+          python3 tests/server/tsa/install_peers.py "$RUNNER_TEMP/tsa-peers" | tee "$RUNNER_TEMP/tsa-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/tsa-env" >> "$GITHUB_ENV"
+          python3 tests/server/est/install_peers.py "$RUNNER_TEMP/est-peers" | tee "$RUNNER_TEMP/est-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/est-env" >> "$GITHUB_ENV"
+          openssl version
+          ocsptool --version | head -1
+      - name: Both roles with mandatory independent peers and bounds
+        run: |
+          set -euo pipefail
+          for filter in \
+            ocsp:: \
+            client/ocsp:: \
+            tsa:: \
+            client/tsa:: \
+            server::est::e2e_test \
+            server::est::protocol_test \
+            server::est::real_client_test; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
+      - name: Shared declarations
+        run: |
+          cargo test --locked --no-default-features \
+            --test ratchets --test tui -- \
+            event_action_declarations_test:: \
+            executable_examples_test:: \
+            action_descriptions_test:: \
+            startup_examples_validation_test:: \
+            startup_param_defaults_test:: \
+            startup_param_drift_test:: \
+            parameter_type_agreement_test:: \
+            dual_protocol_test:: \
+            client_event_wiring_test:: \
+            event_emit_sites_test:: \
+            wire_failure_test:: \
+            site_protocol_list_test:: \
+            well_known_port_declaration_test:: \
+            failure_mode_declaration_test:: \
+            decision_tag_ratchet_test:: \
+            max_inbound_bytes_declaration_test:: \
+            history_batching_declaration_test:: \
+            test_suite_hygiene_test:: \
+            doc_paths_exist_test:: \
+            real_client_evidence_is_run_test:: \
+            dashboard_wireshark_test:: \
+            --test-threads=32
+
   fix-pairs:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'fix-pairs')
     name: FIX acceptor and initiator with QuickFIX/Go

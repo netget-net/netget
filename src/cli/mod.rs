@@ -49,6 +49,9 @@ pub fn create_llm_client(args: &Args) -> Result<OllamaClient> {
         seed: args.llm_seed,
         temperature: args.llm_temperature,
     });
+    if let Some(on) = args.llm_answer_schema {
+        client = client.with_answer_schema(on);
+    }
     Ok(client)
 }
 

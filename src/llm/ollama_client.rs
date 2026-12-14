@@ -123,6 +123,19 @@ async fn backend_response_error(
     backend_status_error(backend, endpoint, model, status, detail)
 }
 
+/// Whether a refusal of a request that carried an answer schema may be about the schema,
+/// so the request is worth repeating without it. A missing model, a rejected key and a rate
+/// limit are not.
+#[cfg(not(target_arch = "wasm32"))]
+fn failure_may_refuse_schema(failure: &crate::llm::LlmBackendError) -> bool {
+    match failure.kind {
+        crate::llm::BackendFailureKind::Refused { status } => {
+            crate::llm::answer_schema::status_may_refuse_schema(status, &failure.detail)
+        }
+        _ => false,
+    }
+}
+
 /// A request that produced no HTTP response at all.
 #[cfg(not(target_arch = "wasm32"))]
 fn backend_send_error(
@@ -1207,6 +1220,9 @@ pub struct OllamaClient {
     /// Sampling overrides (`--llm-seed`, `--llm-temperature`). Empty by default, and
     /// an empty value adds nothing to any request body.
     sampling: SamplingOptions,
+    /// Whether network-event answers are schema-constrained where no instance says
+    /// otherwise (`--llm-answer-schema`). See [`crate::llm::answer_schema`].
+    answer_schema: bool,
 }
 
 impl OllamaClient {
@@ -1253,6 +1269,7 @@ impl OllamaClient {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_tokens: DEFAULT_MAX_TOKENS,
             sampling: SamplingOptions::default(),
+            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
         }
     }
 
@@ -1276,6 +1293,7 @@ impl OllamaClient {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_tokens: DEFAULT_MAX_TOKENS,
             sampling: SamplingOptions::default(),
+            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
         }
     }
 
@@ -1297,6 +1315,7 @@ impl OllamaClient {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_tokens: DEFAULT_MAX_TOKENS,
             sampling: SamplingOptions::default(),
+            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
         }
     }
 
@@ -1315,6 +1334,7 @@ impl OllamaClient {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_tokens: DEFAULT_MAX_TOKENS,
             sampling: SamplingOptions::default(),
+            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
         }
     }
 
@@ -1333,6 +1353,7 @@ impl OllamaClient {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_tokens: DEFAULT_MAX_TOKENS,
             sampling: SamplingOptions::default(),
+            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
         }
     }
 
@@ -1622,6 +1643,19 @@ impl OllamaClient {
         self.sampling
     }
 
+    /// Set whether network-event answers are schema-constrained where no instance says
+    /// otherwise (`--llm-answer-schema`; default
+    /// [`crate::llm::answer_schema::DEFAULT_ENABLED`]).
+    pub fn with_answer_schema(mut self, enabled: bool) -> Self {
+        self.answer_schema = enabled;
+        self
+    }
+
+    /// Whether this client constrains network-event answers with a schema by default.
+    pub fn answer_schema(&self) -> bool {
+        self.answer_schema
+    }
+
     /// Replace the circuit breaker (thresholds are per-breaker; see
     /// [`crate::llm::circuit_breaker`]).
     ///
@@ -1696,6 +1730,36 @@ impl OllamaClient {
             state.note_llm_backend_failure(shown.to_string());
         }
         anyhow::Error::new(failure)
+    }
+
+    /// An endpoint answered a request once its answer schema was taken out, having refused it
+    /// with one: remember that for the process and say so, once per endpoint and model.
+    /// Every later request to it goes without a schema, as every request did before
+    /// [`crate::llm::answer_schema`] existed.
+    ///
+    /// The backend's own words are left out for a credential-bearing request, for the reason
+    /// [`Self::report_backend_failure`] gives: an error body may reflect the request.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn note_schema_refused(
+        &self,
+        backend: &str,
+        endpoint: &str,
+        model: &str,
+        detail: &str,
+        private_payloads: bool,
+    ) {
+        if crate::llm::answer_schema::remember_refusal(endpoint, model) {
+            let detail = if private_payloads {
+                "details hidden for a credential-bearing request".to_string()
+            } else {
+                crate::utils::truncate_for_log(detail, 200)
+            };
+            self.log().warn(format!(
+                "{} at {} does not accept an answer schema for model '{}' (it answered: {}); \
+                 its answers are not schema-constrained from here on",
+                backend, endpoint, model, detail
+            ));
+        }
     }
 
     /// Feed the original outcome into its request permit, then hide private diagnostics.
@@ -1802,6 +1866,13 @@ impl OllamaClient {
     /// structured metadata, and the HTTP backends send exactly what
     /// `generate_with_format` sends. `private_payloads` also covers credentials
     /// retained in earlier conversation turns when the offered list is narrowed.
+    ///
+    /// `format` is the JSON Schema of the answer ([`crate::llm::answer_schema`]), or `None`
+    /// for a request that carries none. Ollama takes it as `format`, an OpenAI-compatible
+    /// endpoint as a `json_schema` response format, a bridge host as
+    /// `BridgeRequest::answer_schema`. An HTTP endpoint that refuses a request carrying one
+    /// is sent the same request without it; when that succeeds the endpoint is remembered
+    /// (with the model) and not offered a schema again in this process, with one WARN.
     pub(crate) async fn generate_offering(
         &self,
         model: &str,
@@ -1851,7 +1922,11 @@ impl OllamaClient {
             "LLM request: model={}, prompt_len={} chars, format={}",
             model,
             prompt.len(),
-            if format.is_some() { "JSON" } else { "text" }
+            if format.is_some() {
+                "answer schema"
+            } else {
+                "text"
+            }
         ));
         log.payload("Full LLM prompt", prompt, usize::MAX);
         if let Some(ref schema) = format {
@@ -1869,57 +1944,86 @@ impl OllamaClient {
                 // forward live (reasoning) while accumulating the full response. Called
                 // via reqwest rather than ollama-rs because ollama-rs's high-level
                 // `generate()` buffers the whole reply, defeating live streaming.
-                let mut body = serde_json::json!({
-                    "model": model,
-                    "prompt": prompt,
-                    "stream": true,
-                    // num_predict allows longer responses (esp. binary protocol
-                    // data, and reasoning models that think before answering).
-                    "options": { "num_predict": self.max_tokens },
-                });
-                self.sampling.apply_to(&mut body["options"]);
-                if format.is_some() {
-                    body["format"] = serde_json::json!("json");
-                }
-
                 let endpoint = ollama.url_str().trim_end_matches('/').to_string();
                 let url = format!("{}/api/generate", endpoint);
                 let http_client = http_client.clone();
                 let backend = crate::llm::backend_error::OLLAMA;
 
-                let http_response = tokio::time::timeout(
-                    self.request_timeout,
-                    http_client.post(&url).json(&body).send(),
-                )
-                .await
-                .map_err(|_| {
-                    backend_timeout_error(backend, &endpoint, model, self.request_timeout)
-                })?
-                .map_err(|e| backend_send_error(backend, &endpoint, model, e))?;
+                // The schema goes as `format`, unless this endpoint has refused one. A
+                // refusal is answered by sending the same request without it, once.
+                let mut schema = format
+                    .as_ref()
+                    .filter(|_| !crate::llm::answer_schema::endpoint_refused(&endpoint, model));
+                let mut refused: Option<String> = None;
+                loop {
+                    let mut body = serde_json::json!({
+                        "model": model,
+                        "prompt": prompt,
+                        "stream": true,
+                        // num_predict allows longer responses (esp. binary protocol
+                        // data, and reasoning models that think before answering).
+                        "options": { "num_predict": self.max_tokens },
+                    });
+                    self.sampling.apply_to(&mut body["options"]);
+                    if let Some(schema) = schema {
+                        body["format"] = schema.clone();
+                    }
 
-                if !http_response.status().is_success() {
-                    let failure =
-                        backend_response_error(backend, &endpoint, model, http_response).await;
-                    return Err(self.report_backend_failure(failure, private_payloads));
-                }
-
-                let acc = self
-                    .read_ollama_stream(
-                        http_response,
-                        OllamaResponseKind::Generate,
-                        private_payloads,
+                    let http_response = tokio::time::timeout(
+                        self.request_timeout,
+                        http_client.post(&url).json(&body).send(),
                     )
-                    .await?;
-                if let Some(err) = acc.error {
-                    anyhow::bail!("✗  Ollama request failed: {}", err);
-                }
+                    .await
+                    .map_err(|_| {
+                        backend_timeout_error(backend, &endpoint, model, self.request_timeout)
+                    })?
+                    .map_err(|e| backend_send_error(backend, &endpoint, model, e))?;
 
-                let usage = TokenUsage {
-                    prompt_tokens: acc.prompt_eval_count,
-                    completion_tokens: acc.eval_count,
-                    total_tokens: acc.prompt_eval_count + acc.eval_count,
-                };
-                (acc.content, usage)
+                    if !http_response.status().is_success() {
+                        let failure =
+                            backend_response_error(backend, &endpoint, model, http_response).await;
+                        if schema.is_some() && failure_may_refuse_schema(&failure) {
+                            refused = Some(failure.detail.clone());
+                            schema = None;
+                            continue;
+                        }
+                        return Err(self.report_backend_failure(failure, private_payloads));
+                    }
+
+                    let acc = self
+                        .read_ollama_stream(
+                            http_response,
+                            OllamaResponseKind::Generate,
+                            private_payloads,
+                        )
+                        .await?;
+                    if let Some(err) = acc.error {
+                        if schema.is_some()
+                            && crate::llm::answer_schema::text_names_the_schema(&err)
+                        {
+                            refused = Some(err);
+                            schema = None;
+                            continue;
+                        }
+                        anyhow::bail!("✗  Ollama request failed: {}", err);
+                    }
+                    if let Some(detail) = refused.take() {
+                        self.note_schema_refused(
+                            backend,
+                            &endpoint,
+                            model,
+                            &detail,
+                            private_payloads,
+                        );
+                    }
+
+                    let usage = TokenUsage {
+                        prompt_tokens: acc.prompt_eval_count,
+                        completion_tokens: acc.eval_count,
+                        total_tokens: acc.prompt_eval_count + acc.eval_count,
+                    };
+                    break (acc.content, usage);
+                }
             }
 
             #[cfg(not(target_arch = "wasm32"))]
@@ -1928,63 +2032,83 @@ impl OllamaClient {
                 base_url,
                 api_key,
             } => {
-                let mut body = serde_json::json!({
-                    "model": model,
-                    "messages": [{ "role": "user", "content": prompt }],
-                    "max_tokens": self.max_tokens,
-                    // Stream so reasoning appears live; ask for usage in the final frame.
-                    "stream": true,
-                    "stream_options": { "include_usage": true },
-                });
-                self.sampling.apply_to(&mut body);
-
-                if format.is_some() {
-                    body["response_format"] = serde_json::json!({ "type": "json_object" });
-                }
-
                 let url = format!("{}/v1/chat/completions", base_url);
+                let backend = crate::llm::backend_error::OPENAI;
 
-                let http_response = tokio::time::timeout(
-                    self.request_timeout,
-                    client
-                        .post(&url)
-                        .header("Authorization", format!("Bearer {}", api_key))
-                        .header("Content-Type", "application/json")
-                        .json(&body)
-                        .send(),
-                )
-                .await
-                .map_err(|_| {
-                    backend_timeout_error(
-                        crate::llm::backend_error::OPENAI,
-                        base_url,
-                        model,
+                // The schema goes as a `json_schema` response format, unless this endpoint
+                // has refused one. A refusal is answered by sending the same request
+                // without it, once.
+                let mut schema = format
+                    .as_ref()
+                    .filter(|_| !crate::llm::answer_schema::endpoint_refused(base_url, model));
+                let mut refused: Option<String> = None;
+                loop {
+                    let mut body = serde_json::json!({
+                        "model": model,
+                        "messages": [{ "role": "user", "content": prompt }],
+                        "max_tokens": self.max_tokens,
+                        // Stream so reasoning appears live; ask for usage in the final frame.
+                        "stream": true,
+                        "stream_options": { "include_usage": true },
+                    });
+                    self.sampling.apply_to(&mut body);
+                    if let Some(schema) = schema {
+                        body["response_format"] = serde_json::json!({
+                            "type": "json_schema",
+                            "json_schema": { "name": "netget_answer", "schema": schema },
+                        });
+                    }
+
+                    let http_response = tokio::time::timeout(
                         self.request_timeout,
+                        client
+                            .post(&url)
+                            .header("Authorization", format!("Bearer {}", api_key))
+                            .header("Content-Type", "application/json")
+                            .json(&body)
+                            .send(),
                     )
-                })?
-                .map_err(|e| {
-                    backend_send_error(crate::llm::backend_error::OPENAI, base_url, model, e)
-                })?;
+                    .await
+                    .map_err(|_| {
+                        backend_timeout_error(backend, base_url, model, self.request_timeout)
+                    })?
+                    .map_err(|e| backend_send_error(backend, base_url, model, e))?;
 
-                if !http_response.status().is_success() {
-                    // Error responses are a single JSON object, not an SSE stream.
-                    let failure = backend_response_error(
-                        crate::llm::backend_error::OPENAI,
-                        base_url,
-                        model,
-                        http_response,
-                    )
-                    .await;
-                    return Err(self.report_backend_failure(failure, private_payloads));
-                }
+                    if !http_response.status().is_success() {
+                        // Error responses are a single JSON object, not an SSE stream.
+                        let failure =
+                            backend_response_error(backend, base_url, model, http_response).await;
+                        if schema.is_some() && failure_may_refuse_schema(&failure) {
+                            refused = Some(failure.detail.clone());
+                            schema = None;
+                            continue;
+                        }
+                        return Err(self.report_backend_failure(failure, private_payloads));
+                    }
 
-                let acc = self
-                    .read_openai_stream(http_response, private_payloads)
-                    .await?;
-                if let Some(err) = &acc.error {
-                    anyhow::bail!("✗  OpenAI API error: {}", err);
+                    let acc = self
+                        .read_openai_stream(http_response, private_payloads)
+                        .await?;
+                    if let Some(err) = &acc.error {
+                        if schema.is_some() && crate::llm::answer_schema::text_names_the_schema(err)
+                        {
+                            refused = Some(err.clone());
+                            schema = None;
+                            continue;
+                        }
+                        anyhow::bail!("✗  OpenAI API error: {}", err);
+                    }
+                    if let Some(detail) = refused.take() {
+                        self.note_schema_refused(
+                            backend,
+                            base_url,
+                            model,
+                            &detail,
+                            private_payloads,
+                        );
+                    }
+                    break (acc.content.clone(), acc.token_usage());
                 }
-                (acc.content.clone(), acc.token_usage())
             }
 
             LlmBackend::Bridge { bridge, timeout } => {
@@ -1997,6 +2121,7 @@ impl OllamaClient {
                     Vec::new(),
                     offered,
                     event.cloned(),
+                    format.clone(),
                 );
                 let reply = await_bridge_reply(id, rx, *timeout).await?;
                 self.forward_host_reasoning(reply.reasoning.as_deref(), private_payloads);

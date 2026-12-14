@@ -348,6 +348,7 @@ pub async fn start_client_from_action(
         batching,
         exchange_history: Default::default(),
         memo: Default::default(),
+        answer_schema: None,
         restart_check: conversation.restart_check.unwrap_or(true),
         restart_opening: None,
     };

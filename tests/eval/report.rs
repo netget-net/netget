@@ -27,6 +27,10 @@ pub struct EvalReport {
     pub seed: Option<u64>,
     /// `--llm-temperature` every run passed; `null` leaves the model's default.
     pub temperature: Option<f32>,
+    /// `--llm-answer-schema` every run passed (`NETGET_EVAL_ANSWER_SCHEMA`); `null` leaves
+    /// netget's own default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer_schema: Option<bool>,
     /// One sentence on what the seed does and does not pin, for a reader of the
     /// JSON alone.
     pub determinism: String,
@@ -204,6 +208,7 @@ pub fn build(model: &str, runs_per_case: usize, cases: Vec<CaseResult>) -> EvalR
         runs_per_case,
         seed,
         temperature,
+        answer_schema: super::runner::eval_answer_schema(),
         determinism: match seed {
             Some(_) => "pass-rate over N independent runs, run N with sampler seed \
                         `seed` + N - 1: a rerun reproduces every run, and the runs of one case \
@@ -324,6 +329,13 @@ fn markdown(report: &EvalReport) -> String {
             .map(|t| format!("`{}`", t))
             .unwrap_or_else(|| "the model's default".to_string()),
     ));
+    if let Some(on) = report.answer_schema {
+        out.push_str(&format!(
+            "- **Schema-constrained answers** (`--llm-answer-schema`): `{}` for every run, \
+             whatever netget's default is.\n",
+            if on { "on" } else { "off" }
+        ));
+    }
     out.push_str(
         "- **The score is a rate, and whether the runs agreed is measured, not assumed.** \
          Run N passes `--llm-seed` seed + N - 1 (and `--llm-temperature` when one is set), \
