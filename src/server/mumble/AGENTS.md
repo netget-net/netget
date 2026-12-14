@@ -50,11 +50,9 @@ a fixed channel tree and text chat. Voice is out of scope.
 ## Rating
 
 Experimental. pymumble 1.6.1 (its own protobuf runtime and TLS socket) completes a real
-session in `tests/server/mumble/real_client_test.rs`, which fails when the peer is absent, but
-one client library is not two, and `scripts/beta_evidence_table.py --check` does not see a
-Python peer run from a pinned venv through `peer.py`. Not Stable: no pcap oracle run and no
-fuzz target for `proto.rs`. None of this code has been compiled or run yet (written while
-builds were paused).
+session in `tests/server/mumble/real_client_test.rs`, which fails when the peer is absent, and
+`scripts/beta_evidence_table.py` counts it as a pinned-venv peer. Not rated Beta this round.
+Not Stable: no pcap oracle run and no fuzz target for `proto.rs`.
 
 ## Limitations
 
