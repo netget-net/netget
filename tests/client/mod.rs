@@ -209,6 +209,8 @@ pub mod ocsp;
 
 pub mod tsa;
 
+pub mod scep;
+
 pub mod fix;
 
 pub mod wamp;
