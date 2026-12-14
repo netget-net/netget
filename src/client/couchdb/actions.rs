@@ -16,7 +16,7 @@ pub static COUCHDB_CLIENT_CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|
     EventType::new(
         "couchdb_connected",
         "CouchDB client successfully connected to server",
-        json!({"type": "list_databases"}),
+        json!({"type": "couchdb_list_databases"}),
     )
     .with_parameters(vec![
         Parameter {
@@ -153,7 +153,7 @@ impl Protocol for CouchDbClientProtocol {
     fn get_async_actions(&self, _state: &AppState) -> Vec<ActionDefinition> {
         vec![
             ActionDefinition {
-                name: "create_database".to_string(),
+                name: "couchdb_create_database".to_string(),
                 description: "Create a new database".to_string(),
                 parameters: vec![Parameter {
                     name: "database".to_string(),
@@ -162,13 +162,13 @@ impl Protocol for CouchDbClientProtocol {
                     required: true,
                 }],
                 example: json!({
-                    "type": "create_database",
+                    "type": "couchdb_create_database",
                     "database": "mydb"
                 }),
                 log_template: None,
             },
             ActionDefinition {
-                name: "delete_database".to_string(),
+                name: "couchdb_delete_database".to_string(),
                 description: "Delete a database".to_string(),
                 parameters: vec![Parameter {
                     name: "database".to_string(),
@@ -177,17 +177,17 @@ impl Protocol for CouchDbClientProtocol {
                     required: true,
                 }],
                 example: json!({
-                    "type": "delete_database",
+                    "type": "couchdb_delete_database",
                     "database": "mydb"
                 }),
                 log_template: None,
             },
             ActionDefinition {
-                name: "list_databases".to_string(),
+                name: "couchdb_list_databases".to_string(),
                 description: "List all databases".to_string(),
                 parameters: vec![],
                 example: json!({
-                    "type": "list_databases"
+                    "type": "couchdb_list_databases"
                 }),
                 log_template: None,
             },
@@ -545,7 +545,7 @@ impl Protocol for CouchDbClientProtocol {
                         "handler": {
                             "type": "static",
                             "actions": [{
-                                "type": "list_databases"
+                                "type": "couchdb_list_databases"
                             }]
                         }
                     },
@@ -635,9 +635,9 @@ impl Client for CouchDbClientProtocol {
         // run is reported to the model, which then gets a chance to correct it. Returning Ok
         // for everything also stopped the repair loop from ever firing.
         const COUCHDB_CLIENT_ACTIONS: &[&str] = &[
-            "create_database",
-            "delete_database",
-            "list_databases",
+            "couchdb_create_database",
+            "couchdb_delete_database",
+            "couchdb_list_databases",
             "create_document",
             "get_document",
             "update_document",

@@ -30,7 +30,7 @@ E2E tests for CouchDB client implementation using NetGet CouchDB server (self-te
 
 ### 2. Database Operations (`test_couchdb_client_database_operations`)
 - Tests: Create, list, delete databases via client
-- Client actions: `create_database`, `list_databases`, `delete_database`
+- Client actions: `couchdb_create_database`, `couchdb_list_databases`, `couchdb_delete_database`
 - Server actions: `send_couchdb_response`, `send_all_dbs`
 - Events: `couchdb_connected`, `couchdb_response_received` (3x)
 - Flow: Connect → Create DB → List DBs → Delete DB
