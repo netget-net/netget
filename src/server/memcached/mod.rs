@@ -4,7 +4,7 @@
 //! and you will not find one. Each command becomes an event, the model answers it, and the
 //! answer goes on the wire. Two `get`s of the same key are two independent questions.
 //!
-//! See `src/server/memcached/CLAUDE.md`.
+//! See `src/server/memcached/AGENTS.md`.
 
 pub mod actions;
 pub mod protocol;
@@ -32,13 +32,6 @@ use actions::{
     MEMCACHED_UNKNOWN_COMMAND_EVENT, MEMCACHED_VERSION_EVENT,
 };
 use protocol::{Command, Parsed};
-
-/// Ceiling on the read buffer for one still-incomplete command.
-///
-/// A storage command declares its own length, capped at `MAX_VALUE_LEN`; this leaves room
-/// for that plus the header and terminator, and refuses anything that would let a stalled
-/// client grow the buffer without bound.
-const MAX_BUFFERED: usize = protocol::MAX_VALUE_LEN + protocol::MAX_COMMAND_LINE + 16;
 
 /// How long an oversized storage command's data block is read and discarded after the
 /// refusal, before the socket is dropped. Bounded in time, and the bytes go into the reused
@@ -77,14 +70,15 @@ const IDLE_BETWEEN_COMMANDS_TIMEOUT: std::time::Duration = std::time::Duration::
 /// Concurrent connections this server admits.
 ///
 /// [`crate::server::accept_bounded::DEFAULT_MAX_CONNECTIONS`]. Each connection may buffer up
-/// to [`MAX_BUFFERED`] bytes, so this is the multiplier that turns that per-connection bound
-/// into a total one.
+/// to one incomplete command — [`protocol::MAX_COMMAND_LINE`] plus [`protocol::MAX_VALUE_LEN`]
+/// and its framing — so this is the multiplier that turns that per-connection bound into a
+/// total one.
 const MAX_CONNECTIONS: usize = crate::server::accept_bounded::DEFAULT_MAX_CONNECTIONS;
 
 /// What a peer over [`MAX_CONNECTIONS`] is told before the socket closes.
 ///
 /// `SERVER_ERROR <text>` is the text protocol's one way to say "the server failed on your
-/// request", and this file already uses it for the over-long-command case. No client can read
+/// request", and this file already uses it for the over-large-value case. No client can read
 /// it as a cache hit, a stored value or a successful delete, which is what makes it safe to
 /// send to a peer that has not spoken yet: the worst a client does is report a server error
 /// for its first command, which is exactly what happened.
@@ -364,8 +358,9 @@ impl MemcachedServer {
                         } else {
                             warn!(
                                 "Memcached {} decision=connection_closed_unframable: {}; \
-                                 closing, because the data block's extent is unknown and \
-                                 skipping it would put the peer's payload on the command path",
+                                 closing, because where this command ends is unknown and \
+                                 skipping to a guess would put the peer's bytes on the \
+                                 command path",
                                 peer_addr, message
                             );
                             format!("CLIENT_ERROR {}\r\n", message)
@@ -551,20 +546,11 @@ impl MemcachedServer {
                 }
             }
 
-            if buffer.len() > MAX_BUFFERED {
-                warn!(
-                    "Memcached {} decision=fail_closed_buffer_too_large: buffered {} bytes \
-                     without a complete command; closing",
-                    peer_addr,
-                    buffer.len()
-                );
-                let _ = write_half
-                    .lock()
-                    .await
-                    .write_all(b"SERVER_ERROR command too large\r\n")
-                    .await;
-                return Ok(());
-            }
+            // What is buffered here, after the drain above, is the front of one incomplete
+            // command, and `parse_command` bounds that by itself: a line without its CRLF to
+            // MAX_COMMAND_LINE, and a storage frame to its header (MAX_COMMAND_LINE) plus the
+            // `<bytes>` it declared (MAX_VALUE_LEN) plus CRLF. A ceiling on `buffer.len()`
+            // above that sum could never fire, so there is none.
 
             // The deadline wraps this `read()` and nothing else in the loop. Everything that
             // can legitimately take minutes — the LLM round-trip, and a `manual` rule parking

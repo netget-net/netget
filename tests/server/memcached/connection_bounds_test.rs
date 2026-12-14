@@ -156,3 +156,127 @@ async fn an_answered_peer_gets_the_longer_idle_bound() {
         "the connection answered nothing after the pause; it was closed, not idle-tolerant"
     );
 }
+
+/// `src/server/memcached/mod.rs::MAX_CONNECTIONS`.
+const MAX_CONNECTIONS: usize = 256;
+
+/// `src/server/memcached/mod.rs::CONNECTION_CAP_REFUSAL`.
+const CONNECTION_CAP_REFUSAL: &[u8] = b"SERVER_ERROR too many connections\r\n";
+
+/// Send `version` and read one reply, proving the connection was admitted and served.
+async fn served(peer: &mut TcpStream) -> Vec<u8> {
+    // A refused peer may already be closed; its refusal is still readable.
+    let _ = peer.write_all(b"version\r\n").await;
+    let mut reply = [0u8; 256];
+    let n = tokio::time::timeout(Duration::from_secs(30), peer.read(&mut reply))
+        .await
+        .expect("a connection was neither answered nor closed within 30s")
+        .unwrap_or(0);
+    reply[..n].to_vec()
+}
+
+#[tokio::test]
+async fn the_connection_past_the_cap_is_refused_in_memcached_vocabulary_and_the_slot_comes_back() {
+    let state = new_state().await;
+    let port = start_server(&state).await;
+
+    // Fill the cap with peers that have each been answered, so every one is known to hold a
+    // slot before the next connection is made — no sleeping on the accept loop.
+    let mut held = Vec::with_capacity(MAX_CONNECTIONS);
+    for i in 0..MAX_CONNECTIONS {
+        let mut peer = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap_or_else(|e| panic!("connection {i} of the cap failed: {e}"));
+        let reply = served(&mut peer).await;
+        assert!(
+            reply.starts_with(b"SERVER_ERROR") && reply != CONNECTION_CAP_REFUSAL,
+            "connection {i} of {MAX_CONNECTIONS} was not served: {:?}",
+            String::from_utf8_lossy(&reply)
+        );
+        held.push(peer);
+    }
+
+    let mut over = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("the listener must still accept — a cap is not a closed socket");
+    let mut refusal = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), over.read_to_end(&mut refusal))
+        .await
+        .expect("the connection past the cap was neither answered nor closed")
+        .expect("read the refusal");
+    assert_eq!(
+        String::from_utf8_lossy(&refusal),
+        String::from_utf8_lossy(CONNECTION_CAP_REFUSAL),
+        "the peer over the cap must be told why in memcached's own vocabulary, then closed"
+    );
+
+    // Releasing one admitted connection frees exactly one slot. The server notices the close
+    // asynchronously, so retry until it does rather than sleeping a guessed interval.
+    drop(held.pop().expect("one held connection"));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let mut peer = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect after freeing a slot");
+        let reply = served(&mut peer).await;
+        if reply != CONNECTION_CAP_REFUSAL {
+            assert!(
+                reply.starts_with(b"SERVER_ERROR"),
+                "the freed slot answered {:?}",
+                String::from_utf8_lossy(&reply)
+            );
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the freed slot was never reused — the permit is not being released"
+        );
+        tokio::task::yield_now().await;
+    }
+}
+
+/// `src/server/memcached/mod.rs::IDLE_BETWEEN_COMMANDS_TIMEOUT`.
+const IDLE_BETWEEN_COMMANDS_TIMEOUT: Duration = Duration::from_secs(120);
+
+#[tokio::test]
+async fn an_answered_peer_that_goes_quiet_is_closed_at_the_idle_bound() {
+    // The idle bound driven to expiry, not only shown to outlast the first one. It has no
+    // override, so this test waits the real two minutes. Remove the deadline around the idle
+    // read and this connection is still open when the assertion window ends.
+    let state = new_state().await;
+    let port = start_server(&state).await;
+
+    let mut peer = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connect");
+    let reply = served(&mut peer).await;
+    assert!(
+        !reply.is_empty(),
+        "expected a reply to the first command, proving the peer is established"
+    );
+
+    let started = std::time::Instant::now();
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(
+        IDLE_BETWEEN_COMMANDS_TIMEOUT * 2,
+        peer.read_to_end(&mut rest),
+    )
+    .await;
+    let elapsed = started.elapsed();
+    assert!(
+        read.is_ok(),
+        "an established peer idle for {}s was still open — the idle deadline is not being applied",
+        (IDLE_BETWEEN_COMMANDS_TIMEOUT * 2).as_secs()
+    );
+    read.unwrap().expect("read to EOF");
+    assert!(
+        rest.is_empty(),
+        "an idle close writes nothing: {:?}",
+        String::from_utf8_lossy(&rest)
+    );
+    assert!(
+        elapsed >= IDLE_BETWEEN_COMMANDS_TIMEOUT / 2,
+        "closed after only {}ms — that is not the 120s idle bound",
+        elapsed.as_millis()
+    );
+}

@@ -12,6 +12,15 @@ is `#[ignore]`d and both **fail** rather than skip when the binaries are absent 
 `SKIPPED` and returned `Ok(())` until September 2026, a silent pass, which is what held this at
 Experimental.
 
+Every write verb rests on two more clients, `tests/server/memcached/python_clients_test.rs`:
+**pymemcache** and **python-memcached**, pure-Python clients with their own framers, neither
+sharing a line with the other, with libmemcached or with `protocol.rs`. Each runs one session
+through every verb the server implements — get, multi-get, gets, set, add, replace, append,
+prepend, cas, delete, incr, decr, touch, stats, flush_all, and version and quit (pymemcache) —
+and the test records the verbs the server decoded, so a client that substituted one verb for
+another fails. Both sessions cross a recording relay and Wireshark's memcache dissector reads
+them.
+
 Still unproven: the binary protocol and the meta commands (`mg`/`ms`/`md`), neither of which is
 implemented, so no client has been pointed at them.
 
@@ -217,14 +226,17 @@ would be dead code — the `svn`/`PrivilegedPort(3690)` mistake.
 
 `max_inbound_bytes` is declared as `protocol::MAX_VALUE_LEN` (1 MiB, upstream's default item
 size). It is the only length in the text protocol a peer chooses — every other unit is one
-CRLF-terminated line under `MAX_COMMAND_LINE` (8 KiB), and a longer line is `CLIENT_ERROR`'d
-and dropped as it arrives. The check is on the `<bytes>` the storage command **declares**,
+CRLF-terminated line of at most `MAX_COMMAND_LINE` (8 KiB). A longer line is answered
+`CLIENT_ERROR line too long` and the connection closes, as upstream does — as soon as the
+buffered bytes pass the bound without a CRLF, or when the CRLF is found past it. It used to drop
+what it had buffered and carry on reading, so the tail of the over-long line was parsed as the
+next command (`command_line_bound_test.rs`). The check is on the `<bytes>` the storage command **declares**,
 before any of the data block is buffered, so `set k 0 0 4000000000` costs its header line.
 
-`MAX_BUFFERED` (`MAX_VALUE_LEN + MAX_COMMAND_LINE + 16`) is the backstop on the read buffer
-itself, for a peer that never completes a frame; it answers `SERVER_ERROR command too large`,
-closes, and logs `decision=fail_closed_buffer_too_large`. With both checks in front of it,
-nothing reaches it today.
+There is no separate cap on the read buffer: with both checks in the parser, a buffer can hold at
+most one storage header of `MAX_COMMAND_LINE` plus its `MAX_VALUE_LEN` data block and CRLF
+before the parser either completes the frame or refuses it. (A `MAX_BUFFERED` backstop that
+nothing could reach was removed.)
 
 `tests/server/memcached/inbound_limit_test.rs` drives the bound from the wire: a `set` of
 exactly `MAX_VALUE_LEN` reaches the model, `MAX_VALUE_LEN + 1` is refused with no model call
@@ -242,7 +254,7 @@ more. It now declares both halves; the constants and the reasoning live beside t
 |---|---|---|
 | `FIRST_COMMAND_READ_TIMEOUT` | 30s | The text protocol is client-speaks-first with no greeting; every real client issues a command immediately. |
 | `IDLE_BETWEEN_COMMANDS_TIMEOUT` | 120s | The shortest of the eighteen, because memcached has no session: every command is independent, the server holds nothing on a client's behalf, and a closed connection costs a pooling client one transparent reconnect. Real memcached's optional `-o idle_timeout` refuses to be set below 30 seconds, which is the protocol's own statement about how short is too short; two minutes is generous against that. |
-| `MAX_CONNECTIONS` | 256 | Each connection may buffer up to `MAX_BUFFERED`. Refusal: **`SERVER_ERROR too many connections`** — the text protocol's one way to say the server failed, already used here for the over-long-command case. No client can read it as a cache hit, a stored value or a successful delete, which is what makes it safe to send to a peer that has not spoken. |
+| `MAX_CONNECTIONS` | 256 | Each connection may buffer one storage frame. Refusal: **`SERVER_ERROR too many connections`** — the text protocol's one way to say the server failed, already used here for the over-long-command case. No client can read it as a cache hit, a stored value or a successful delete, which is what makes it safe to send to a peer that has not spoken. |
 
 **NetGet's own memcached client (`src/client/memcached/`) is a peer these bounds can close.**
 It sends nothing until the model or the operator asks for something — a dashboard-created
@@ -257,6 +269,10 @@ every deadline here, so an answer that takes minutes can never close the connect
 answer for. That is the `.connectionless()` lesson in the project `AGENTS.md` read in reverse:
 TFTP evicted live transfers because "idle" was measured wrongly.
 
+`tests/server/memcached/connection_bounds_test.rs` drives all three from the wire: the
+first-command deadline, the longer idle deadline (that it outlasts the first, and that it
+expires, after the real two minutes), and the cap — 256 connections each served, the
+257th read `SERVER_ERROR too many connections` then EOF, and a freed slot served again.
 `tests/tcp_server_bounds_ratchet_test.rs` fails the build if either bound is removed;
 `tests/accept_bounded_test.rs` drives the shared helper, including the guarantee that a busy
 connection is never reported as idle.

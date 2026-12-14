@@ -73,7 +73,8 @@ separately.
 ## Layer 3 — a real, independent client (`real_client_test.rs`)
 
 **libmemcached 1.0.18** (`brew install libmemcached`; BSD-3, invoked as subprocesses, never
-linked). This is the only peer here that NetGet did not write.
+linked). One of the three peers here that NetGet did not write; the two Python clients are
+Layer 3b.
 
 `memcat` is a good oracle precisely because it trusts the `VALUE` header: it reads exactly the
 declared number of bytes, so a byte count that disagrees with the payload shows up as empty or
@@ -91,6 +92,21 @@ pass, and Memcached's `Beta` rating would then rest on nothing. Install with
 `brew install libmemcached` or `apt-get install -y libmemcached-tools`. These use `expect_at_least` rather than `expect_calls` because libmemcached opens
 connections and issues probe commands at its own discretion.
 
+## Layer 3b — two more independent clients (`python_clients_test.rs`)
+
+pymemcache 4 and python-memcached 1.62, run as `python3 -I tests/server/memcached/python_clients.py
+<port> <client>`, each through one session of every verb the server implements (the list is in
+`src/server/memcached/AGENTS.md`). The mock answers from what the server decoded: a store is
+`STORED` only when the data block is exactly `data-<key>` and the event's `bytes` agrees, `gets`
+carries cas_unique 4242 and `cas` succeeds only with it, the counter is 10 before each incr or
+decr, and the key `missing` is a miss everywhere. The verbs each client caused are recorded from
+the events and every one is required, so python-memcached quietly turning `cas` into `set` (it
+does when it holds no unique) would fail. Both sessions are replayed into Wireshark's memcache
+dissector. Fails when either library is missing (`python3 -m pip install 'pymemcache==4.*'
+python-memcached==1.62`).
+
+LLM calls: 1 startup + 21 (pymemcache) + 18 (python-memcached) = 40, mocked.
+
 ## Layer 4 — the declared inbound bound (`inbound_limit_test.rs`)
 
 `max_inbound_bytes` is `protocol::MAX_VALUE_LEN`. One in-process server, a mock model that
@@ -103,6 +119,38 @@ model. Verified by removing the `bytes > MAX_VALUE_LEN` check in `parse_storage`
 
 LLM calls: 2 (mocked, uncounted by `expect_*`).
 
+## Layer 5 — the line and key bounds (`command_line_bound_test.rs`)
+
+No model (dead endpoint, so a command that reaches it is answered `SERVER_ERROR`). A `get` line
+of exactly `MAX_COMMAND_LINE` bytes is served and the session continues; one byte more, with its
+CRLF, reads exactly one `CLIENT_ERROR line too long` and EOF; an unterminated line past the bound
+is refused before its CRLF is ever sent, and the `version` that follows it on the same line is
+never answered. `MAX_KEY_LEN` is pinned on both sides for a retrieval and a storage key.
+
+Verified by removal, with both line checks lifted in one run: the unterminated case and the
+one-byte-over case both fail.
+
+## Layer 6 — the connection cap (`connection_bounds_test.rs`)
+
+Besides the two read deadlines, `the_connection_past_the_cap_is_refused_in_memcached_vocabulary_and_the_slot_comes_back`
+fills `MAX_CONNECTIONS` (256) with connections that have each been answered, so no sleep guesses
+when the accept loop has caught up; the 257th reads `SERVER_ERROR too many connections` and EOF,
+and after one is dropped a new connection is served (polled, not slept).
+`an_answered_peer_that_goes_quiet_is_closed_at_the_idle_bound` drives
+`IDLE_BETWEEN_COMMANDS_TIMEOUT` to expiry: one answered command, then EOF with nothing written,
+no sooner than a minute and within four. The bound has no override, so this test waits the real
+two minutes and is the slowest in the suite.
+
+Verified by removal: with the cap lifted the cap test fails; with the idle deadline multiplied
+a thousandfold the idle test fails after 240 s.
+
+## Also here
+
+`llm_failure_test.rs` (`test_memcached_answers_server_error_when_llm_fails`): a backend failure is
+answered `SERVER_ERROR`, never a hit or a miss. `peer_inject_test.rs`
+(`injected_memcached_action_reaches_raw_socket_and_close_sends_eof`): an action injected from the
+dashboard reaches the raw socket, and a close sends EOF.
+
 ## Not tested, because not implemented
 
 The binary protocol (deprecated upstream in 1.6, 2020), the meta commands (`mg`/`ms`/`md`),
@@ -112,6 +160,5 @@ nothing expires, because nothing is stored — there is no test asserting expiry
 ## Running
 
 ```bash
-CARGO_TARGET_DIR=/tmp/tgt ./cargo-isolated.sh test --no-default-features --features memcached \
-    --test server -- server::memcached --test-threads=100
+./cargo-isolated.sh test --test server -- server::memcached:: --test-threads=100
 ```

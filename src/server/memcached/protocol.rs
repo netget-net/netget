@@ -9,10 +9,14 @@
 //! Scope is the text protocol, as advised: the binary protocol was deprecated in memcached
 //! 1.6 (2020) and is no longer documented in upstream `protocol.txt`.
 
-/// Longest command line accepted before the connection is failed.
+/// Longest command line accepted, CRLF excluded. A longer one closes the connection.
 ///
 /// Real memcached caps the key at 250 bytes and the whole command line well below this; a
-/// line this long is a client bug or an attack, not a request.
+/// line this long is a client bug or an attack, not a request. It is held on both sides of the
+/// line's end: before the CRLF has arrived (the bytes so far already exceed it) and after (a
+/// line that arrived whole in one read is no shorter for it). It used to be checked only on the
+/// first, so a line up to two read chunks long was accepted whenever its CRLF came in the same
+/// read that crossed the bound.
 pub const MAX_COMMAND_LINE: usize = 8 * 1024;
 
 /// Upstream memcached's key limit (`KEY_MAX_LENGTH`).
@@ -108,11 +112,11 @@ pub enum Parsed {
     /// The command line was malformed in a way that makes resynchronising impossible: the
     /// caller must reply and then **close the connection**.
     ///
-    /// This is only reachable from a storage command whose `<bytes>` count is missing,
-    /// unparseable, or larger than `MAX_VALUE_LEN`. Every other malformed command is
-    /// self-delimiting (one CRLF-terminated line), so the parser can skip it and carry on;
-    /// a storage command whose length is unknown or unbufferable has no such boundary, and
-    /// guessing one would put the peer's payload back on the command path.
+    /// Reachable from a storage command whose `<bytes>` count is missing, unparseable, or
+    /// larger than `MAX_VALUE_LEN`, and from a command line longer than [`MAX_COMMAND_LINE`].
+    /// Every other malformed command is self-delimiting (one CRLF-terminated line), so the
+    /// parser can skip it and carry on; these have no such boundary, and guessing one would put
+    /// the peer's bytes back on the command path.
     ///
     /// `too_large` separates the one fatal case that is a *size* refusal — a declared
     /// `<bytes>` over [`MAX_VALUE_LEN`] — from a length that is missing or not a number. The
@@ -133,15 +137,30 @@ pub enum Parsed {
 ///   is authoritative: the data block may itself contain `\r\n`, so scanning for a delimiter
 ///   instead of counting is the classic memcached implementation bug.
 pub fn parse_command(buffer: &[u8]) -> Parsed {
+    // An over-long line is `Fatal`, not `Invalid`: its end has not been found (or was found
+    // past the bound), so there is no boundary to resume at. Dropping what had arrived and
+    // carrying on — which this did — parsed the rest of the same line as the next command.
+    // Upstream memcached answers `CLIENT_ERROR line too long` and closes, as this does.
     let Some(line_end) = find_crlf(buffer) else {
-        if buffer.len() > MAX_COMMAND_LINE {
-            return Parsed::Invalid {
-                message: format!("command line exceeds {} bytes", MAX_COMMAND_LINE),
-                consumed: buffer.len(),
+        // A trailing CR may be the first half of the terminator; it is not part of the line.
+        let line_so_far = buffer.len() - usize::from(buffer.last() == Some(&b'\r'));
+        if line_so_far > MAX_COMMAND_LINE {
+            return Parsed::Fatal {
+                message: format!("line too long: over {} bytes", MAX_COMMAND_LINE),
+                too_large: false,
             };
         }
         return Parsed::Incomplete;
     };
+    if line_end > MAX_COMMAND_LINE {
+        return Parsed::Fatal {
+            message: format!(
+                "line too long: {} bytes, maximum is {}",
+                line_end, MAX_COMMAND_LINE
+            ),
+            too_large: false,
+        };
+    }
 
     let line_bytes = &buffer[..line_end];
     let header_len = line_end + 2;
