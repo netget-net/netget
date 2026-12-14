@@ -533,3 +533,10 @@ path = "fuzz_targets/websocket_session.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "telnet_lines"
+path = "fuzz_targets/telnet_lines.rs"
+test = false
+doc = false
+bench = false

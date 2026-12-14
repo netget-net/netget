@@ -2122,6 +2122,38 @@ write("websocket_session", "rsv1_on_continuation",
 write("websocket_session", "unmasked_frame",
       ws_head() + bytes([0x81, 0x05]) + b"hello")
 
+# --- telnet_lines: the telnet server's IAC stripping and line framing ------------------
+# The first byte of every seed picks how the reads split the rest (fuzz_targets/telnet_lines.rs).
+T_IAC, T_SB, T_SE, T_WILL, T_DO, T_NOP = 255, 250, 240, 251, 253, 241
+# What `telnet -- host -port` (GNU inetutils 2.8) opens with, then two typed lines.
+write("telnet_lines", "inetutils_preamble",
+      b"\x07" + bytes([T_IAC, T_DO, 3, T_IAC, T_WILL, 24, T_IAC, T_WILL, 31, T_IAC, T_WILL, 32,
+                       T_IAC, T_WILL, 33, T_IAC, T_WILL, 34, T_IAC, T_WILL, 39, T_IAC, T_DO, 5,
+                       T_IAC, T_WILL, 35]) + b"hello\r\nquit\r\n")
+# PuTTY's plink: a different option set, and bare LF line ends.
+write("telnet_lines", "plink_preamble",
+      b"\x13" + bytes([T_IAC, T_WILL, 31, T_IAC, T_WILL, 32, T_IAC, T_WILL, 24, T_IAC, T_WILL, 39,
+                       T_IAC, T_DO, 1, T_IAC, T_WILL, 3, T_IAC, T_DO, 3]) + b"hello\nquit\n")
+# A subnegotiation whose payload holds 0x0A, and IAC DO NAOCRD, whose option byte is 0x0A.
+write("telnet_lines", "newline_inside_negotiation",
+      b"\x01" + bytes([T_IAC, T_DO, 10, T_IAC, T_SB, 24, 0]) + b"x\ny"
+      + bytes([T_IAC, T_SE]) + b"line\r\n")
+# The nesting bomb: ten thousand IAC SB openers and never an IAC SE, then a line.
+write("telnet_lines", "subnegotiation_nesting_bomb",
+      b"\x05" + bytes([T_IAC, T_SB, 24]) * 10000 + b"lost\r\n")
+# Escaped 0xFF data bytes, and IAC NOP between every data byte.
+write("telnet_lines", "iac_iac_run", b"\x02" + bytes([T_IAC, T_IAC]) * 3000 + b"\r\n")
+write("telnet_lines", "iac_nop_between_bytes",
+      b"\x03" + b"".join(bytes([c, T_IAC, T_NOP]) for c in b"interleaved") + b"\r\n")
+# NVT's bare carriage return is CR NUL; telnet(1) sends it for a `\r` in its input.
+write("telnet_lines", "cr_nul_runs", b"\x09" + b"a\r\x00b\r\x00\r\n" + b"\r\x00" * 2000 + b"\n")
+# The bound itself, and one byte past it, with CRLF and with a bare LF.
+write("telnet_lines", "line_at_bound", b"\x0b" + b"A" * 8192 + b"\r\nnext\r\n")
+write("telnet_lines", "line_past_bound", b"\x0d" + b"A" * 8193 + b"\r\n")
+write("telnet_lines", "line_past_bound_lf", b"\x11" + b"A" * 8193 + b"\n")
+write("telnet_lines", "unterminated_past_bound", b"\x17" + b"A" * 12289)
+write("telnet_lines", "final_line_without_newline", b"\x1d" + b"bye\r")
+
 total = sum(len(files) for _, _, files in os.walk(CORPUS))
 print("seeded %d corpus files across %d targets" %
       (total, len(os.listdir(CORPUS))))
