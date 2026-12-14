@@ -424,9 +424,13 @@ impl ServerRegistry {
             crate::server::minecraft::actions::MinecraftProtocol::new(),
         ));
         #[cfg(not(target_arch = "wasm32"))]
-        self.register(Arc::new(crate::server::chromecast::actions::ChromecastProtocol::new()));
+        self.register(Arc::new(
+            crate::server::chromecast::actions::ChromecastProtocol::new(),
+        ));
         #[cfg(not(target_arch = "wasm32"))]
-        self.register(Arc::new(crate::server::icecast::actions::IcecastProtocol::new()));
+        self.register(Arc::new(
+            crate::server::icecast::actions::IcecastProtocol::new(),
+        ));
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::mpd::actions::MpdProtocol::new()));
         #[cfg(not(target_arch = "wasm32"))]
