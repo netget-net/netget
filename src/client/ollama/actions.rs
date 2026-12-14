@@ -143,11 +143,11 @@ impl Protocol for OllamaClientProtocol {
                 log_template: None,
             },
             ActionDefinition {
-                name: "list_models".to_string(),
+                name: "ollama_list_models".to_string(),
                 description: "List available models from Ollama".to_string(),
                 parameters: vec![],
                 example: json!({
-                    "type": "list_models"
+                    "type": "ollama_list_models"
                 }),
                 log_template: None,
             },
@@ -448,8 +448,8 @@ impl Client for OllamaClientProtocol {
                     }),
                 })
             }
-            "list_models" => Ok(ClientActionResult::Custom {
-                name: "list_models".to_string(),
+            "ollama_list_models" => Ok(ClientActionResult::Custom {
+                name: "ollama_list_models".to_string(),
                 data: json!({}),
             }),
             "wait_for_more" => Ok(ClientActionResult::WaitForMore),

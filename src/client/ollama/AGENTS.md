@@ -132,10 +132,10 @@ Parameters:
    }
    ```
 
-3. **`list_models`**
+3. **`ollama_list_models`**
    ```json
    {
-     "type": "list_models"
+     "type": "ollama_list_models"
    }
    ```
 
@@ -346,7 +346,7 @@ replaces the old 5s "has the client been removed yet" poll.
 
 Both the connected-event path and injected commands go through one
 `OllamaClientImpl::apply_action`, which maps every `Custom` result to its request function
-(`send_generate_request`, `send_chat_request`, `generate_embeddings`, `list_models`). Before
+(`send_generate_request`, `send_chat_request`, `generate_embeddings`, `ollama_list_models`). Before
 this, the connected-event handler discarded the LLM's actions entirely - it logged "ready
 after connect event" and never called `make_generate_request`.
 
