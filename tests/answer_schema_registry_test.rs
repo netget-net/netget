@@ -48,7 +48,7 @@ use serde_json::{json, Value};
 /// registries, each counted once per action. The schema follows the example there, so each
 /// one is a field the schema leaves untyped or cannot require. May only go down: fix the
 /// declaration or the example and lower this to the count the failure message prints.
-const DECLARATION_DISAGREEMENTS_BASELINE: usize = usize::MAX;
+const DECLARATION_DISAGREEMENTS_BASELINE: usize = 3;
 
 fn action(name: &str, parameters: Vec<(&str, &str, bool)>, example: Value) -> ActionDefinition {
     ActionDefinition {
@@ -105,17 +105,37 @@ fn client_offer(
     offered
 }
 
-/// An example answer as the envelope the parser reads: a single action object, an array of
-/// them, or an envelope already.
+/// An example answer as the envelope the model writes under the schema, read the way
+/// `ActionResponse::from_str` reads a reply: a single action object (one with a `type`,
+/// whatever other fields it has — OpenFlow's flow_mod carries an `actions` list of its own), an
+/// array of them, `{}` for nothing, or an envelope already. An item named after a tool goes
+/// under `tools`, where the parser moves it: the CouchDB client's `list_databases` action has
+/// the SQLite tool's name, so it is run as that tool and never reaches the client.
 fn as_envelope(example: &Value) -> Value {
-    match example {
-        Value::Array(items) => json!({ "actions": items }),
+    let items: Vec<Value> = match example {
+        Value::Array(items) => items.clone(),
+        Value::Object(map) if map.contains_key("type") => vec![example.clone()],
+        Value::Object(map) if map.is_empty() => Vec::new(),
         Value::Object(map) if map.contains_key("actions") || map.contains_key("tools") => {
-            let mut envelope = map.clone();
-            envelope.entry("actions").or_insert_with(|| json!([]));
-            Value::Object(envelope)
+            let mut items: Vec<Value> = Vec::new();
+            for key in ["tools", "actions"] {
+                if let Some(Value::Array(list)) = map.get(key) {
+                    items.extend(list.iter().cloned());
+                }
+            }
+            items
         }
-        other => json!({ "actions": [other] }),
+        other => vec![other.clone()],
+    };
+    let (tools, actions): (Vec<Value>, Vec<Value>) = items.into_iter().partition(|item| {
+        item.get("type")
+            .and_then(Value::as_str)
+            .is_some_and(netget::llm::actions::tools::is_tool_name)
+    });
+    if tools.is_empty() {
+        json!({ "actions": actions })
+    } else {
+        json!({ "tools": tools, "actions": actions })
     }
 }
 
@@ -191,7 +211,8 @@ impl Walk {
         for example in examples {
             self.examples += 1;
             let answer = as_envelope(&example);
-            if let Err(errors) = validator.validate(&answer) {
+            let result = validator.validate(&answer);
+            if let Err(errors) = result {
                 let why: Vec<String> = errors.take(2).map(|e| e.to_string()).collect();
                 self.offenders.push(format!(
                     "{label}: the schema refuses the event's example answer {example} ({})",

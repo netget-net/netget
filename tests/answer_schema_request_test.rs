@@ -72,11 +72,17 @@ async fn state_for(
     (state, rx)
 }
 
+/// Start an HTTP server; its id, its address, and its status stream (what its model client
+/// narrates: the server is given a client carrying this channel, not the state's).
 async fn start_http(
     state: &AppState,
     answer_schema: Option<bool>,
-) -> (ServerId, std::net::SocketAddr) {
-    let (tx, _rx) = mpsc::unbounded_channel();
+) -> (
+    ServerId,
+    std::net::SocketAddr,
+    mpsc::UnboundedReceiver<String>,
+) {
+    let (tx, rx) = mpsc::unbounded_channel();
     let id = ServerForm {
         protocol: "http".to_string(),
         port: Some(0),
@@ -89,7 +95,7 @@ async fn start_http(
     .expect("http server starts");
     for _ in 0..300 {
         if let Some(addr) = state.get_server(id).await.and_then(|s| s.local_addr) {
-            return (id, addr);
+            return (id, addr, rx);
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -153,7 +159,7 @@ async fn a_server_event_sends_ollama_the_schema_of_its_offer_and_nothing_when_of
     // On for the process: the request carries the schema of the HTTP event's offer.
     let mock = MockOllamaServer::start(http_mock()).await.expect("mock");
     let (state, _lines) = state_for(&mock, true).await;
-    let (id, addr) = start_http(&state, None).await;
+    let (id, addr, _status) = start_http(&state, None).await;
     assert_eq!(get(addr, "/").await, 200);
     let sent = formats(&mock);
     assert_eq!(sent.len(), 1, "one event, one request: {sent:?}");
@@ -207,8 +213,8 @@ async fn a_server_event_sends_ollama_the_schema_of_its_offer_and_nothing_when_of
     // Off for the process: nothing is sent — and an instance may turn it on for itself.
     let mock = MockOllamaServer::start(http_mock()).await.expect("mock");
     let (state, _lines) = state_for(&mock, false).await;
-    let (_plain, plain_addr) = start_http(&state, None).await;
-    let (_own, own_addr) = start_http(&state, Some(true)).await;
+    let (_plain, plain_addr, _plain_status) = start_http(&state, None).await;
+    let (_own, own_addr, _own_status) = start_http(&state, Some(true)).await;
     assert_eq!(get(plain_addr, "/").await, 200);
     assert_eq!(
         formats(&mock),
@@ -237,8 +243,8 @@ async fn a_server_event_sends_ollama_the_schema_of_its_offer_and_nothing_when_of
 async fn an_endpoint_that_refuses_the_schema_is_asked_without_it_and_not_offered_one_again() {
     let mock = MockOllamaServer::start(http_mock()).await.expect("mock");
     mock.refuse_answer_schema();
-    let (state, mut lines) = state_for(&mock, true).await;
-    let (_id, addr) = start_http(&state, None).await;
+    let (state, _client_lines) = state_for(&mock, true).await;
+    let (_id, addr, mut lines) = start_http(&state, None).await;
 
     // The first event: refused with the schema, answered without it.
     assert_eq!(get(addr, "/one").await, 200, "the event is still answered");
