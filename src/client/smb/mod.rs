@@ -545,7 +545,7 @@ impl SmbClient {
                                     };
 
                                 info!("SMB client {} read {} bytes from {}", client_id, size, path);
-                                detail = format!("read_file {path:?}: {size} bytes read");
+                                detail = format!("smb_read_file {path:?}: {size} bytes read");
 
                                 let event = Event::new(
                                     &SMB_CLIENT_FILE_READ_EVENT,
@@ -563,14 +563,14 @@ impl SmbClient {
                                 .await?;
                             }
                             Err(e) => {
-                                error!("SMB client {} read_file error: {}", client_id, e);
-                                detail = format!("read_file {path:?} failed: {e}");
+                                error!("SMB client {} smb_read_file error: {}", client_id, e);
+                                detail = format!("smb_read_file {path:?} failed: {e}");
                                 failure = Some(e.to_string());
                                 let error_event = Event::new(
                                     &SMB_CLIENT_ERROR_EVENT,
                                     serde_json::json!({
                                         "error": e.to_string(),
-                                        "operation": "read_file",
+                                        "operation": "smb_read_file",
                                     }),
                                 );
 

@@ -319,8 +319,8 @@ async fn command_loop(
 /// task or on its own.
 /// How many LLM turns one action -> response-event -> action chain may take.
 ///
-/// The cycle is real: `create_database` raises `couchdb_response_received`, whose answer may be
-/// another `create_database`. Executing that answer -- which this client did not used to do on
+/// The cycle is real: `couchdb_create_database` raises `couchdb_response_received`, whose answer may be
+/// another `couchdb_create_database`. Executing that answer -- which this client did not used to do on
 /// the deferred path -- is what makes the recursion possible, so it is bounded rather than cut.
 const MAX_FOLLOWUP_DEPTH: u8 = 6;
 
@@ -438,7 +438,7 @@ fn execute_couchdb_action<'a>(
             .ok_or_else(|| anyhow::anyhow!("Missing action type"))?;
 
         match action_type {
-            "create_database" => {
+            "couchdb_create_database" => {
                 let db_name = action
                     .get("database")
                     .and_then(|v| v.as_str())
@@ -452,7 +452,7 @@ fn execute_couchdb_action<'a>(
                         console_info!(status_tx, "Database {} created successfully", db_name);
                         send_response_event(
                             client_id,
-                            "create_database",
+                            "couchdb_create_database",
                             true,
                             serde_json::json!({"database": db_name}),
                             None,
@@ -469,7 +469,7 @@ fn execute_couchdb_action<'a>(
                         console_error!(status_tx, "Failed to create database {}: {}", db_name, e);
                         send_response_event(
                             client_id,
-                            "create_database",
+                            "couchdb_create_database",
                             false,
                             serde_json::json!({}),
                             Some(format!("{}", e)),
@@ -485,7 +485,7 @@ fn execute_couchdb_action<'a>(
                 };
                 return Ok(actions);
             }
-            "delete_database" => {
+            "couchdb_delete_database" => {
                 let db_name = action
                     .get("database")
                     .and_then(|v| v.as_str())
@@ -499,7 +499,7 @@ fn execute_couchdb_action<'a>(
                         console_info!(status_tx, "Database {} deleted successfully", db_name);
                         return Ok(send_response_event(
                             client_id,
-                            "delete_database",
+                            "couchdb_delete_database",
                             true,
                             serde_json::json!({"database": db_name}),
                             None,
@@ -516,7 +516,7 @@ fn execute_couchdb_action<'a>(
                         console_error!(status_tx, "Failed to delete database {}: {}", db_name, e);
                         return Ok(send_response_event(
                             client_id,
-                            "delete_database",
+                            "couchdb_delete_database",
                             false,
                             serde_json::json!({}),
                             Some(format!("{}", e)),
@@ -531,7 +531,7 @@ fn execute_couchdb_action<'a>(
                     }
                 }
             }
-            "list_databases" => {
+            "couchdb_list_databases" => {
                 console_info!(status_tx, "Listing all databases");
 
                 let couch = client.lock().await.clone();
@@ -540,7 +540,7 @@ fn execute_couchdb_action<'a>(
                         console_info!(status_tx, "Found {} databases", dbs.len());
                         return Ok(send_response_event(
                             client_id,
-                            "list_databases",
+                            "couchdb_list_databases",
                             true,
                             serde_json::json!({"databases": dbs}),
                             None,
@@ -557,7 +557,7 @@ fn execute_couchdb_action<'a>(
                         console_error!(status_tx, "Failed to list databases: {}", e);
                         return Ok(send_response_event(
                             client_id,
-                            "list_databases",
+                            "couchdb_list_databases",
                             false,
                             serde_json::json!({}),
                             Some(format!("{}", e)),
