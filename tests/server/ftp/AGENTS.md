@@ -2,7 +2,7 @@
 
 ## Test Strategy
 
-Black-box: two independent real clients (python3's `ftplib`, curl) for the Beta evidence, and
+Black-box: two independent real clients (python3's `ftplib`, curl) for the Stable evidence, and
 raw TCP sockets for the bounds and failure paths a real client will not produce on demand.
 
 ## LLM Call Budget
@@ -53,7 +53,7 @@ All tests use mock LLM responses via `.with_mock()` builder:
 ./cargo-isolated.sh test --test server -- server::ftp:: --test-threads=100
 ```
 
-## `real_client_test.rs` — the Beta evidence
+## `real_client_test.rs` — the two-client evidence (Stable condition 1)
 
 | Test | Client | LLM calls |
 |---|---|---|

@@ -404,7 +404,7 @@ impl Protocol for FtpProtocol {
         };
 
         ProtocolMetadataV2::builder()
-            .state(DevelopmentState::Beta)
+            .state(DevelopmentState::Stable)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(21))
             .well_known_port(21)
             .implementation(
@@ -428,11 +428,13 @@ impl Protocol for FtpProtocol {
                  curl --ssl-reqd and ftplib.FTP_TLS, over implicit FTPS with curl ftps:// and \
                  an FTP_TLS subclass wrapping the socket at connect, and across CCC with \
                  curl --ftp-ssl-ccc (active and passive) and FTP_TLS.ccc(). The pcap oracle \
-                 reads ftplib's plain control connection. data_connection_test.rs and \
-                 ftps_test.rs hold each bound from both sides.",
+                 reads ftplib's plain control connection. data_connection_test.rs, \
+                 connection_bounds_test.rs, transfer_control_test.rs and ftps_test.rs hold \
+                 each bound from both sides, each verified by removal. Fuzzed by \
+                 fuzz/fuzz_targets/ftp_control.rs.",
             )
             .notes(
-                "Beta for the surface it implements, which is RFC 959 stream mode, file \
+                "Stable for the surface it implements, which is RFC 959 stream mode, file \
                  structure, types A and I, with RFC 2428's EPSV/EPRT, RFC 3659's REST STREAM \
                  and RFC 4217's explicit FTPS and CCC (allow_ccc, off by default), plus \
                  implicit FTPS (implicit_tls; its port 990 is named explicitly, the default \

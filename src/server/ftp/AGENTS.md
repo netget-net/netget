@@ -10,7 +10,7 @@ handler — script, static or LLM. There is no filesystem behind it: the handler
 listings and file contents (text, or binary as hex), and an upload is handed to the handler,
 never written to disk.
 
-**Status**: Beta (see "Maturity" at the foot)
+**Status**: Stable (see "Maturity" at the foot)
 **Port**: 21 (privileged — `privilege_requirement` is `PrivilegedPort(21)`). Implicit FTPS's
 registered port is 990 (`ftps`); it is not a default, because `well_known_port` is one port per
 protocol and is resolved before startup parameters are read — start an `implicit_tls` server
@@ -469,7 +469,32 @@ the regression test fail. `tests/tcp_server_bounds_ratchet_test.rs` fails the bu
 is removed from the source, and `tests/accept_bounded_test.rs` covers the shared cap mechanism
 itself, including that a busy connection is never reported as idle.
 
-## Maturity: Beta
+## Maturity: the six conditions
+
+The root `AGENTS.md` defines `Stable` as six conditions. Re-derived against source on
+14 December 2026 rather than inherited. **The rating covers the surface this server
+implements** — the verbs under "What the server answers itself" and the handler's verbs listed
+below: stream mode, file structure, types A and I, RFC 2428's extended commands, RFC 3659's
+`REST STREAM`, `SIZE`, `MDTM` and `MLSD`, RFC 4217's explicit FTPS and `CCC`, and implicit FTPS.
+`MODE`s other than stream, `STRU`s other than file, `TYPE E`, and storage of any kind are not
+claimed.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes** — python3's stdlib `ftplib` and curl's libcurl FTP, neither sharing code with the server (rustls, hand-written framing) or with each other; the verb-by-verb table is the header of `tests/server/ftp/real_client_test.rs` |
+| 2 | the pcap oracle is green over its wire traffic | **yes** — ftplib's clear-text control connection through the recording relay, success paths included; the FTPS sessions have no oracle reading (no TLS key log) |
+| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes** — `fuzz/fuzz_targets/ftp_control.rs` (the control-line framing, Telnet `IAC` handling and the server's own setup replies), built with `cargo fuzz build --dev -s none` and run 30 minutes clean (313 566 runs) on 14 December 2026; FTP has no nesting, so its corpus's `depth_bomb` (4 000 nested brackets around 1 000 `IAC SB` pairs in one `TYPE` line, then an `EPRT` of 3 000 delimiters) holds the line framing rather than a recursion, beside a line over `MAX_COMMAND_LINE` |
+| 4 | every declared bound has a test | **yes** — each bound in "Data-connection bounds" and "Connection bounds", on both sides of its number, verified on 14 December 2026 by removing it alone and watching its test fail |
+| 5 | both `AGENTS.md` files verified against source in this pass | **yes** — this file and `tests/server/ftp/AGENTS.md` |
+| 6 | no `#[ignore]`, no skip-when-missing gate | **yes** — `grep -rn '#\[ignore' tests/server/ftp/` is empty, and every real-client test fails when its client is absent |
+
+**What the pass found.** `CCC` was granted before any login, so an anonymous client could
+trade TLS for clear text before sending a credential; it is refused `530` until the handler
+has answered a login with `230`/`232` (RFC 4217 §15.3). `TYPE`'s `504` echoed the client's
+argument with its control characters. `MAX_TLS_RECORD` had no test. No client had sent `MODE`
+or `STRU`; both now do.
+
+### The evidence in detail
 
 Two independent clients complete real sessions in `tests/server/ftp/real_client_test.rs`, and
 every test fails rather than skips when its client is absent: python3's stdlib `ftplib` (login,
