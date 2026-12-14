@@ -191,7 +191,8 @@ Every bullet is CRITICAL unless it says otherwise. The document named in the tab
 - **Ratchets read the whole tree and new code trips them**; run the ones your change could
   touch (each is `tests/<name>.rs`, a module of the `ratchets` binary, run as
   `--test ratchets -- <name>::`; `docs/agents/testing.md` says what each catches):
-  `event_action_declarations_test`, `executable_examples_test`, `event_emit_sites_test`,
+  `event_action_declarations_test`, `executable_examples_test`, `reserved_action_names_test`,
+  `event_emit_sites_test`,
   `client_event_wiring_test`, `parameter_type_agreement_test`, `startup_param_drift_test`,
   `startup_param_defaults_test`, `history_batching_declaration_test`,
   `well_known_port_declaration_test`, `failure_mode_declaration_test`,
