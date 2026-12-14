@@ -148,11 +148,11 @@ Integration test file with:
 
 ```bash
 # Run helper tests (fast, no LLM required)
-./cargo-isolated.sh test --test tool_call_integration_test --features mysql
+./cargo-isolated.sh test --test cli --features mysql -- tool_call_integration_test::
 
 # Run integration tests (requires Ollama)
 # IMPORTANT: Use --test-threads=1 to avoid race conditions with Ollama
-./cargo-isolated.sh test --test tool_call_integration_test --features mysql -- --nocapture --test-threads=1
+./cargo-isolated.sh test --test cli --features mysql -- tool_call_integration_test:: --nocapture --test-threads=1
 ```
 
 **Note on Parallelization**: These tests must be run sequentially (`--test-threads=1`) because:
@@ -164,12 +164,12 @@ Integration test file with:
 
 ```bash
 # Schema reading test (COUNT query)
-./cargo-isolated.sh test --test tool_call_integration_test test_mysql_reads_schema_and_counts_records \
-    --features mysql -- --nocapture
+./cargo-isolated.sh test --test cli --features mysql -- \
+    test_mysql_reads_schema_and_counts_records --nocapture
 
 # Meta-prompt test
-./cargo-isolated.sh test --test tool_call_integration_test test_mysql_reads_instructions_from_file \
-    --features mysql -- --nocapture
+./cargo-isolated.sh test --test cli --features mysql -- \
+    test_mysql_reads_instructions_from_file --nocapture
 ```
 
 ### Prerequisites

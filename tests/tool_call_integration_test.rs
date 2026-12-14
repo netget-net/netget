@@ -3,8 +3,7 @@
 //! These tests demonstrate the LLM using tools (read_file, web_search) to gather
 //! information and use it in network protocol responses.
 
-#[allow(dead_code, unused_imports)]
-mod helpers;
+use crate::helpers;
 
 mod tool_call_integration_tests {
     use super::helpers::{start_netget_server, NetGetConfig};
@@ -12,7 +11,7 @@ mod tool_call_integration_tests {
     /// Test that MySQL server can read schema.sql and count records
     ///
     /// NOTE: This test requires a real LLM (Ollama) and is skipped by default.
-    /// Run with: USE_OLLAMA=1 cargo test --features mysql --test tool_call_integration_test
+    /// Run with: USE_OLLAMA=1 cargo test --features mysql --test cli -- tool_call_integration_test::
     #[tokio::test]
     async fn test_mysql_reads_schema_and_counts_records() {
         // Skip if USE_OLLAMA is not set
@@ -94,7 +93,7 @@ mod tool_call_integration_tests {
     /// Test that MySQL server can read its instructions from a file
     ///
     /// NOTE: This test requires a real LLM (Ollama) and is skipped by default.
-    /// Run with: USE_OLLAMA=1 cargo test --features mysql --test tool_call_integration_test
+    /// Run with: USE_OLLAMA=1 cargo test --features mysql --test cli -- tool_call_integration_test::
     #[tokio::test]
     async fn test_mysql_reads_instructions_from_file() {
         // Skip if USE_OLLAMA is not set

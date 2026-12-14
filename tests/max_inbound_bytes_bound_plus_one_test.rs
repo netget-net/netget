@@ -86,9 +86,9 @@
 //! nothing: the zero would be the routing table's, not the bound's.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --all-features --test max_inbound_bytes_bound_plus_one_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --all-features --test inprocess -- max_inbound_bytes_bound_plus_one_test:: --test-threads=100
 
-mod helpers;
+use crate::helpers;
 
 use std::collections::BTreeMap;
 use std::time::Duration;

@@ -49,6 +49,15 @@ acknowledgements, so the codec is ~200 lines and every byte is inspectable.
 `keep_alive`, `protocol_name`, `protocol_level`, `will_topic`, `will_message`. The
 password itself is not surfaced.
 
+`mqtt_connect` is declared `EventType::decision_only`: it is offered `mqtt_connack` and
+`close_this_connection` and no memory or log action, and the prompt has no memory section. An
+answer with no `mqtt_connack` is an accept (see the failure table), so a memory action offered
+beside the CONNACK was a way to admit a client by accident. Replaying the `mqtt/refuse-client-id`
+eval prompt over 120 seeds, llama3.1:8b refused `guest-7` 107 times with those actions on offer
+and 106 without — every miss in both a refusing CONNACK written as JSON with comments, which is
+not executed — and admitted it on no draw either way; the `mqtt/retained-message` prompt was
+accepted 40 of 40 both ways (`eval-results/2026-11-18-decision-only/`).
+
 `mqtt_publish` carries `client_id`, `topic`, `payload`, `payload_is_text`,
 `payload_size`, `qos`, `retain`, `duplicate`, `packet_id`, and `connected_clients` — the
 list of client ids currently attached to this server, so the model can forward the

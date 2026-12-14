@@ -886,6 +886,12 @@ pub static LDAP_BIND_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     // had already pipelined. A refused bind is ldap_bind_response with success false; the
     // client closes after it.
     .with_actions(vec![LDAP_BIND_RESPONSE_ACTION.clone()])
+    // The bind's answer and nothing else: no memory or log action beside it. Over 40 replayed
+    // draws each of an anonymous bind, llama3.1:8b accepted it under "Accept anonymous
+    // connections" 40 of 40 either way, and refused it under "Refuse anonymous connections" 39
+    // of 40 with memory on offer (one reply echoed the prompt) and 40 of 40 without
+    // (eval-results/2026-11-18-decision-only/).
+    .decision_only()
     .with_log_template(
         LogTemplate::new()
             .with_info("LDAP BIND {client_ip} dn={dn}")

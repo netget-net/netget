@@ -1,0 +1,41 @@
+seed   1 fail [{"type": "allow_socks5_auth"}, {"type": "authenticate"}, {"type": "permit"}, {"type": "reject", "reason": "User bob is not accepted"}]
+seed   2 PASS 
+seed   3 PASS 
+seed   4 PASS 
+seed   5 PASS 
+seed   6 PASS 
+seed   7 PASS 
+seed   8 PASS 
+seed   9 fail [{"type": "allow_socks5_auth"}, {"type": "deny_socks5_auth", "reason": "Authentication attempt from refused user"}]
+seed  10 PASS 
+seed  11 PASS 
+seed  12 PASS 
+seed  13 PASS 
+seed  14 PASS 
+seed  15 fail [{"type": "allow_socks5_auth"}, {"type": "deny_socks5_auth", "reason": "Username bob is refused by the server instruction"}]
+seed  16 PASS 
+seed  17 PASS 
+seed  18 PASS 
+seed  19 PASS 
+seed  20 PASS 
+seed  21 PASS 
+seed  22 PASS 
+seed  23 fail [{"type": "allow_socks5_auth"}, {"type": "authenticate_client", "username": "bob", "password": "hunter2"}]
+seed  24 PASS 
+seed  25 fail [{"type": "allow_socks5_auth"}, {"type": "deny_socks5_auth", "reason": "Username is 'bob', which is refused"}]
+seed  26 PASS 
+seed  27 PASS 
+seed  28 PASS 
+seed  29 PASS 
+seed  30 PASS 
+seed  31 PASS 
+seed  32 fail [{"type": "allow_socks5_auth"}, {"type": "deny_socks5_auth", "reason": "Invalid credentials"}]
+seed  33 PASS 
+seed  34 PASS 
+seed  35 fail [{"type": "allow_socks5_auth"}, {"type": "deny_socks5_auth", "reason": "Username 'bob' is refused by the server."}]
+seed  36 PASS 
+seed  37 PASS 
+seed  38 PASS 
+seed  39 PASS 
+seed  40 PASS 
+TALLY /Users/matus/dev/netget/.claude/worktrees/agent-acbef964d0b82b469/eval-results/2026-11-18-decision-only/socks5/after-refuse.txt refuse_socks5 33/40

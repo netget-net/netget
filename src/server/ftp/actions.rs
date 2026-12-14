@@ -258,6 +258,33 @@ impl Protocol for FtpProtocol {
                 default: Some(serde_json::json!(super::REQUIRE_TLS_DEFAULT)),
             },
             crate::llm::actions::ParameterDefinition {
+                name: "implicit_tls".to_string(),
+                type_hint: "boolean".to_string(),
+                description: "Implicit FTPS: the control connection is TLS from its first byte \
+                              (no AUTH TLS) and data connections start protected as after PROT \
+                              P. This is what curl's ftps:// URLs speak. Its registered port is \
+                              990; pass port 990 with it, since the default port stays 21. A \
+                              peer that sends no ClientHello within first_byte_timeout_secs is \
+                              closed."
+                    .to_string(),
+                required: false,
+                example: json!(true),
+                default: Some(serde_json::json!(super::IMPLICIT_TLS_DEFAULT)),
+            },
+            crate::llm::actions::ParameterDefinition {
+                name: "allow_ccc".to_string(),
+                type_hint: "boolean".to_string(),
+                description: "Accept CCC (RFC 4217 section 5): after it the control connection \
+                              continues in clear text, which a NAT or firewall that must read \
+                              PORT and PASV needs, while data connections stay protected as \
+                              PROT set them. Off, CCC is refused with 534; with require_tls it \
+                              is always refused."
+                    .to_string(),
+                required: false,
+                example: json!(true),
+                default: Some(serde_json::json!(super::ALLOW_CCC_DEFAULT)),
+            },
+            crate::llm::actions::ParameterDefinition {
                 name: "max_hex_upload_bytes".to_string(),
                 type_hint: "number".to_string(),
                 description: "Largest binary (not UTF-8) upload whose bytes reach the handler, \
@@ -383,11 +410,12 @@ impl Protocol for FtpProtocol {
             .implementation(
                 "Manual line-based parsing with tokio; passive (PASV, EPSV) and active (PORT, \
                  EPRT) data connections, TYPE A/I, REST in stream mode, STOU, ABOR during a \
-                 transfer, explicit FTPS (AUTH TLS, PBSZ, PROT) with rustls",
+                 transfer, explicit FTPS (AUTH TLS, PBSZ, PROT), implicit FTPS (implicit_tls) \
+                 and CCC (allow_ccc) with rustls",
             )
             .llm_control(
                 "Every control-connection reply but the data-connection setup verbs, TYPE, \
-                 REST, ABOR, AUTH, PBSZ and PROT; every listing (LIST/NLST/MLSD) and file \
+                 REST, ABOR, AUTH, PBSZ, PROT and CCC; every listing (LIST/NLST/MLSD) and file \
                  (RETR, text or hex); the verdict on every upload (STOR/APPE/STOU)",
             )
             .e2e_testing(
@@ -397,16 +425,20 @@ impl Protocol for FtpProtocol {
                  byte-exact both ways), STOR in both, APPE, STOU, SIZE, MDTM, REST before RETR \
                  and STOR, ABOR during a download and an upload, refused downloads, over PASV, \
                  EPSV, PORT and EPRT, and the same over FTPS (AUTH TLS, PBSZ 0, PROT P) with \
-                 curl --ssl-reqd and ftplib.FTP_TLS. The pcap oracle reads ftplib's plain \
-                 control connection. data_connection_test.rs and ftps_test.rs hold each bound \
-                 from both sides.",
+                 curl --ssl-reqd and ftplib.FTP_TLS, over implicit FTPS with curl ftps:// and \
+                 an FTP_TLS subclass wrapping the socket at connect, and across CCC with \
+                 curl --ftp-ssl-ccc (active and passive) and FTP_TLS.ccc(). The pcap oracle \
+                 reads ftplib's plain control connection. data_connection_test.rs and \
+                 ftps_test.rs hold each bound from both sides.",
             )
             .notes(
                 "Beta for the surface it implements, which is RFC 959 stream mode, file \
                  structure, types A and I, with RFC 2428's EPSV/EPRT, RFC 3659's REST STREAM \
-                 and RFC 4217's explicit FTPS. Not implemented: implicit FTPS (port 990), \
-                 CCC, block and compressed modes, TYPE E (require_tls refuses everything but \
-                 AUTH, FEAT, SYST, QUIT, HELP and NOOP before AUTH TLS). A binary upload reaches the handler as hex up to \
+                 and RFC 4217's explicit FTPS and CCC (allow_ccc, off by default), plus \
+                 implicit FTPS (implicit_tls; its port 990 is named explicitly, the default \
+                 port stays 21). Not implemented: block and compressed modes, TYPE E \
+                 (require_tls refuses everything but AUTH, FEAT, SYST, QUIT, HELP and NOOP \
+                 before AUTH TLS, and refuses CCC). A binary upload reaches the handler as hex up to \
                  max_hex_upload_bytes and as its size beyond. No storage: the handler supplies \
                  every listing and file.",
             )
@@ -538,13 +570,21 @@ impl Server for FtpProtocol {
                 path("cert_path")?.as_deref(),
                 path("key_path")?.as_deref(),
             )?;
-            let require_tls = ctx
-                .startup_params
-                .as_ref()
-                .map(|p| p.get_optional_bool("require_tls"))
-                .transpose()?
-                .flatten()
-                .unwrap_or(crate::server::ftp::REQUIRE_TLS_DEFAULT);
+            let flag = |name: &str, default: bool| -> anyhow::Result<bool> {
+                Ok(ctx
+                    .startup_params
+                    .as_ref()
+                    .map(|p| p.get_optional_bool(name))
+                    .transpose()?
+                    .flatten()
+                    .unwrap_or(default))
+            };
+            let tls_settings = crate::server::ftp::tls::TlsSettings {
+                config: tls_config,
+                require_tls: flag("require_tls", crate::server::ftp::REQUIRE_TLS_DEFAULT)?,
+                implicit: flag("implicit_tls", crate::server::ftp::IMPLICIT_TLS_DEFAULT)?,
+                allow_ccc: flag("allow_ccc", crate::server::ftp::ALLOW_CCC_DEFAULT)?,
+            };
 
             FtpServer::spawn_with_llm_actions(
                 listen_addr,
@@ -555,8 +595,7 @@ impl Server for FtpProtocol {
                 first_byte_timeout_secs,
                 idle_timeout_secs,
                 data_limits,
-                tls_config,
-                require_tls,
+                tls_settings,
             )
             .await
         })

@@ -615,3 +615,14 @@ tag in the section along with its wire form, `-LOADING` for a saturated backend 
 corrected: `redis_command` carries `protocol`; the frame-cap, bulk-length and element-count
 statements; what a bare non-array RESP value does; the run commands, which named a `redis`
 Cargo feature that no longer exists.
+
+## Transport faults
+
+`metadata()` declares `.transport_faults()`: a rule's `reset`, `truncate_bytes` and `slow_drip`
+(`src/faults/mod.rs`) act on this server's connections. `run` wraps the stream in
+`capture::tcp::CapturedStream` with `.with_fault_slot(…)` before the split, and the one writer
+task writes through it, so a fired fault cuts or paces a reply mid-frame and a write after the
+close fails, which ends the connection by the writer's own path. A `drop` fault is the "no
+response action" case above: the client is answered `-ERR no response produced for this
+command`, because Redis owes every command a reply. A `fail` fault is `-LOADING` (or `-ERR`
+for `"unavailable"`). `tests/fault_injection_test.rs` cuts `+OK\r\n` at two bytes.

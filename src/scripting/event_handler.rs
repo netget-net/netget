@@ -304,6 +304,12 @@ pub struct EventHandler {
 
     /// Handler to use for matched events
     pub handler: EventHandlerType,
+
+    /// Faults to inject into the answer to a matched event, whoever gives it: delays, drops,
+    /// failures and, on the servers that support them, transport faults. See
+    /// [`crate::faults`]. `None` (the key absent) injects nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faults: Option<crate::faults::FaultSet>,
 }
 
 /// The most conditions one rule's `match` may hold.
@@ -316,6 +322,7 @@ impl EventHandler {
             event_pattern,
             data_match: None,
             handler,
+            faults: None,
         }
     }
 
@@ -327,6 +334,20 @@ impl EventHandler {
             Some(conditions)
         };
         self
+    }
+
+    /// The same rule, injecting `faults` into its answers.
+    pub fn with_faults(mut self, faults: Option<crate::faults::FaultSet>) -> Self {
+        self.faults = faults;
+        self
+    }
+
+    /// What a rule row shows beside a rule that injects faults: `⚡ delay 3000ms p=0.1`.
+    /// `None` for a rule with none.
+    pub fn fault_marker(&self) -> Option<String> {
+        self.faults
+            .as_ref()
+            .map(|faults| format!("⚡ {}", faults.summary()))
     }
 
     /// Whether this rule's pattern names `event_type_id`, whatever its `match` says.
@@ -487,10 +508,26 @@ impl EventHandlerConfig {
         event_type_id: &str,
         event_data: Option<&Value>,
     ) -> Option<&EventHandlerType> {
+        self.find_rule_for(event_type_id, event_data)
+            .map(|h| &h.handler)
+    }
+
+    /// The first rule that answers this event, `match` conditions included: its handler and
+    /// whatever else it carries (`faults`).
+    pub fn find_rule_for(
+        &self,
+        event_type_id: &str,
+        event_data: Option<&Value>,
+    ) -> Option<&EventHandler> {
         self.handlers
             .iter()
             .find(|h| h.matches_event(event_type_id, event_data))
-            .map(|h| &h.handler)
+    }
+
+    /// The first rule whose pattern names `event_type_id`, ignoring `match` conditions; the
+    /// rule behind [`Self::find_handler`].
+    pub fn find_rule(&self, event_type_id: &str) -> Option<&EventHandler> {
+        self.handlers.iter().find(|h| h.matches(event_type_id))
     }
 
     /// Check if any handlers are configured

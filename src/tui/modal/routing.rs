@@ -116,6 +116,9 @@ pub struct HandlerDraft {
     /// The rule's `match` conditions, carried through an edit unchanged (the editor has no
     /// field for them; `export_rules` writes them).
     pub data_match: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The rule's `faults`, carried through an edit unchanged like `match`: the editor has no
+    /// field for them. Applying the table parses it again, which starts their schedules over.
+    pub faults: Option<crate::faults::FaultSet>,
     pub focus: DraftFocus,
     pub selected_action: usize,
     pub editing: Option<String>,
@@ -225,6 +228,7 @@ impl HandlerDraft {
             actions: Vec::new(),
             timeout_secs: crate::scripting::DEFAULT_MANUAL_TIMEOUT_SECS.to_string(),
             data_match: None,
+            faults: None,
             focus: DraftFocus::Kind,
             selected_action: 0,
             editing: None,
@@ -239,6 +243,7 @@ impl HandlerDraft {
             EventPattern::Wildcard => "*".to_string(),
         };
         draft.data_match = handler.data_match.clone();
+        draft.faults = handler.faults.clone();
         match &handler.handler {
             EventHandlerType::Llm { instruction } => {
                 draft.kind = HandlerKind::Llm;
@@ -321,6 +326,7 @@ impl HandlerDraft {
             event_pattern: pattern,
             data_match: self.data_match.clone(),
             handler,
+            faults: self.faults.clone(),
         })
     }
 }
@@ -567,7 +573,10 @@ impl RoutingModel {
                         format!("MANUAL — you answer each one at the dashboard ({timeout_secs}s)")
                     }
                 };
-                format!("{pattern:<26} {body}")
+                match h.fault_marker() {
+                    Some(marker) => format!("{pattern:<26} {body}  {marker}"),
+                    None => format!("{pattern:<26} {body}"),
+                }
             })
             .collect()
     }

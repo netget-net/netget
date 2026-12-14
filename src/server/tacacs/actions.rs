@@ -68,8 +68,11 @@ fn authorization() -> ActionDefinition {
 fn accounting() -> ActionDefinition {
     action("record_tacacs_accounting","Record this validated accounting request in the bounded shared volatile access log before a SUCCESS reply. Does not persist, bill or retain records beyond common log eviction/process loss. Default ERROR.",vec![parameter("reply","object","status:success|error; optional printable ASCII server_message/data<=1024bytes.",true)],json!({"type":"record_tacacs_accounting","reply":{"status":"error"}}))
 }
+// The verdict and nothing else (`decision_only`). Over 40 replayed draws each, llama3.1:8b
+// passed "accepts any login" 36 times and failed a user it was told to refuse 40 of 40, with
+// memory and log actions on offer and without (eval-results/2026-11-18-decision-only/).
 pub static AUTH_EVENT: LazyLock<EventType> = LazyLock::new(|| {
-    EventType::new("tacacs_authentication","Selected legacy ASCII/PAP credentials after native bounded prompts. Password is supplied only to the chosen common handler; use deterministic rules for actual credential policy.",authentication().example.clone()).with_parameters(vec![parameter("request","object","username,password,method,privilege_level,port,remote_address,source_addr,session_id. Transport shared secret never appears.",true)]).with_actions(vec![authentication()])
+    EventType::new("tacacs_authentication","Selected legacy ASCII/PAP credentials after native bounded prompts. Password is supplied only to the chosen common handler; use deterministic rules for actual credential policy.",authentication().example.clone()).with_parameters(vec![parameter("request","object","username,password,method,privilege_level,port,remote_address,source_addr,session_id. Transport shared secret never appears.",true)]).with_actions(vec![authentication()]).decision_only()
 });
 pub static AUTHOR_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     EventType::new("tacacs_authorization","A separate authorization session with context and ordered mandatory/optional arguments; no asserted authentication binding.",authorization().example.clone()).with_parameters(vec![parameter("request","object","authentication_method,authentication_type,service,privilege_level,username,port,remote_address,arguments,source_addr,session_id",true)]).with_actions(vec![authorization()])

@@ -72,8 +72,8 @@ other hundred. The jobs marked *manual* below run only on a requested manual dis
 | Job | Blocking | What it does |
 |---|---|---|
 | `lint` | yes | Formatting and correctness/suspicious clippy lints over the library and every compiled test target |
-| `test` | yes | Six jobs: every top-level test target split five ways (`eval::probe_check::` skipped — it drives each eval protocol's real client), and the `CI_PROTOCOL_TESTS` suites (tcp, http, dns, udp, redis, finger) out of `tests/server` and `tests/client`; every protocol compiles, only those run |
-| `ratchets` | yes | Whole-tree source checks, server/client Beta evidence declarations, fuzz target compilation |
+| `test` | yes | Four jobs: the `inprocess` binary, the `cli` binary, every other test target but the protocol suites (`rest`, computed from `Cargo.toml` by `scripts/test_batches.sh`; `eval::probe_check::` skipped — it drives each eval protocol's real client), and the `CI_PROTOCOL_TESTS` suites (tcp, http, dns, udp, redis, finger) out of `tests/server` and `tests/client`; every protocol compiles, only those run |
+| `ratchets` | yes | The `ratchets` binary (whole-tree source checks, registry walks, fork pins) with `--no-default-features`, server/client Beta evidence declarations, fuzz target compilation |
 | `smb-evidence` | yes, *manual* | The SMB server suite, including bounds, both independent clients, and the packet oracle |
 | `wasm-web` | yes | Browser bundle build and smoke exchanges |
 | `orphaned-tests` | yes | Fails if a test directory on disk is undeclared in `mod.rs` |

@@ -24,9 +24,116 @@ include = [
     "/README.md",
     "/LICENSE",
 ]
+# Test targets are listed below, never discovered: a `tests/*.rs` file is a module of one of the
+# group binaries, not a binary of its own. See the `[[test]]` entries and tests/AGENTS.md.
+autotests = false
 
 [lib]
 name = "netget"
+
+# ---------------------------------------------------------------------------------------------
+# Test targets.
+#
+# Every test binary links the whole library (every protocol), about 870 MB unoptimised, so the
+# ~260 files under tests/ are modules of a handful of binaries rather than a binary each. A new
+# `tests/<name>_test.rs` is added with one `mod <name>_test;` line in its group's root file
+# (tests/ratchets.rs, tests/inprocess.rs, tests/cli.rs, tests/tui.rs, tests/portable.rs) and no
+# entry here. tests/AGENTS.md has the groups; tests/test_target_groups_test.rs fails on a file
+# no group declares and on a target that is not on its list.
+#
+# Group binaries: many files each.
+[[test]]
+name = "ratchets"
+path = "tests/ratchets.rs"
+
+[[test]]
+name = "inprocess"
+path = "tests/inprocess.rs"
+
+[[test]]
+name = "cli"
+path = "tests/cli.rs"
+
+[[test]]
+name = "tui"
+path = "tests/tui.rs"
+
+[[test]]
+name = "portable"
+path = "tests/portable.rs"
+
+# Protocol suites, one module per protocol (tests/server/mod.rs, tests/client/mod.rs).
+[[test]]
+name = "server"
+path = "tests/server.rs"
+
+[[test]]
+name = "client"
+path = "tests/client.rs"
+
+# Suites that need something a plain run does not have: a live model, or a pty.
+[[test]]
+name = "eval"
+path = "tests/eval.rs"
+
+[[test]]
+name = "llm_live"
+path = "tests/llm_live.rs"
+
+[[test]]
+name = "terminal_snapshot"
+path = "tests/terminal_snapshot.rs"
+
+# Files that change or measure something process-wide, so each needs a process to itself. The
+# reason is beside each one; do not add to this list for any other reason.
+# Installs a process-wide tracing subscriber (`set_global_default`) and asserts on everything
+# the process logs.
+[[test]]
+name = "client_credential_logging_test"
+path = "tests/client_credential_logging_test.rs"
+
+# Replaces the process panic hook and counts every panic in the process.
+[[test]]
+name = "connection_map_race_test"
+path = "tests/connection_map_race_test.rs"
+
+# Changes the process's working directory.
+[[test]]
+name = "ollama_lock_is_a_noop_test"
+path = "tests/ollama_lock_is_a_noop_test.rs"
+
+# Installs a process-wide tracing subscriber when a live model is asked for, and
+# `test-models.sh` runs this binary directly, one test per model.
+[[test]]
+name = "ollama_model_test"
+path = "tests/ollama_model_test.rs"
+
+# Probes this process's ports to decide whether a stopped server released its socket, and its
+# watchdog ends the process with `process::exit`.
+[[test]]
+name = "protocol_startup_smoke_test"
+path = "tests/protocol_startup_smoke_test.rs"
+
+# Sets `NETGET_API_KEY` and friends in the process environment (clap reads it for `--api-key`,
+# every spawned child inherits it).
+[[test]]
+name = "scripting_env_secrets_test"
+path = "tests/scripting_env_secrets_test.rs"
+
+# Asserts the process-wide script-runtime detection has not run yet.
+[[test]]
+name = "scripting_environment_lazy_test"
+path = "tests/scripting_environment_lazy_test.rs"
+
+# Rewrites `PATH` for the whole process.
+[[test]]
+name = "startup_dependency_gate_test"
+path = "tests/startup_dependency_gate_test.rs"
+
+# Sets `SSL_CERT_FILE` for the whole process.
+[[test]]
+name = "xmpp_client_batching_test"
+path = "tests/xmpp_client_batching_test.rs"
 
 [workspace]
 members = ["crates/*"]

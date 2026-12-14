@@ -354,10 +354,19 @@ pub struct AccessLogEntry {
     /// bookkeeping rather than by the shared model/handler path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_by: Option<String>,
+    /// The faults the matched rule injected into this event, where any fired
+    /// ([`crate::faults::FiredFault::to_json`]): `fired` lists the kinds (`delay`, `drop`,
+    /// `fail`, `truncate`, `reset`, `slow_drip`), with their numbers beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault: Option<serde_json::Value>,
 }
 
 /// The values [`AccessLogEntry::answered_by`] takes.
 pub mod answered_by {
+    /// An injected fault decided the event (`drop`, `fail`, or a connection closed before any
+    /// byte of the answer): no handler ran and no model call was made. An event whose answer
+    /// a fault only delayed or shaped keeps the value of whoever answered it.
+    pub const FAULT: &str = "fault";
     /// The model authored the answer (a model call was made for this event).
     pub const MODEL: &str = "model";
     /// A memoised model answer was replayed; no model call was made.
@@ -452,6 +461,8 @@ pub struct AppState {
     pub event_journal: Arc<crate::events::journal::EventJournal>,
     /// Every instance's packet capture (`src/capture/`).
     pub capture: Arc<crate::capture::CaptureRegistry>,
+    /// The connections a rule's transport faults can act on (`src/faults/`).
+    pub faults: Arc<crate::faults::transport::FaultRegistry>,
     /// What is known to be wrong with the model or its backend, for `get_status`. Kept
     /// outside `inner` so the transport can record it synchronously on every request
     /// without taking the state lock.
@@ -896,6 +907,7 @@ impl AppState {
             model_health: Default::default(),
             event_journal: Arc::new(crate::events::journal::EventJournal::default()),
             capture: Arc::new(crate::capture::CaptureRegistry::default()),
+            faults: Default::default(),
             access_log: Default::default(),
             conn_stats: Default::default(),
             server_tasks: Default::default(),
@@ -3576,6 +3588,7 @@ impl AppState {
             response,
             true,
             None,
+            None,
         )
         .await
     }
@@ -3603,6 +3616,36 @@ impl AppState {
             response,
             true,
             Some(answered_by),
+            None,
+        )
+        .await
+    }
+
+    /// [`Self::record_access_log_answered`] for an event a rule injected faults into: the
+    /// entry carries `fault` (what fired), and `answered_by` is
+    /// [`answered_by::FAULT`] when the fault replaced the answer.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn record_access_log_faulted(
+        &self,
+        owner: AccessLogOwner,
+        protocol: &str,
+        connection_id: Option<u32>,
+        event_type: &str,
+        request: serde_json::Value,
+        response: Vec<serde_json::Value>,
+        answered_by: &str,
+        fault: &crate::faults::FiredFault,
+    ) -> u64 {
+        self.record_access_log_inner(
+            owner,
+            protocol,
+            connection_id,
+            event_type,
+            request,
+            response,
+            true,
+            Some(answered_by),
+            Some(fault.to_json()),
         )
         .await
     }
@@ -3628,6 +3671,7 @@ impl AppState {
             response,
             false,
             None,
+            None,
         )
         .await
     }
@@ -3643,6 +3687,7 @@ impl AppState {
         response: Vec<serde_json::Value>,
         history: bool,
         answered_by: Option<&str>,
+        fault: Option<serde_json::Value>,
     ) -> u64 {
         let unix_ms = crate::utils::clock::SystemTime::now()
             .duration_since(crate::utils::clock::UNIX_EPOCH)
@@ -3699,6 +3744,7 @@ impl AppState {
             request,
             response,
             answered_by: answered_by.map(str::to_string),
+            fault,
         };
         let id = {
             let mut log = lock_unpoisoned(&self.access_log);

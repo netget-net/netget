@@ -56,7 +56,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test detached_task_drift_test
+//!       --test ratchets -- detached_task_drift_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

@@ -5,8 +5,7 @@
 //! operator can see: it was printed twice for every command that used it. The control is that
 //! the message is printed at all, which proves the command and its answer got through.
 
-#[allow(dead_code)]
-mod helpers;
+use crate::helpers;
 
 use helpers::mock_builder::MockLlmBuilder;
 use helpers::mock_ollama::MockOllamaServer;

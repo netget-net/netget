@@ -153,6 +153,12 @@ pub struct ExecutionResult {
     /// [`crate::state::app_state::answered_by`] — the same value the access log records, so a
     /// protocol's own log line can say whether the model, a rule or a memoised answer replied.
     pub answered_by: Option<&'static str>,
+
+    /// The faults the matched rule injected into this event (`crate::faults`), where any
+    /// fired. When the fault [replaced the answer](crate::faults::FiredFault::replaces_answer)
+    /// — a `drop`, or a connection closed before any byte — there are no actions and nothing
+    /// answered the event but the fault.
+    pub fault: Option<crate::faults::FiredFault>,
 }
 
 impl Default for ExecutionResult {
@@ -170,17 +176,20 @@ impl ExecutionResult {
             raw_actions: Vec::new(),
             failures: Vec::new(),
             answered_by: None,
+            fault: None,
         }
     }
 
     /// The `decision=` word for a reply these actions produced: `model_answer`,
-    /// `rule_answer` or `cache_answer`. A result whose source was not recorded reads as the
-    /// model's, which is what every such path is.
+    /// `rule_answer`, `cache_answer`, or `fault_answer` where an injected fault replaced the
+    /// answer. A result whose source was not recorded reads as the model's, which is what
+    /// every such path is.
     pub fn answer_decision(&self) -> &'static str {
         use crate::state::app_state::answered_by;
         match self.answered_by {
             Some(answered_by::RULE) => "rule_answer",
             Some(answered_by::CACHE) => "cache_answer",
+            Some(answered_by::FAULT) => "fault_answer",
             _ => "model_answer",
         }
     }
@@ -199,6 +208,7 @@ impl ExecutionResult {
         self.raw_actions.extend(other.raw_actions);
         self.failures.extend(other.failures);
         self.answered_by = self.answered_by.or(other.answered_by);
+        self.fault = self.fault.take().or(other.fault);
     }
 
     pub fn add_protocol_result(&mut self, result: ActionResult) {

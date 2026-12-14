@@ -534,7 +534,6 @@ impl CassandraClient {
 
     /// Raise `cassandra_result_received` and run whatever the model answers.
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     async fn report_result(
         rows_data: Vec<serde_json::Value>,
         row_count: usize,

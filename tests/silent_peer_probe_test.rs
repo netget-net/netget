@@ -62,7 +62,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features redis,tcp,telnet \
-//!       --test silent_peer_probe_test -- --test-threads=100
+//!       --test inprocess -- silent_peer_probe_test:: --test-threads=100
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};

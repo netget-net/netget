@@ -1,6 +1,7 @@
 //! Real JSON-RPC framing: modern Events and legacy Channels share the answer tools.
 #![cfg(feature = "mcp-stdio")]
 
+use crate::helpers::child_guard;
 use clap::Parser;
 use netget::cli::Args;
 use netget::events::journal::{
@@ -17,8 +18,6 @@ use tokio::io::{
     WriteHalf,
 };
 use tokio::net::TcpStream;
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
 
 struct Wire {
     reader: Lines<BufReader<ReadHalf<DuplexStream>>>,

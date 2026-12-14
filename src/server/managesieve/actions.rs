@@ -114,6 +114,11 @@ pub static AUTH_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         ),
     ])
     .with_actions(vec![ok(), no()])
+    // OK or NO, and nothing else: the scripts a later command needs are kept by
+    // managesieve_command, not here. Over 40 replayed draws each, llama3.1:8b accepted
+    // "accepts any login" and refused a user it was told to refuse 40 of 40 with memory and
+    // log actions on offer and without (eval-results/2026-11-18-decision-only/).
+    .decision_only()
 });
 
 pub static COMMAND_EVENT: LazyLock<EventType> = LazyLock::new(|| {

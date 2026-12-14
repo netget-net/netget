@@ -32,7 +32,14 @@ never issued. The server compares no token against anything. Whether a session i
 granted is entirely the model's decision from the login name, account and those
 booleans, and whether a query is answered is its decision from `has_auth_token`.
 
-An instruction like "log clients in" therefore admits everyone. That is the
+`snowflake_login` is declared `EventType::decision_only`: it is offered
+`snowflake_login_success` and `snowflake_error` and no memory or log action, and the prompt has
+no memory section. Replaying the login prompt over 40 seeds, llama3.1:8b granted a user it was
+told to refuse on 6 draws either way (most of them copying the token from
+`snowflake_login_success`'s example), and granted "accepts any login" 39 times with those
+actions on offer and 40 without (`eval-results/2026-11-18-decision-only/`).
+
+Because nothing is verified, an instruction like "log clients in" admits everyone. That is the
 protocol working as designed — netget is a roleplaying server, not a warehouse —
 but it means **no authentication property may be inferred from a successful
 login here**.

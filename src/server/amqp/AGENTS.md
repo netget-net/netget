@@ -74,6 +74,13 @@ notification.
 | `amqp_basic_consume` | `Basic.Consume` without no-wait | `amqp_basic_consume_ok` (or `amqp_channel_close`) |
 | `amqp_basic_publish` | publish method **and** its full content arrived | nothing is owed; `amqp_basic_deliver` is how the message reaches anyone |
 
+`amqp_connection_open` is declared `EventType::decision_only`: the model is offered its two
+answers and no memory or log action, and the prompt has no memory section. Replaying the
+prompt over 40 seeds, llama3.1:8b admitted under "accepts any login" and refused a user it was
+told to refuse 40 of 40 with those actions on offer and without, so here the declaration
+changed nothing measurable; it keeps the one admission decision shaped like every other login
+(`eval-results/2026-11-18-decision-only/`).
+
 Four events for a whole session is deliberate. `Channel.Open`, `Exchange.Declare`,
 `Queue.Bind`, `Basic.Qos`, `Basic.Cancel`, client-initiated `Connection.Close` and
 heartbeats are answered by the broker without a model call, because none of them has a

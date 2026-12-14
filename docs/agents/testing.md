@@ -123,26 +123,40 @@ Bind to localhost only (127.0.0.1 / ::1); never contact external endpoints.
 # Single protocol: select its suite by module path (every protocol is compiled in)
 ./cargo-isolated.sh test --test server -- server::tcp::e2e_test --test-threads=100
 
-# Full sweep: the top-level targets in batches (each test binary links every protocol,
-# ~870 MB; all ~230 at once is ~200 GB), then the protocol suites.
+# One top-level test file: its group binary, its file stem as the filter
+./cargo-isolated.sh test --test inprocess -- pipe_test:: --test-threads=32
+
+# Full sweep: every target but the protocol suites, two binaries at a time with each batch's
+# executables deleted, then the protocol suites.
 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 scripts/test_batches.sh > /tmp/sweep.txt 2>&1
 ./cargo-isolated.sh test --test server --test client -- --test-threads=32 >> /tmp/sweep.txt 2>&1
 ```
 
-**Never build every test target at once.** With every protocol in every build, each of the
-~230 test binaries is ~870 MB unoptimised (debug info off), so a plain `cargo test` needs
-~200 GB and filled this machine's disk in October 2026. `scripts/test_batches.sh` builds ten
-at a time and deletes each batch's executables; CI's `test` job runs it, split five ways with
-`SHARD=i/5` (`TARGETS` names an explicit list, as the `ratchets` job does, and anything after
-`--` goes to every test binary).
+**A `tests/*.rs` file is a module of a group binary, not a test target.** Every test binary
+links the whole library, ~870 MB unoptimised (debug info off). When each of the 268 files was a
+binary of its own, a plain `cargo test` needed ~200 GB and filled this machine's disk in October
+2026. `Cargo.toml` sets `autotests = false` and lists 19 `[[test]]` targets: five group binaries
+(`ratchets`, `inprocess`, `cli`, `tui`, `portable`), the suites (`server`, `client`, `eval`,
+`llm_live`, `terminal_snapshot`), and nine files that change or measure process-wide state and
+so get a binary each. `tests/AGENTS.md` is the map: which group a file belongs in, what may not
+share a binary, how to add a file (one `mod <stem>;` line in `tests/<group>.rs`, or
+`python3 scripts/fold_test_file.py tests/<file>.rs`) and where CI runs each target.
+`tests/test_target_groups_test.rs` fails on a file no root declares and names the root to add
+it to. A libtest filter is a substring and applies to every binary a command names, so name the
+group with the filter: `pipe_test::` alone also selects `cli`'s `broken_stdout_pipe_test::`.
+
+`scripts/test_batches.sh` reads the targets from `Cargo.toml` (`TARGETS` names an explicit list,
+`EXCLUDE` leaves some out, and anything after `--` goes to every test binary), builds two at a
+time and deletes each batch's executables. CI's `test` job runs it once per large group
+(`inprocess`, `cli`) and once for the rest (`EXCLUDE="inprocess cli"`).
 
 **Checking the library alone peaks at ~12 GB of memory** (clippy, measured October 2026), which
 is most of a 16 GB hosted runner. The heavy CI jobs add 16 GB of swap first; without it the
 runner does not fail, it "loses communication with the server".
 
 **`--test-threads=100` is right for one protocol and wrong for the whole tree**, and the
-failure is not a test failure. `--all-features` builds ~29 test binaries that each link the
-whole 137-protocol library; at 100 threads the run was **killed by the OS for memory pressure**
+failure is not a test failure. In September 2026 an `--all-features` run built ~29 test binaries
+that each linked the whole 137-protocol library; at 100 threads the run was **killed by the OS for memory pressure**
 on a 96 GB machine (September 2026). "3GB+ RAM", which this section used to say, is off by an
 order of magnitude. At 32 threads the same sweep is **172 targets, 3768 passed, 0 failed**.
 
@@ -162,6 +176,32 @@ and never truncate the stream you are about to measure.
 targeted stress runs.** If a test hangs, fix the hang rather than serializing the suite.
 
 `./test-e2e.sh <protocol>` runs mocked; `./test-e2e.sh --use-ollama <protocol>` uses a real model.
+
+## The pcap oracle and a new tshark
+
+`tests/helpers/pcap_oracle.rs` wraps a test's bytes in a hand-built Ethernet/IP/TCP capture and
+fails on any tshark Expert Info at Warn or above; `tests/capture_pcap_test.rs` holds NetGet's own
+capture writer (`src/capture/pcap.rs`) to the same rule. **Both rules move with Wireshark.**
+Wireshark 5.0 added a scanner heuristic that reports a SYN with no TCP options as "(Probable)
+Massive scanner detected (probably zmap)" at Warn, and the day it was installed every oracle
+test failed on packet #1 — on every branch, with no change in NetGet. The synthetic SYN and
+SYN-ACK in both places now carry an MSS option (65 495, an IPv4 loopback MSS above any segment
+either writes), which is what a real handshake has. Wireshark 5 still raises a Note that the SYN
+has no SACK-permitted option; Notes are reported, not failed.
+
+When an oracle test fails on a frame the test did not write — packet #1 is the helper's own SYN
+— check `tshark --version` before suspecting the protocol, and make the synthetic frames more
+realistic rather than ignoring the new message: Wireshark is reporting something a real capture
+would not contain.
+
+The second Wireshark 5 change could not be met that way. The RADIUS dissector decodes a
+request's User-Password with `radius.shared_secret`, and tshark 5.0.0 ignores the preference:
+`-o radius.shared_secret:<secret>` is accepted, `-G currentprefs` still shows it empty, and the
+decode comes out as exactly `MD5("" + authenticator)` XOR the ciphertext, reported at Warn
+("non-UTF8, shared secret may be incorrect"). The Warn is on the test's own Access-Request, so
+`tests/server/radius/e2e_test.rs` marks the request `.peer_input_is_context()` and the server's
+reply is still judged in full. Do not add a preference knob to the oracle for this until a
+tshark is shown to honour it; one that does nothing is worse than none.
 
 ## Terminal (PTY) tests
 

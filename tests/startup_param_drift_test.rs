@@ -29,7 +29,7 @@
 //! that describes it, then remove the line here.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test startup_param_drift_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- startup_param_drift_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

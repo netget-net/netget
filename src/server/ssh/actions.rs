@@ -736,6 +736,11 @@ pub static SSH_AUTH_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         },
     ])
     .with_action(SSH_AUTH_DECISION_ACTION.clone())
+    // The answer and nothing else: with memory and log actions beside it, llama3.1:8b answered
+    // with set_memory alone on 1 of 40 replayed draws under "accepts any login" (a denial) and
+    // on 1 of 40 under an instruction refusing the user; with only ssh_auth_decision it decided
+    // 40 of 40 correctly both ways (eval-results/2026-11-18-decision-only/).
+    .decision_only()
     .with_log_template(
         LogTemplate::new()
             .with_info("SSH auth: {username} ({auth_type}) from {client_ip}")

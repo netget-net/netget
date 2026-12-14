@@ -2,7 +2,7 @@
 //! reach the LLM). Pure — no Ollama, no server harness.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features http --test http_request_filter_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --features http --test inprocess -- http_request_filter_test:: --test-threads=100
 
 use netget::server::http_common::handler::{RequestData, RequestFilter};
 use std::collections::HashMap;

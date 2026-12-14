@@ -20,7 +20,7 @@
 //! false positive costs a reader a minute rather than a protocol its history.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --test history_batching_declaration_test
+//!   ./cargo-isolated.sh test --test ratchets -- history_batching_declaration_test::
 
 use std::path::{Path, PathBuf};
 

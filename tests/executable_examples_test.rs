@@ -30,7 +30,7 @@
 //! examines nothing.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --all-features --test executable_examples_test
+//!   ./cargo-isolated.sh test --all-features --test ratchets -- executable_examples_test::
 
 use netget::llm::actions::client_trait::{client_llm_action_set, Client};
 use netget::llm::actions::protocol_trait::Protocol as _;

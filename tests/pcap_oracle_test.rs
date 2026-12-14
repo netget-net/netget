@@ -17,8 +17,7 @@
 //!    EtherType where the length belongs is exactly this, and it is the shape of the
 //!    CDP defect Programme 2 found by hand. Only the `frame.protocols` check sees it.
 
-#[path = "helpers/pcap_oracle.rs"]
-mod pcap_oracle;
+use crate::helpers::pcap_oracle;
 
 use pcap_oracle::PcapOracle;
 

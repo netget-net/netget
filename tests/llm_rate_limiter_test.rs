@@ -9,7 +9,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test llm_rate_limiter_test -- --test-threads=100
+//!       --test portable -- llm_rate_limiter_test:: --test-threads=100
 
 use netget::llm::{
     is_overload_error, RateLimitError, RateLimiter, RateLimiterConfig, RequestSource,

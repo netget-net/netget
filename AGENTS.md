@@ -182,12 +182,15 @@ Every bullet is CRITICAL unless it says otherwise. The document named in the tab
   `#[ignore]`d. Check which server a test actually starts and which library sits at both ends.
 - **Localhost only** (127.0.0.1 / ::1). Never contact an external endpoint.
 - **Never build every test target at once** (no bare `cargo test`, no `--tests`): each binary is
-  ~870 MB. Name targets or use `scripts/test_batches.sh`. `--test-threads=100` for one protocol,
-  `32` for a whole tree.
+  ~870 MB. Name targets or use `scripts/test_batches.sh`. A `tests/*.rs` file is a module of a
+  group binary, not a target: select it as `--test <group> -- <stem>::`, and add a new one with
+  one `mod` line in its group's root (`tests/AGENTS.md`). `--test-threads=100` for one protocol,
+  `32` for a whole tree or group.
 - **Send a sweep to a file and parse the file.** No `test result` lines means it did not run,
   whatever the exit code. Never pipe it through `tail`.
 - **Ratchets read the whole tree and new code trips them**; run the ones your change could
-  touch (each is `tests/<name>.rs`, and `docs/agents/testing.md` says what each catches):
+  touch (each is `tests/<name>.rs`, a module of the `ratchets` binary, run as
+  `--test ratchets -- <name>::`; `docs/agents/testing.md` says what each catches):
   `event_action_declarations_test`, `executable_examples_test`, `event_emit_sites_test`,
   `client_event_wiring_test`, `parameter_type_agreement_test`, `startup_param_drift_test`,
   `startup_param_defaults_test`, `history_batching_declaration_test`,

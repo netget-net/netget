@@ -10,7 +10,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test client_llm_budget_test -- --test-threads=100
+//!       --test inprocess -- client_llm_budget_test:: --test-threads=100
 
 use netget::state::app_state::AppState;
 use netget::state::client::ClientInstance;

@@ -119,6 +119,29 @@ left 3 of 80), and on none of 120 without them, while an instruction refusing th
 still refused 40 of 40 (`eval-results/2026-11-13-structural-cases/`). Use it where the event is
 one yes/no question, not where the model should be able to remember something about the peer.
 
+The login events of `ssh`, `mssql`, `imap`, `ldap`, `kerberos` (AS-REQ), `mqtt`, `amqp`,
+`cassandra`, `stomp`, `fix`, `redfish`, `snowflake`, `db2`, `managesieve`, `amqp1` and `tacacs`
+are declared too (`grep -rn 'decision_only()' src/server` is the list). Each was measured first:
+its login prompt was replayed with the flag cleared and set, under an instruction accepting any
+login and one refusing the user, 40 seeds each. It was declared only where neither direction got
+worse and no more refused peers were admitted (`eval-results/2026-11-18-decision-only/` has the
+numbers). The gains are mostly in the refusing direction. Cassandra admitted a refused user on
+21 of 40 draws before and 10 after, mssql on 9 and 3, stomp on 10 and 7. The others did not
+move.
+
+**Ten measured events got worse and stay undeclared:**
+- `radius` (Beta): its misses turned from rejects on the wire into Access-Accepts copied from
+  the action's example.
+- `nut`: the refused user was admitted on 13 of 40.
+- `socks5`, `hdfs`, `rtmp`: refusals fell.
+- `smpp`, `wamp`, `rlogin`: one more refused peer was admitted.
+- `netconf`, `rcon`: "accepts any login" was refused more often.
+
+The `radius`, `smpp`, `wamp` and `rlogin` regressions show only in what the misses put on the
+wire: their count of explicit refusals was equal or better. So measure before declaring, and
+read the misses. `tests/decision_only_prompt_test.rs` pins what every declared event is offered
+and holds the capture tool for the replay.
+
 ## Schema-constrained answers (`--llm-answer-schema`, `answer_schema`)
 
 **What the model can write can be narrowed to what it is offered.** With the setting on, every

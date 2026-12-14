@@ -16,7 +16,7 @@
 //! The remaining tests pin the bounds on [`ExchangeHistory`] directly: the entry limit, the
 //! prompt budget, and that credentials are not repeated.
 
-mod helpers;
+use crate::helpers;
 
 use std::time::Duration;
 

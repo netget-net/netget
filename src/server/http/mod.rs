@@ -232,6 +232,13 @@ impl HttpServer {
                                     server_id,
                                     stream,
                                 );
+                                // A rule's transport faults act on the same wrapper
+                                // (`src/faults/`); under TLS they count and cut ciphertext.
+                                let stream = stream.with_fault_slot(
+                                    &app_state_clone,
+                                    server_id,
+                                    connection_id,
+                                );
 
                                 // Survives this task: an h2c upgrade moves the connection to a
                                 // separate task, and the slot must stay taken while it runs.

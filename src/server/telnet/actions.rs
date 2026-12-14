@@ -162,6 +162,8 @@ impl Protocol for TelnetProtocol {
             // Lines typed while the model is answering are read together afterwards
             // (`TelnetLineReader::lines_already_here`).
             .batching(crate::protocol::metadata::BatchingMode::On)
+            // Every connection is wrapped with `CapturedStream::with_fault_slot` (mod.rs).
+            .transport_faults()
             .build()
     }
     fn description(&self) -> &'static str {

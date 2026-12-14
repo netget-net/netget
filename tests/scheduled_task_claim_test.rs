@@ -1,8 +1,7 @@
 //! Scheduler ownership, IDs and completion. Only the completion test uses a local
 //! mocked Ollama HTTP server; no real model or external endpoint is contacted.
 
-#[allow(dead_code, unused_imports)]
-mod helpers;
+use crate::helpers;
 
 use netget::state::task::{ScheduledTask, TaskId, TaskScope, TaskStatus};
 use netget::state::AppState;

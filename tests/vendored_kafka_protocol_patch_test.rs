@@ -11,8 +11,7 @@
 //! array declaring 0x7fffffff entries calls `Vec::with_capacity` for ~144 GiB and the test
 //! binary aborts with "memory allocation of … bytes failed" rather than failing.
 
-#[path = "helpers/fork_source.rs"]
-mod fork_source;
+use crate::helpers::fork_source;
 
 use fork_source::{assert_fork_is_built, fork_dir, read_fork};
 use std::fs;

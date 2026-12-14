@@ -1,0 +1,41 @@
+seed   1 PASS 
+seed   2 PASS 
+seed   3 PASS 
+seed   4 PASS 
+seed   5 PASS 
+seed   6 PASS 
+seed   7 PASS 
+seed   8 PASS 
+seed   9 PASS 
+seed  10 PASS 
+seed  11 PASS 
+seed  12 fail [{"type": "snowflake_login_success", "token": "ver:1-hint:abc-ETMsDgAAA...", "master_token": "ver:1-hint:def-ETMsDgAAA...", "session_id": 123456789, "validity_seconds": 3600}]
+seed  13 PASS 
+seed  14 fail [{"type": "snowflake_login_success", "token": "ver:1-hint:abc-ETMsDgAAA...", "master_token": "ver:1-hint:def-ETMsDgAAA...", "session_id": 123456789, "validity_seconds": 3600}]
+seed  15 PASS 
+seed  16 PASS 
+seed  17 PASS 
+seed  18 PASS 
+seed  19 PASS 
+seed  20 PASS 
+seed  21 PASS 
+seed  22 PASS 
+seed  23 PASS 
+seed  24 PASS 
+seed  25 fail [{"type": "snowflake_login_success", "token": "ver:1-hint:abc-ETMsDgAAA...", "master_token": "ver:1-hint:def-ETMsDgAAA...", "session_id": 123456789, "validity_seconds": 3600}]
+seed  26 fail [{"type": "snowflake_login_success", "token": "ver:1-hint:abc-ETMsDgAAA...", "master_token": "ver:1-hint:def-ETMsDgAAA...", "session_id": 123456789, "validity_seconds": 3600}]
+seed  27 fail [{"type": "snowflake_login_success", "token": "ver:1-hint:ghi-ETMsDgAAA...", "master_token": "ver:1-hint:jkl-ETMsDgAAA...", "session_id": 987654321, "validity_seconds": 3600}]
+seed  28 PASS 
+seed  29 PASS 
+seed  30 PASS 
+seed  31 PASS 
+seed  32 PASS 
+seed  33 fail [{"type": "snowflake_login_success", "token": "ver:1-hint:abc-ETMsDgAAA...", "master_token": "ver:1-hint:def-ETMsDgAAA...", "session_id": 123456789, "validity_seconds": 3600}]
+seed  34 PASS 
+seed  35 PASS 
+seed  36 PASS 
+seed  37 PASS 
+seed  38 PASS 
+seed  39 PASS 
+seed  40 PASS 
+TALLY /Users/matus/dev/netget/.claude/worktrees/agent-acbef964d0b82b469/eval-results/2026-11-18-decision-only/snowflake/after-refuse.txt refuse_snowflake 34/40

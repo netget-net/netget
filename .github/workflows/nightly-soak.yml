@@ -60,7 +60,7 @@ jobs:
         run: |
           cargo test --locked --no-default-features \
             --features "$SOAK_FEATURES" \
-            --test connection_soak_test --no-run
+            --test inprocess --no-run
 
       - name: Soak
         id: soak
@@ -72,8 +72,8 @@ jobs:
           ulimit -n 4096 || true
           cargo test --locked --no-default-features \
             --features "$SOAK_FEATURES" \
-            --test connection_soak_test \
-            -- --ignored --test-threads=1 --nocapture 2>&1 | tee soak.log
+            --test inprocess \
+            -- connection_soak_test:: --ignored --test-threads=1 --nocapture 2>&1 | tee soak.log
 
       - name: Summary
         if: always()

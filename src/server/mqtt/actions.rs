@@ -1696,6 +1696,13 @@ pub static MQTT_CONNECT_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         MQTT_CONNACK_ACTION.clone(),
         MQTT_CLOSE_CONNECTION_ACTION.clone(),
     ])
+    // CONNACK or close, and nothing else: an answer with no mqtt_connack admits the client
+    // (CONNACK 0), so memory or a log line offered beside it is a way to accept by accident.
+    // Over 120 replayed draws of the mqtt/refuse-client-id prompt, llama3.1:8b refused 107
+    // times with those actions on offer and 106 without, every miss in both a refusal written
+    // as JSON with comments; it admitted no one either way, and the retained-message prompt was
+    // accepted 40 of 40 both ways (eval-results/2026-11-18-decision-only/).
+    .decision_only()
     .with_log_template(
         LogTemplate::new()
             .with_info("MQTT CONNECT: {client_id}")
