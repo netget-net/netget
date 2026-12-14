@@ -101,7 +101,7 @@ remaining upload for at most two seconds in an 8 KiB buffer. This keeps an uploa
 in flight from resetting the socket and replacing the 413 with `ECONNRESET`. The drain
 starts only after the HTTP connection completes; a model call or a parked manual handler
 remains outside these deadlines. The existing hardening test checks the 413 without a
-model call, and the shared `response_drain_tests` cover both discard bounds.
+model call, and the shared `tests/response_drain_test.rs` covers both discard bounds.
 
 **No XML is parsed here.** The `SAMLResponse` is passed to the model as text and NetGet never
 builds a tree, so the entity-expansion (billion-laughs) and unbounded-nesting classes do not

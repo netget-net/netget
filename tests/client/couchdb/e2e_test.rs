@@ -146,25 +146,25 @@ async fn test_couchdb_client_database_operations() -> E2EResult<()> {
             .and()
             .on_event("couchdb_connected")
             .respond_with_actions(json!([{
-                "type": "create_database",
+                "type": "couchdb_create_database",
                 "database": "testdb"
             }]))
             .and()
             .on_event("couchdb_response_received")
-            .and_event_data_contains("operation", "create_database")
+            .and_event_data_contains("operation", "couchdb_create_database")
             .respond_with_actions(json!([{
-                "type": "list_databases"
+                "type": "couchdb_list_databases"
             }]))
             .and()
             .on_event("couchdb_response_received")
-            .and_event_data_contains("operation", "list_databases")
+            .and_event_data_contains("operation", "couchdb_list_databases")
             .respond_with_actions(json!([{
-                "type": "delete_database",
+                "type": "couchdb_delete_database",
                 "database": "testdb"
             }]))
             .and()
             .on_event("couchdb_response_received")
-            .and_event_data_contains("operation", "delete_database")
+            .and_event_data_contains("operation", "couchdb_delete_database")
             .respond_with_actions(json!([{
                 "type": "wait_for_more"
             }]))

@@ -1,5 +1,5 @@
 //! The dashboard's `[ send ]` path on a CouchDB client: `AppState::send_to_client` injects a
-//! `list_databases` from outside the client's own loop and the request reaches a stub CouchDB
+//! `couchdb_list_databases` from outside the client's own loop and the request reaches a stub CouchDB
 //! on loopback, through the very same `couch_rs` handle the LLM path uses.
 //!
 //! Zero LLM calls and no external endpoint: a `*` static handler with no actions answers every
@@ -180,14 +180,14 @@ async fn injected_list_databases_reaches_the_server() {
     let outcome = state
         .send_to_client(
             client_id,
-            serde_json::json!({"type": "list_databases"}),
+            serde_json::json!({"type": "couchdb_list_databases"}),
             Duration::from_secs(30),
         )
         .await
         .expect("send_to_client");
     match &outcome {
         ClientSendOutcome::Executed { detail } => assert!(
-            detail.contains("list_databases"),
+            detail.contains("couchdb_list_databases"),
             "unexpected detail: {detail}"
         ),
         other => panic!("expected Executed, got {other:?}"),

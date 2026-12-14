@@ -67,6 +67,7 @@ mod protocol_startup_examples_test;
 mod real_client_evidence_is_run_test;
 mod recursive_decoder_depth_test;
 mod request_only_declaration_test;
+mod reserved_action_names_test;
 mod rustls_provider_gate_test;
 mod send_first_is_refused_not_ignored_test;
 mod site_protocol_list_test;
