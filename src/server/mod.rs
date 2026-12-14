@@ -1189,6 +1189,8 @@ pub mod milter;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod minecraft;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod chromecast;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod icecast;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mpd;

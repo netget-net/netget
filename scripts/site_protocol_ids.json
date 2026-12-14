@@ -560,5 +560,6 @@
  "server::mpd::actions::MpdProtocol": "mpd",
  "client::mpd::actions::MpdClientProtocol": "mpd",
  "server::icecast::actions::IcecastProtocol": "icecast",
- "client::icecast::actions::IcecastClientProtocol": "icecast"
+ "client::icecast::actions::IcecastClientProtocol": "icecast",
+ "server::chromecast::actions::ChromecastProtocol": "chromecast"
 }

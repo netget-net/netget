@@ -10913,3 +10913,34 @@ jobs:
               --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
             grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
           done
+
+  chromecast-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'chromecast-pairs')
+    name: Chromecast receiver with pychromecast
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned pychromecast in an owned path
+        run: |
+          set -euo pipefail
+          python3 tests/server/chromecast/install_peers.py "$RUNNER_TEMP/chromecast-peers" | tee "$RUNNER_TEMP/chromecast-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/chromecast-env" >> "$GITHUB_ENV"
+      - name: The receiver with a mandatory independent sender, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            chromecast::; do
+            target=server
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
