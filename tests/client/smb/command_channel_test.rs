@@ -10,11 +10,13 @@
 //! `pavao::SmbClient::new` only builds a libsmbclient context; the first real network round trip
 //! happens on the first operation. So this test points the client at a port where nothing is
 //! listening and asserts the honest outcome: SMB never reports `Sent` (libsmbclient owns and may
-//! sign the transport, so NetGet never sees a wire byte count), it reports `Executed` with a
-//! specific detail — here, the failure naming the path.
+//! sign the transport, so NetGet never sees a wire byte count), and an operation libsmbclient
+//! failed is returned to the injecting caller as an error (`SMB operation failed: …`), never as
+//! `Executed` — the client's own access-log entry for the injection records the action, path
+//! included, beside that error.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features smb-client --test client -- smb::command_channel --test-threads=100
+//!   ./cargo-isolated.sh test --test client -- client::smb::command_channel_test:: --test-threads=100
 
 #![cfg(all(unix, feature = "libsmbclient"))]
 
@@ -47,21 +49,6 @@ async fn wait_for_client_handle(state: &AppState, id: ClientId) {
         "SMB client #{} never registered a command handle",
         id.as_u32()
     );
-}
-
-async fn wait_for_log_containing(state: &AppState, owner: AccessLogOwner, needle: &str) {
-    for _ in 0..1_000 {
-        for entry in state.list_access_logs_for(Some(owner), None).await {
-            if serde_json::to_string(&entry)
-                .unwrap_or_default()
-                .contains(needle)
-            {
-                return;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(30)).await;
-    }
-    panic!("no access-log entry for {owner:?} containing {needle:?}");
 }
 
 #[tokio::test]
@@ -123,30 +110,49 @@ async fn injected_smb_action_reaches_the_libsmbclient_handle() {
         other => panic!("expected Rejected{{..}}, got {other:?}"),
     }
 
-    // A real verb goes all the way to libsmbclient. Nothing is listening, so the honest
-    // answer is Executed naming the failure - never Sent, and never silence.
+    // A real verb goes all the way to libsmbclient. Nothing serves SMB there, so the operation
+    // fails, and a failed operation is the caller's error - never Executed, never Sent, and
+    // never silence. The message is the one the share operation's failure path writes, not one
+    // of `send_to_client`'s own (no handle, loop closed, busy, timed out), so the action ran
+    // against the handle.
     let outcome = state
         .send_to_client(
             client_id,
             serde_json::json!({"type": "list_directory", "path": "smb://127.0.0.1/dashboard-marker"}),
             Duration::from_secs(30),
         )
-        .await
-        .expect("send_to_client list_directory");
+        .await;
     match &outcome {
-        ClientSendOutcome::Executed { detail } => assert!(
-            detail.contains("list_directory") && detail.contains("dashboard-marker"),
-            "detail must name the verb and the path, got {detail:?}"
+        Err(e) => assert!(
+            e.to_string().starts_with("SMB operation failed: "),
+            "the error must be the share operation's failure, got {e:#}"
         ),
-        other => panic!("expected Executed{{..}}, got {other:?}"),
+        Ok(other) => panic!("a failed SMB operation must be an error, got {other:?}"),
     }
 
-    wait_for_log_containing(
-        &state,
-        AccessLogOwner::Client(client_id.as_u32()),
-        "injected_action",
-    )
-    .await;
+    // The injection's access-log entry carries the action (with its path) and that error.
+    let owner = AccessLogOwner::Client(client_id.as_u32());
+    let mut recorded = false;
+    for _ in 0..1_000 {
+        recorded = state
+            .list_access_logs_for(Some(owner), None)
+            .await
+            .iter()
+            .map(|entry| serde_json::to_string(entry).unwrap_or_default())
+            .any(|entry| {
+                entry.contains("injected_action")
+                    && entry.contains("dashboard-marker")
+                    && entry.contains("SMB operation failed")
+            });
+        if recorded {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert!(
+        recorded,
+        "no injected_action entry records list_directory's path beside its failure"
+    );
 
     // An injected disconnect drops the handle, so a later [ send ] fails fast.
     let outcome = state

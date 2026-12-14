@@ -234,6 +234,11 @@ The `send_imap_response` example no longer carries `code: READ-WRITE` (the model
 `CAPABILITY` answer), and the greeting example lists `IMAP4rev1` alone, since whatever it lists
 is now what `CAPABILITY` reports.
 
+The general `imap_command` event's example is one action, `send_imap_fetch`, with a tagged
+`send_imap_response` `OK` as its alternative. Every renderer wraps an example as
+`{"actions": [example]}`, so an example declared as an array of actions is documented as a nested
+array no parser accepts; `tests/event_example_actions_test.rs` refuses one.
+
 `tests/server/imap/answer_with_test.rs` pins all of it from the wire; the two drops were each
 verified by removing them and watching it fail.
 

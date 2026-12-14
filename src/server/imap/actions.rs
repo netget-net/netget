@@ -1347,11 +1347,14 @@ pub static IMAP_COMMAND_EVENT: LazyLock<EventType> = LazyLock::new(|| {
          by NetGet from the greeting's list. Untagged responses come first; the one tagged \
          response carrying the client's tag completes the command, and NetGet adds it when you \
          send only untagged data. answer_with names the action for this command.",
-        json!([
-            {"type": "send_imap_exists", "count": 5},
-            {"type": "send_imap_response", "tag": "A002", "status": "OK", "code": "READ-WRITE", "message": "SELECT completed"}
-        ]),
+        send_imap_fetch_action().example,
     )
+    .with_alternative_example(json!({
+        "type": "send_imap_response",
+        "tag": "A002",
+        "status": "OK",
+        "message": "STORE completed"
+    }))
     .with_parameters(vec![
         Parameter {
             name: "tag".to_string(),
