@@ -214,6 +214,69 @@ impl LiveCapture {
     }
 }
 
+impl LiveCapture {
+    /// The loopback interface's name on this platform, for capturing what crosses 127.0.0.1.
+    pub fn loopback() -> &'static str {
+        if cfg!(target_os = "linux") {
+            "lo"
+        } else {
+            "lo0"
+        }
+    }
+
+    /// Every packet sent from `port` over `transport` (`"tcp"` or `"udp"`) must carry no Expert
+    /// Info at Warn or above. For loopback captures, which have no source MAC to select NetGet's
+    /// packets by. Returns how many packets were judged, and fails if there were none.
+    ///
+    /// For a transport-level server the payload is opaque by definition, so what this judges is
+    /// the stream itself: a server that resets a connection instead of closing it (`Connection
+    /// reset (RST)` is Warn — the peer's kernel may discard a reply it has not read yet), sends
+    /// after its FIN, or stalls a window shows up here and in no assertion on the bytes.
+    pub fn assert_clean_from_port(&self, transport: &str, port: u16) -> usize {
+        let src = format!("{transport}.srcport");
+        let rows = self.fields(&[
+            src.as_str(),
+            "frame.number",
+            "_ws.expert.severity",
+            "_ws.expert.message",
+        ]);
+        let mut judged = 0;
+        let mut failures = Vec::new();
+        for r in &rows {
+            if r.get(1).map(String::as_str) != Some(port.to_string().as_str()) {
+                continue;
+            }
+            judged += 1;
+            let warns = r
+                .get(3)
+                .map(|s| {
+                    s.split(',')
+                        .filter_map(|x| x.trim().parse::<u64>().ok())
+                        .filter(|s| *s >= SEV_WARN)
+                        .count()
+                })
+                .unwrap_or(0);
+            if warns > 0 {
+                failures.push(format!(
+                    "packet #{}: {}",
+                    r.get(2).map(String::as_str).unwrap_or(""),
+                    r.get(4).map(String::as_str).unwrap_or("")
+                ));
+            }
+        }
+        assert!(
+            judged > 0,
+            "no {transport} packet from port {port} in the capture"
+        );
+        assert!(
+            failures.is_empty(),
+            "tshark found problems in what NetGet sent from {transport} port {port}:\n{}",
+            failures.join("\n")
+        );
+        judged
+    }
+}
+
 /// The outermost source MAC of a row's `eth.src` cell. A tunnelled Ethernet frame (gretap,
 /// VXLAN) carries a second `eth` layer, and `-E occurrence=a` prints both, comma-joined.
 pub fn outer_src(cell: &str) -> &str {
