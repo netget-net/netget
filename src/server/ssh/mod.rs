@@ -1,6 +1,7 @@
 //! SSH server implementation using russh
 
 pub mod actions;
+pub mod sftp_guard;
 pub mod sftp_handler;
 
 use crate::llm::action_helper::call_llm;
@@ -84,6 +85,23 @@ const MAX_CONNECTIONS: usize = crate::server::accept_bounded::DEFAULT_MAX_CONNEC
 /// the line SSH clients and their users already recognise for "this server is refusing new
 /// connections right now", which is exactly what happened.
 const CONNECTION_CAP_REFUSAL: &[u8] = b"Exceeded MaxStartups\r\n";
+
+/// Login attempts (password or public key) one connection may make.
+///
+/// OpenSSH's `MaxAuthTries` default. russh 0.45 declares `max_auth_attempts` in its config and
+/// never reads it, so before this a connection could try passwords for as long as it liked —
+/// one model call each, ~85 a second across [`MAX_CONNECTIONS`], all before authentication.
+/// Past the limit the connection is ended without asking the handler, as `sshd` does with
+/// "Too many authentication failures".
+pub const MAX_AUTH_ATTEMPTS: u32 = 6;
+
+/// Largest SFTP packet the subsystem reads, `SFTP_MAX_MSG_LENGTH` in OpenSSH's `sftp-server`.
+///
+/// russh-sftp 2.1 reads a packet as `vec![0; length]` straight from the peer's 4-byte length,
+/// so `FF FF FF FF` on a subsystem channel asked this process for 4 GiB before a single byte of
+/// payload arrived. [`sftp_guard::SftpLengthGuard`] reads each length first and ends the
+/// subsystem on one past this, as `sftp-server` does.
+pub const MAX_SFTP_PACKET_BYTES: usize = 256 * 1024;
 
 /// A `TcpStream` whose **reads** are bounded in time, with writes passed straight through.
 ///
@@ -277,6 +295,15 @@ impl SshServer {
             auth_rejection_time: std::time::Duration::from_secs(3),
             auth_rejection_time_initial: Some(std::time::Duration::from_secs(0)),
             keys: vec![key_pair],
+            // No compression. russh's default offers zlib, and its inflater doubles its output
+            // buffer for as long as zlib keeps producing (`compression.rs`), so one 256 KiB
+            // packet of deflated zeros became ~260 MB inside the server, past every packet
+            // bound. Compression switches on after authentication, and this server admits
+            // whoever the handler says, which for a honeypot is everyone.
+            preferred: russh::Preferred {
+                compression: std::borrow::Cow::Borrowed(&[russh::compression::NONE]),
+                ..russh::Preferred::DEFAULT
+            },
             ..Default::default()
         };
 
@@ -542,6 +569,8 @@ pub struct SshHandler {
     /// Cancelled when the task owning this connection ends or is aborted; every model
     /// round-trip, including a `manual` rule parked for a human, races it.
     owner: CancellationToken,
+    /// Password and public-key attempts so far; see [`MAX_AUTH_ATTEMPTS`].
+    auth_attempts: u32,
 }
 
 /// Type of SSH channel
@@ -779,7 +808,26 @@ impl SshHandler {
             shell_queues: Arc::new(Mutex::new(HashMap::new())),
             channels_closed: Arc::new(Mutex::new(HashSet::new())),
             owner,
+            auth_attempts: 0,
         }
+    }
+
+    /// Count one login attempt, and refuse it — ending the connection — past
+    /// [`MAX_AUTH_ATTEMPTS`]. The handler is not consulted for a refused attempt.
+    fn count_auth_attempt(&mut self, user: &str) -> Result<()> {
+        self.auth_attempts += 1;
+        if self.auth_attempts <= MAX_AUTH_ATTEMPTS {
+            return Ok(());
+        }
+        Log::new(Some(&self.status_tx)).warn(format!(
+            "SSH connection {}: login attempt {} for '{}' is past MaxAuthTries {}; \
+             decision=refused_too_many_auth_attempts, disconnecting",
+            self.connection_id,
+            self.auth_attempts,
+            crate::utils::truncate::truncate_str(user, 64),
+            MAX_AUTH_ATTEMPTS
+        ));
+        Err(anyhow!("too many authentication failures"))
     }
 
     /// Send `SSH_MSG_CHANNEL_CLOSE` for this channel, at most once.
@@ -1148,6 +1196,7 @@ impl russh::server::Handler for SshHandler {
             user, self.connection_id
         );
         Log::new(Some(&self.status_tx)).debug(format!("SSH: auth_publickey('{}') called", user));
+        self.count_auth_attempt(user)?;
 
         // Ask LLM if this user should be allowed
         let allowed = self.llm_auth_decision(user, "publickey", None).await?;
@@ -1169,6 +1218,7 @@ impl russh::server::Handler for SshHandler {
             user, self.connection_id
         );
         Log::new(Some(&self.status_tx)).debug(format!("SSH: auth_password('{}') called", user));
+        self.count_auth_attempt(user)?;
 
         // Ask LLM if this user/password should be allowed
         let allowed = self
@@ -1192,6 +1242,20 @@ impl russh::server::Handler for SshHandler {
     ) -> Result<bool, Self::Error> {
         if !self.config.shell_enabled {
             debug!("SSH shell channel requested but shell is disabled");
+            return Ok(false);
+        }
+
+        // A peer may declare a maximum packet size of zero, and russh 0.45 trusts it: every
+        // write on the channel then loops forever queueing empty CHANNEL_DATA packets
+        // (`Session::data_noqueue`, `min(len, 0)` is never progress) — one worker pinned and
+        // memory growing without bound, from the first echoed keystroke. No client opens a
+        // session channel with a zero packet size or a zero window, so either is refused.
+        if channel.writable_packet_size().await == 0 {
+            Log::new(Some(&self.status_tx)).warn(format!(
+                "SSH connection {}: refused a session channel with a zero window or maximum \
+                 packet size; decision=refused_unwritable_channel",
+                self.connection_id
+            ));
             return Ok(false);
         }
 
@@ -1280,7 +1344,29 @@ impl russh::server::Handler for SshHandler {
                     channel_id
                 ));
 
-                russh_sftp::server::run(channel.into_stream(), sftp_handler).await;
+                // Every packet length is read before russh-sftp allocates for it; see
+                // `sftp_guard`. One past the bound ends the subsystem and closes the channel,
+                // which is what OpenSSH's `sftp-server` does with a bad message length.
+                let (stream, refused) = sftp_guard::SftpLengthGuard::new(channel.into_stream());
+                let handle = session.handle();
+                let close_status = self.status_tx.clone();
+                let close_task = async move {
+                    // Dropped unsent when the subsystem ends any other way.
+                    if refused.await.is_err() {
+                        return;
+                    }
+                    Log::new(Some(&close_status)).warn(format!(
+                        "SFTP channel {} sent a packet over {} bytes; \
+                         decision=refused_oversized_sftp_packet, closing the channel",
+                        channel_id, MAX_SFTP_PACKET_BYTES
+                    ));
+                    let _ = handle.eof(channel_id).await;
+                    let _ = handle.close(channel_id).await;
+                };
+                self.app_state
+                    .spawn_server_task(server_id, close_task)
+                    .await;
+                russh_sftp::server::run(stream, sftp_handler).await;
 
                 // INFO: SFTP session ended (normal lifecycle end)
                 Log::new(Some(&self.status_tx)).info(format!(
