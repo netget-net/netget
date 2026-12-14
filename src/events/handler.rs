@@ -1582,6 +1582,7 @@ impl EventHandler {
                     capture: None,
                     memoize_ttl_secs: None,
                     memoize_across_connections: None,
+                    answer_schema: None,
                 };
                 match management::update_server(
                     &self.state,
@@ -1629,6 +1630,7 @@ impl EventHandler {
                     capture: None,
                     memoize_ttl_secs: None,
                     memoize_across_connections: None,
+                    answer_schema: None,
                     restart_check: None,
                 };
                 match management::update_client(
@@ -2225,6 +2227,7 @@ impl EventHandler {
             Some("ollama") => {
                 let url = parts.get(1).unwrap_or(&"http://localhost:11434");
                 let new_client = crate::llm::OllamaClient::new(url.to_string())
+                    .with_answer_schema(self.llm.answer_schema())
                     .with_app_state(self.state.clone());
                 self.llm = new_client.clone();
                 self.state.set_llm_client(new_client).await;
@@ -2251,6 +2254,7 @@ impl EventHandler {
                     return Ok(());
                 }
                 let new_client = crate::llm::OllamaClient::new_openai(url, &api_key)
+                    .with_answer_schema(self.llm.answer_schema())
                     .with_app_state(self.state.clone());
                 self.llm = new_client.clone();
                 self.state.set_llm_client(new_client).await;

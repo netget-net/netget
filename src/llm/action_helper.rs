@@ -23,6 +23,36 @@ use crate::state::ServerId;
 use anyhow::{Context as AnyhowContext, Result};
 use tracing::{debug, error, warn};
 
+/// Whether answers to `server_id`'s events are schema-constrained: the server's own
+/// `answer_schema` where it set one, else the client's process-wide setting
+/// (`--llm-answer-schema`). See [`crate::llm::answer_schema`].
+pub(crate) async fn server_answer_shape(
+    state: &AppState,
+    llm_client: &OllamaClient,
+    server_id: ServerId,
+) -> Option<crate::llm::answer_schema::AnswerShape> {
+    state
+        .server_answer_schema(server_id)
+        .await
+        .unwrap_or_else(|| llm_client.answer_schema())
+        .then_some(crate::llm::answer_schema::AnswerShape::Actions)
+}
+
+/// [`server_answer_shape`] for a client's events and its restart check.
+pub(crate) async fn client_answer_shape(
+    state: &AppState,
+    llm_client: &OllamaClient,
+    client_id: Option<crate::state::ClientId>,
+    shape: crate::llm::answer_schema::AnswerShape,
+) -> Option<crate::llm::answer_schema::AnswerShape> {
+    let own = match client_id {
+        Some(id) => state.client_answer_schema(id).await,
+        None => None,
+    };
+    own.unwrap_or_else(|| llm_client.answer_schema())
+        .then_some(shape)
+}
+
 /// The offered actions that answer the peer: every protocol action, without any note-keeping
 /// one a protocol happens to list among its own. Empty when the event has nothing to answer
 /// with, which turns the copied-example correction off (`ConversationHandler::with_wire_answers`).
@@ -210,7 +240,8 @@ pub async fn call_llm_with_actions(
         },
         truncated_desc,
     )
-    .with_wire_answers(wire_answer_names(wire_answers));
+    .with_wire_answers(wire_answer_names(wire_answers))
+    .with_answer_schema(server_answer_shape(state, llm_client, server_id).await);
 
     if llm_client.backend_type() == "agent" {
         if let Some(server) = state.get_server(server_id).await {
@@ -999,7 +1030,8 @@ async fn call_llm_inner(
         },
         truncated_desc,
     )
-    .with_wire_answers(wire_answer_names(wire_answers));
+    .with_wire_answers(wire_answer_names(wire_answers))
+    .with_answer_schema(server_answer_shape(state, llm_client, server_id).await);
 
     // Add event trigger as a user message (include event ID for mock testing compatibility)
     let event_trigger = PromptBuilder::build_event_trigger_message_with_id(
@@ -1443,7 +1475,16 @@ async fn call_llm_for_client_inner(
     // the 6/6 evidence comes from server protocols, and this is inferred from the
     // paths being identical rather than from a client A/B.
     .with_status_tx(status_tx.clone())
-    .with_private_payloads(private_payloads);
+    .with_private_payloads(private_payloads)
+    .with_answer_schema(
+        client_answer_shape(
+            state,
+            llm_client,
+            crate::state::ClientId::from_string(&client_id),
+            crate::llm::answer_schema::AnswerShape::Actions,
+        )
+        .await,
+    );
 
     if let Some(client_id) = crate::state::ClientId::from_string(&client_id) {
         conversation = conversation.with_tracking(

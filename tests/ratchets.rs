@@ -24,6 +24,7 @@ pub mod helpers {
 mod action_descriptions_test;
 mod advertised_actions_test;
 mod affirmative_default_drift_test;
+mod answer_schema_registry_test;
 mod audit_ci_coverage_test;
 mod base_stack_test;
 mod client_event_wiring_test;

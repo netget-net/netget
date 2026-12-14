@@ -240,11 +240,13 @@ neither is visible to a mocked test.
    carries both numbers. Without that, one defect hides every description
    problem behind a flat 0%.
 
-   Related: `generate_with_format`'s `format` argument has exactly one caller
-   (`conversation.rs:1642`) and it always passes `None`, so Ollama's
-   JSON-constrained output mode is never used. That is deliberate per its own
-   comment (some models do not support it), which is why the parser is the
-   better fix — it also covers the Bridge and OpenAI backends.
+   Related: Ollama's JSON-constrained output is used only where an instance or
+   the process asks for it (`--llm-answer-schema`, `src/llm/answer_schema.rs`):
+   a JSON Schema of the answer built from the actions offered, which an endpoint
+   that refuses it is asked again without. The lenient parser still matters —
+   it is what every unconstrained answer, and every backend without structured
+   outputs, goes through. `./run-eval.sh --answer-schema on|off` measures either
+   mode with one binary (`eval-results/2026-11-21-schema-constrained/`).
 
 2. **`copied_example_content`.** Told "serve a menu whose first item is labelled
    Welcome to NetGet", the model emitted all four items of `send_gopher_menu`'s

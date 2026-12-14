@@ -334,6 +334,13 @@ pub async fn render_protocol_docs(protocol: &str, state: &AppState) -> Result<St
              per connection unless `memoize_across_connections` is true. To replay recorded \
              traffic with no model at all, use the `export_rules` tool instead.\n",
         );
+        out.push_str(
+            "- `answer_schema` (boolean) — constrain the model's answers to this instance's \
+             events with a JSON Schema built from the actions each event offers, where the \
+             endpoint decodes under one (Ollama `format`, an OpenAI-compatible `json_schema` \
+             response format). An endpoint that refuses it is asked without it. Omit to follow \
+             `--llm-answer-schema`.\n",
+        );
         out.push('\n');
 
         // --- events ----------------------------------------------------------
@@ -482,6 +489,13 @@ pub async fn render_protocol_docs(protocol: &str, state: &AppState) -> Result<St
              credential-bearing events are never memoised. With `history` on, answers are kept \
              per connection unless `memoize_across_connections` is true. To replay recorded \
              traffic with no model at all, use the `export_rules` tool instead.\n",
+        );
+        out.push_str(
+            "- `answer_schema` (boolean) — constrain the model's answers to this instance's \
+             events with a JSON Schema built from the actions each event offers, where the \
+             endpoint decodes under one (Ollama `format`, an OpenAI-compatible `json_schema` \
+             response format). An endpoint that refuses it is asked without it. Omit to follow \
+             `--llm-answer-schema`.\n",
         );
         out.push_str(
             "- `restart_check` (boolean) — before the client re-sends, in answer to a server \
