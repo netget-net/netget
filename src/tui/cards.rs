@@ -952,6 +952,19 @@ fn server_rows(
     if let ServerStatus::Error(e) = &row.status {
         error_rows(key, e, width, &mut rows);
     }
+    // How to reach it, wrapped whole: a command cut at the column edge is one nobody can paste.
+    if let (Some(hint), ServerStatus::Running) = (&row.connect_hint, &row.status) {
+        for text in
+            crate::tui::wrap::wrap(&format!("connect: {hint}"), width.saturating_sub(4).max(12))
+        {
+            rows.push(Row::note(key, 1, text, Tone::Normal));
+        }
+    }
+    if let Some(line) = crate::state::metrics::summary_line(&row.metrics) {
+        for text in crate::tui::wrap::wrap(&line, width.saturating_sub(4).max(12)) {
+            rows.push(Row::note(key, 1, text, Tone::Dim));
+        }
+    }
     driver_rows(instance, no_model, width, &mut rows);
 
     rows.extend(button_rows(key, 1, instance_buttons(instance), width));

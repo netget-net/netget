@@ -74,6 +74,8 @@ fn server(conns: Vec<ConnRow>, requests: Vec<AccessLogEntry>) -> ServerRow {
         history_entries: 0,
         batching: false,
         capture: None,
+        connect_hint: None,
+        metrics: Default::default(),
         id: ServerId::new(1),
         protocol: "TCP".into(),
         port: 8080,

@@ -10,6 +10,8 @@ pub mod management;
 pub mod model_select;
 #[cfg(not(target_arch = "wasm32"))]
 mod non_interactive;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod observability;
 pub mod server_startup;
 #[cfg(not(target_arch = "wasm32"))]
 mod setup;
@@ -228,6 +230,7 @@ pub async fn run() -> Result<()> {
         let state = AppState::new_with_options(args.include_disabled_protocols, base_url);
         state.set_min_stability(args.parse_min_stability()?).await;
         state.capture.set_capture_all_dir(args.capture.clone())?;
+        observability::apply(&args, &state).await?;
         debug!("AppState created");
 
         // Configure rate limiter from CLI args
@@ -470,6 +473,7 @@ async fn run_client(protocol: &str, args: &Args) -> Result<()> {
     let state = AppState::new_with_options(args.include_disabled_protocols, base_url);
     state.set_min_stability(args.parse_min_stability()?).await;
     state.capture.set_capture_all_dir(args.capture.clone())?;
+    observability::apply(args, &state).await?;
 
     state
         .configure_rate_limiter(args.build_rate_limiter_config())
@@ -633,6 +637,7 @@ async fn run_server_direct(protocol: &str, args: &Args) -> Result<()> {
     let state = AppState::new_with_options(args.include_disabled_protocols, base_url);
     state.set_min_stability(args.parse_min_stability()?).await;
     state.capture.set_capture_all_dir(args.capture.clone())?;
+    observability::apply(args, &state).await?;
     state
         .configure_rate_limiter(args.build_rate_limiter_config())
         .await?;

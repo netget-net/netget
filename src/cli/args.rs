@@ -369,6 +369,65 @@ pub struct Args {
     )]
     pub capture: Option<std::path::PathBuf>,
 
+    /// Write every access-log entry to this file as one JSON line
+    #[clap(
+        help_heading = "Protocols, handlers and capture",
+        long = "access-log-file",
+        value_name = "PATH",
+        help = "Append every handled event, redacted, to PATH as one JSON line",
+        long_help = "Append every access-log entry — each network event a server or client handled, with what answered it and the actions it was answered with — to PATH as one JSON line (created with its directory if missing). Credential-named fields (password, secret, api_key, authorization, token, …) are written as <redacted> at any depth. When the next line would take the file past --access-log-max-bytes it is rotated to PATH.1 (PATH.1 to PATH.2, and so on, keeping --access-log-keep). Lines are written by a background thread and never delay an answer; if it falls 4096 lines behind, lines are dropped and counted (netget_access_log_file_dropped_lines_total)."
+    )]
+    pub access_log_file: Option<std::path::PathBuf>,
+
+    /// Rotation size for --access-log-file
+    #[clap(
+        help_heading = "Protocols, handlers and capture",
+        long = "access-log-max-bytes",
+        value_name = "BYTES",
+        requires = "access_log_file",
+        hide_short_help = true,
+        default_value_t = crate::state::access_log_file::DEFAULT_MAX_BYTES,
+        help = "Rotate --access-log-file when it would pass BYTES",
+        long_help = "Rotate --access-log-file when the next line would take it past BYTES. A single line larger than BYTES is still written, alone in its file."
+    )]
+    pub access_log_max_bytes: u64,
+
+    /// Rotated files kept for --access-log-file
+    #[clap(
+        help_heading = "Protocols, handlers and capture",
+        long = "access-log-keep",
+        value_name = "N",
+        requires = "access_log_file",
+        hide_short_help = true,
+        default_value_t = crate::state::access_log_file::DEFAULT_KEEP,
+        help = "Rotated --access-log-file copies to keep (PATH.1 … PATH.N)",
+        long_help = "How many rotated copies of --access-log-file to keep (PATH.1 is the newest). 0 truncates the file instead of rotating it."
+    )]
+    pub access_log_keep: usize,
+
+    /// Serve Prometheus metrics on this port
+    #[clap(
+        help_heading = "Protocols, handlers and capture",
+        long = "metrics-port",
+        value_name = "PORT",
+        help = "Serve NetGet's own metrics as Prometheus text on http://127.0.0.1:PORT/metrics",
+        long_help = "Serve NetGet's own per-instance counters — connections, events by what answered them, model calls, script/static/manual rule hits, failed events by the category the peer was told, answer and model-call latency histograms — as Prometheus text on http://HOST:PORT/metrics (HOST is --metrics-host, 127.0.0.1 unless given). 0 picks a free port; the address is logged and written to --ready-file. Off unless given. The same counters are in MCP server_status / client_status / get_metrics and on the dashboard's cards."
+    )]
+    pub metrics_port: Option<u16>,
+
+    /// Address the metrics endpoint binds
+    #[clap(
+        help_heading = "Protocols, handlers and capture",
+        long = "metrics-host",
+        value_name = "HOST",
+        requires = "metrics_port",
+        hide_short_help = true,
+        default_value = "127.0.0.1",
+        help = "Address for --metrics-port (default 127.0.0.1)",
+        long_help = "The address --metrics-port binds. 127.0.0.1 unless given; anything else exposes the counters (instance ids, protocol names, traffic volumes) to whoever can reach it."
+    )]
+    pub metrics_host: String,
+
     /// Print documentation for every protocol and exit
     #[clap(
         help_heading = "Protocols, handlers and capture",

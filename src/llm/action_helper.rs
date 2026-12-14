@@ -698,6 +698,7 @@ async fn call_llm_with_earlier(
         || earlier
             .iter()
             .any(|e| crate::utils::redact::contains_credentials(&e.data));
+    let started = crate::utils::clock::Instant::now();
     let run = call_llm_inner(
         llm_client,
         state,
@@ -718,6 +719,21 @@ async fn call_llm_with_earlier(
     } else {
         run.await
     };
+
+    // NetGet's own metrics: how long the events took, and the category a failure put on the
+    // wire. A `fail` fault is the rule's answer, not a failure.
+    let failure = match &outcome {
+        Err(e) if crate::faults::FaultInjected::find(e).is_none() => Some(
+            crate::state::metrics::failure_category::of(crate::utils::WireFailure::classify(e)),
+        ),
+        _ => None,
+    };
+    state.metrics.events_finished(
+        crate::state::AccessLogOwner::Server(server_id.as_u32()),
+        earlier.len() + 1,
+        started.elapsed(),
+        failure,
+    );
 
     if let Err(e) = &outcome {
         for earlier_event in earlier {
@@ -1083,14 +1099,21 @@ async fn call_llm_inner(
     ));
 
     // Generate response with retry (no tool calling for network events)
-    let actions = conversation
+    let model_started = crate::utils::clock::Instant::now();
+    let generated = conversation
         .generate_with_tools_and_retry(
             None,                                        // No web approval for network events
             crate::state::app_state::WebSearchMode::Off, // No web search for network events
             advertised_actions,
         )
-        .await
-        .llm_context("✗  LLM failed to generate valid response after retries.")?;
+        .await;
+    state.metrics.model_call(
+        crate::state::AccessLogOwner::Server(server_id.as_u32()),
+        model_started.elapsed(),
+        generated.is_ok(),
+    );
+    let actions =
+        generated.llm_context("✗  LLM failed to generate valid response after retries.")?;
 
     if actions.is_empty() {
         warn!("LLM returned empty actions array for event: {}", event.id());
@@ -1515,13 +1538,22 @@ async fn call_llm_for_client_inner(
     conversation.add_user_message(full_message);
 
     // Generate response with actions (no web approval or tools for clients)
-    let actions = conversation
+    let model_started = crate::utils::clock::Instant::now();
+    let generated = conversation
         .generate_with_tools_and_retry(
             None,
             crate::state::app_state::WebSearchMode::Off,
             all_actions,
         )
-        .await?;
+        .await;
+    if let Some(cid) = crate::state::ClientId::from_string(&client_id) {
+        state.metrics.model_call(
+            crate::state::AccessLogOwner::Client(cid.as_u32()),
+            model_started.elapsed(),
+            generated.is_ok(),
+        );
+    }
+    let actions = generated?;
 
     // Execute the *common* actions this function advertised, and hand back only the ones a
     // client protocol can run.

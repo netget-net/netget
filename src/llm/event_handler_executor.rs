@@ -376,12 +376,32 @@ async fn try_execute_event_handler_inner(
 
     match &mut outcome {
         // The handler's actions were held before they were executed; say so on the result.
-        EventHandlerResult::Handled(result) => result.fault = fired,
+        EventHandlerResult::Handled(result) => {
+            result.fault = fired;
+            if let Some(kind) = rule_kind(handler_type) {
+                state.metrics.rule_hit(
+                    crate::state::AccessLogOwner::Server(server_id.as_u32()),
+                    kind,
+                );
+            }
+        }
         // The model answers this one (an `llm` rule, or a script that could not): the event
         // is held here, so the answer reaches the peer no sooner than the delay.
         EventHandlerResult::FallbackToLlm { .. } => hold_answer(hold).await,
     }
     Ok(outcome)
+}
+
+/// The metrics key for a rule that answered an event itself (`None` for an `llm` rule, which
+/// hands the event to the model).
+fn rule_kind(handler: &EventHandlerType) -> Option<&'static str> {
+    use crate::state::metrics::rule_kind;
+    match handler {
+        EventHandlerType::Script { .. } => Some(rule_kind::SCRIPT),
+        EventHandlerType::Static { .. } => Some(rule_kind::STATIC),
+        EventHandlerType::Manual { .. } => Some(rule_kind::MANUAL),
+        EventHandlerType::Llm { .. } => None,
+    }
 }
 
 /// Hold an answer for an injected delay before it is executed.
@@ -656,6 +676,14 @@ async fn try_execute_client_event_handler_inner(
         handler_type,
     )
     .await?;
+    if matches!(outcome, ClientEventHandlerResult::Handled { .. }) {
+        if let Some(kind) = rule_kind(handler_type) {
+            state.metrics.rule_hit(
+                crate::state::AccessLogOwner::Client(client_id.as_u32()),
+                kind,
+            );
+        }
+    }
     // The client's own loop executes what is returned, so holding the return holds the answer.
     hold_answer(fired.as_ref().and_then(|fault| fault.delay)).await;
     Ok(outcome)

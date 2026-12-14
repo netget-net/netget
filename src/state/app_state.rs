@@ -471,6 +471,12 @@ pub struct AppState {
     /// `list_access_logs` copies it out, and under `inner` both would queue behind (and block)
     /// everything else in `AppState`. See `tests/app_state_contention_test.rs`.
     access_log: Arc<std::sync::Mutex<AccessLogRing>>,
+    /// `--access-log-file`, when given: every access-log entry is also queued to it, redacted.
+    access_log_file: Arc<std::sync::OnceLock<super::access_log_file::AccessLogFile>>,
+    /// NetGet's own per-instance counters (`src/state/metrics.rs`), behind their own short lock.
+    pub metrics: Arc<super::metrics::MetricsRegistry>,
+    /// Where `--metrics-port` serves them, once bound.
+    metrics_endpoint: Arc<std::sync::OnceLock<std::net::SocketAddr>>,
     /// Byte/packet counters reported by `update_connection_stats` and not yet folded into
     /// `ServerInstance::connections`. Every protocol reports on every read and write, so this
     /// is the most frequent state update there is; it takes this short lock instead of
@@ -909,6 +915,9 @@ impl AppState {
             capture: Arc::new(crate::capture::CaptureRegistry::default()),
             faults: Default::default(),
             access_log: Default::default(),
+            access_log_file: Default::default(),
+            metrics: Default::default(),
+            metrics_endpoint: Default::default(),
             conn_stats: Default::default(),
             server_tasks: Default::default(),
             inner: Arc::new(RwLock::new(AppStateInner {
@@ -1019,6 +1028,7 @@ impl AppState {
             lock_unpoisoned(&self.access_log)
                 .activity
                 .remove(&AccessLogOwner::Server(id.as_u32()));
+            self.metrics.forget(AccessLogOwner::Server(id.as_u32()));
             let aborted = inner.teardown_server(id, &self.server_tasks, &self.conn_stats);
             // Set mode to Idle if no more servers and no clients
             if inner.servers.is_empty() && inner.clients.is_empty() {
@@ -2278,11 +2288,23 @@ impl AppState {
         server_id: ServerId,
         connection: super::server::ConnectionState,
     ) {
-        let mut inner = self.inner.write().await;
-        // Counters reported under this id before it was registered belong to nothing.
-        lock_unpoisoned(&self.conn_stats).remove(&(server_id, connection.id));
-        if let Some(server) = inner.servers.get_mut(&server_id) {
-            server.add_connection(connection);
+        let added = {
+            let mut inner = self.inner.write().await;
+            // Counters reported under this id before it was registered belong to nothing.
+            lock_unpoisoned(&self.conn_stats).remove(&(server_id, connection.id));
+            match inner.servers.get_mut(&server_id) {
+                Some(server) => {
+                    // A protocol that re-registers a peer it already lists is not a new one.
+                    let new = !server.connections.contains_key(&connection.id);
+                    server.add_connection(connection);
+                    new
+                }
+                None => false,
+            }
+        };
+        if added {
+            self.metrics
+                .connection_opened(AccessLogOwner::Server(server_id.as_u32()));
         }
     }
 
@@ -2794,6 +2816,7 @@ impl AppState {
             lock_unpoisoned(&self.access_log)
                 .activity
                 .remove(&AccessLogOwner::Client(id.as_u32()));
+            self.metrics.forget(AccessLogOwner::Client(id.as_u32()));
             inner.reap_intercepts(
                 crate::state::intercepts::InterceptOwner::Client(id),
                 None,
@@ -3776,13 +3799,19 @@ impl AppState {
             activity.last_unix_ms = Some(unix_ms);
             log.recorded += 1;
             let id = log.recorded;
-            log.entries
-                .push_back(Arc::new(AccessLogEntry { id, ..entry }));
+            let entry = Arc::new(AccessLogEntry { id, ..entry });
+            log.entries.push_back(Arc::clone(&entry));
             while log.entries.len() > ACCESS_LOG_CAPACITY {
                 log.entries.pop_front();
             }
-            id
+            (id, entry)
         };
+        let (id, entry) = id;
+        // Serialised and queued outside the ring's lock; lines carry their ids, so a reader
+        // can restore the order two concurrent events were recorded in.
+        if let Some(file) = self.access_log_file.get() {
+            file.record(&entry);
+        }
         self.event_journal.publish(
             crate::events::journal::ACCESS_RECORDED,
             serde_json::json!({
@@ -4135,6 +4164,40 @@ impl AppState {
     /// of handled events for the life of the process (`--exit-after-events` reads it).
     pub async fn access_log_total(&self) -> u64 {
         lock_unpoisoned(&self.access_log).recorded
+    }
+
+    /// Write every access-log entry from now on to `file` as well (`--access-log-file`). Set
+    /// once per process: a second call is refused rather than splitting the log in two.
+    pub fn set_access_log_file(
+        &self,
+        file: super::access_log_file::AccessLogFile,
+    ) -> anyhow::Result<()> {
+        let path = file.path().display().to_string();
+        self.access_log_file
+            .set(file)
+            .map_err(|_| anyhow::anyhow!("an access-log file is already open; not opening {path}"))
+    }
+
+    /// The `--access-log-file` path, when one is open.
+    pub fn access_log_file_path(&self) -> Option<std::path::PathBuf> {
+        self.access_log_file.get().map(|f| f.path().to_path_buf())
+    }
+
+    /// Lines the access-log file dropped because its writer fell behind (0 with no file).
+    pub fn access_log_file_dropped(&self) -> u64 {
+        self.access_log_file.get().map_or(0, |f| f.dropped())
+    }
+
+    /// Record where `--metrics-port` is serving (once per process).
+    pub fn set_metrics_endpoint(&self, addr: std::net::SocketAddr) -> anyhow::Result<()> {
+        self.metrics_endpoint
+            .set(addr)
+            .map_err(|_| anyhow::anyhow!("a metrics endpoint is already being served"))
+    }
+
+    /// Where `--metrics-port` is serving, when it is.
+    pub fn metrics_endpoint(&self) -> Option<std::net::SocketAddr> {
+        self.metrics_endpoint.get().copied()
     }
 
     /// Return the most recent access-log entries, newest first (up to `limit`).

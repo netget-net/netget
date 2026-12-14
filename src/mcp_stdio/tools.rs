@@ -477,6 +477,16 @@ pub struct ListAccessLogsParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct GetMetricsParams {
+    /// Only this client's counters. Give at most one of client_id / server_id.
+    #[serde(default, deserialize_with = "deserialize_option_u32_flexible")]
+    pub client_id: Option<u32>,
+    /// Only this server's counters.
+    #[serde(default, deserialize_with = "deserialize_option_u32_flexible")]
+    pub server_id: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct GetAccessLogParams {
     /// Access-log entry id (from list_access_logs)
     #[serde(deserialize_with = "deserialize_u64_flexible")]
@@ -1138,6 +1148,7 @@ impl NetGetMcpService {
         app_state
             .capture
             .set_capture_all_dir(args.capture.clone())?;
+        crate::cli::observability::apply(args, &app_state).await?;
 
         app_state
             .configure_rate_limiter(args.build_rate_limiter_config())
@@ -1555,6 +1566,16 @@ impl NetGetMcpService {
             !s.instruction.trim().is_empty() && reaches_model(s.event_handler_config.as_ref())
         });
         let mut result = headline;
+        // Second line: how to reach it with a real client, where the protocol says.
+        if let Some(hint) = server.as_ref().and_then(|s| {
+            crate::protocol::connect_hint::for_server(
+                &s.protocol_name,
+                s.startup_params.as_ref(),
+                s.local_addr,
+            )
+        }) {
+            result.push_str(&format!("\nConnect with: `{hint}`"));
+        }
         if consults_model {
             if let Some(warning) = self.model_backend_warning().await {
                 result.push_str(&format!("\n{warning}"));
@@ -1655,6 +1676,13 @@ impl NetGetMcpService {
                     },
                 );
                 let mut result = result;
+                if let Some(hint) = crate::protocol::connect_hint::for_server(
+                    &server.protocol_name,
+                    server.startup_params.as_ref(),
+                    server.local_addr,
+                ) {
+                    result.push_str(&format!("- **Connect with**: `{hint}`\n"));
+                }
                 result.push_str(&capture_line(
                     &self.state.app_state,
                     crate::capture::CaptureOwner::Server(server_id),
@@ -2052,6 +2080,45 @@ impl NetGetMcpService {
             )])),
             Err(e) => Ok(CallToolResult::error(vec![Content::text(error_text(&e))])),
         }
+    }
+
+    #[tool(
+        description = "NetGet's own counters for every running server and client, or one (server_id / client_id), as Prometheus text: connections accepted and live, events by what answered them, model calls and failures, script/static/manual rule hits, failed events by the category the peer was told (overloaded / unavailable), and histograms of answer and model-call latency. The same text --metrics-port serves at /metrics."
+    )]
+    async fn get_metrics(
+        &self,
+        Parameters(params): Parameters<GetMetricsParams>,
+    ) -> Result<CallToolResult, McpError> {
+        use crate::state::app_state::AccessLogOwner;
+        let owner = match (params.client_id, params.server_id) {
+            (Some(_), Some(_)) => {
+                return Ok(CallToolResult::error(vec![Content::text(
+                    "Give client_id or server_id, not both.",
+                )]));
+            }
+            (Some(id), None) => Some(AccessLogOwner::Client(id)),
+            (None, Some(id)) => Some(AccessLogOwner::Server(id)),
+            (None, None) => None,
+        };
+        let app_state = &self.state.app_state;
+        let snapshots = crate::state::metrics::snapshot(app_state, owner).await;
+        if let (Some(owner), true) = (owner, snapshots.is_empty()) {
+            let (kind, id) = match owner {
+                AccessLogOwner::Server(id) => ("Server", id),
+                AccessLogOwner::Client(id) => ("Client", id),
+            };
+            return Ok(CallToolResult::error(vec![Content::text(format!(
+                "{kind} #{id} not found"
+            ))]));
+        }
+        let mut text = crate::state::metrics::render_prometheus(
+            &snapshots,
+            app_state.access_log_file_dropped(),
+        );
+        if let Some(addr) = app_state.metrics_endpoint() {
+            text.push_str(&format!("# Also served at http://{addr}/metrics\n"));
+        }
+        Ok(CallToolResult::success(vec![Content::text(text)]))
     }
 
     #[tool(

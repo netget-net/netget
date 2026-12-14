@@ -120,6 +120,7 @@ mod mcp_startup_config_test;
 mod mcp_stdio_eof_test;
 mod mcp_stdio_test;
 mod mcp_stop_cleanup_test;
+mod metrics_and_access_log_file_test;
 mod min_stability_test;
 mod model_selection_endpoint_test;
 mod notify_operator_test;

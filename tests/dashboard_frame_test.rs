@@ -68,6 +68,8 @@ fn populated() -> RailSnapshot {
         history_entries: 0,
         batching: false,
         capture: None,
+        connect_hint: Some("curl http://127.0.0.1:8080/".into()),
+        metrics: Default::default(),
         id: ServerId::new(1),
         protocol: "HTTP".into(),
         port: 8080,
@@ -107,6 +109,8 @@ fn populated() -> RailSnapshot {
         history_entries: 0,
         batching: false,
         capture: None,
+        connect_hint: None,
+        metrics: Default::default(),
         id: ServerId::new(2),
         protocol: "DNS".into(),
         port: 53,
@@ -484,6 +488,61 @@ fn a_populated_dashboard_shows_every_instance_with_its_buttons_and_sections() {
         lines.last().unwrap()
     );
     assert!(lines.iter().all(|l| l.chars().count() <= 120));
+}
+
+/// A running server's card says how to reach it with a real client (its protocol's connect
+/// hint, rendered for the bound address) and what NetGet's own counters hold for it; a server
+/// that is not running offers no command to try, and a narrow column wraps the command whole
+/// rather than cutting it.
+#[test]
+fn a_running_server_card_says_how_to_connect_and_what_its_counters_hold() {
+    let mut app = app();
+    app.absorb_snapshot(RailSnapshot::default());
+    let mut snapshot = populated();
+    let mut metrics = netget::state::metrics::InstanceMetrics::default();
+    metrics.connections = 4;
+    metrics.model_calls = 2;
+    metrics.rule_hits.insert("static".into(), 3);
+    metrics.failures.insert("unavailable".into(), 1);
+    metrics
+        .event_latency
+        .observe(std::time::Duration::from_millis(12));
+    snapshot.servers[0].metrics = metrics;
+    // The errored DNS server has a command too; it must not be offered.
+    snapshot.servers[1].connect_hint = Some("dig @127.0.0.1 -p 53 example.com".into());
+    app.absorb_snapshot(snapshot.clone());
+    app.focus = Focus::Cards;
+
+    let text = dump(&frame(&mut app, 120, 60));
+    println!("{text}");
+    assert!(
+        text.contains("connect: curl http://127.0.0.1:8080/"),
+        "{text}"
+    );
+    assert!(
+        text.contains("4 conn · model 2 · static 3 · failed: unavailable 1"),
+        "{text}"
+    );
+    assert!(text.contains("answer avg 12ms"), "{text}");
+    assert!(
+        !text.contains("dig @127.0.0.1"),
+        "a server that is not running offers no command: {text}"
+    );
+
+    // Two columns of a 48-column terminal stack; the command still arrives whole.
+    let mut narrow = self::app();
+    narrow.absorb_snapshot(RailSnapshot::default());
+    snapshot.servers[0].connect_hint =
+        Some("redis-cli -h 127.0.0.1 -p 6380 --no-auth-warning".into());
+    narrow.absorb_snapshot(snapshot);
+    narrow.focus = Focus::Cards;
+    let lines = frame(&mut narrow, 48, 60);
+    let text = dump(&lines);
+    println!("{text}");
+    for piece in ["redis-cli", "127.0.0.1", "6380", "--no-auth-warning"] {
+        assert!(text.contains(piece), "{piece} cut from the card:\n{text}");
+    }
+    assert!(lines.iter().all(|l| l.chars().count() <= 48));
 }
 
 #[test]

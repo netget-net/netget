@@ -17,6 +17,8 @@ fn server(id: u32, status: ServerStatus) -> ServerRow {
         history_entries: 0,
         batching: false,
         capture: None,
+        connect_hint: None,
+        metrics: Default::default(),
         id: ServerId::new(id),
         protocol: "HTTP".into(),
         port: 8080,
