@@ -2,24 +2,21 @@
 
 ## Test Overview
 
-Tests POP3 server with raw TCP clients validating RFC 1939 command/response sequences.
+Two independent real clients (python3's `poplib`, curl) for the Beta evidence, and raw TCP
+sockets for failures, bounds and batching. Every model call is mocked. `CAPA` is answered by
+NetGet and never reaches the model, so no test mocks it.
 
-## Test Strategy
-
-- **Consolidated tests** - Each test focuses on a specific POP3 workflow
-- **Multiple server instances** - 4 separate servers (one per test)
-- **Real TCP clients** - Manual socket I/O with line-based protocol
-- **No POP3 library** - Tests use `tokio::net::TcpStream` directly
-
-## LLM Call Budget
-
-- `test_pop3_greeting()`: 1 startup call (greeting on connect)
-- `test_pop3_authentication()`: 1 startup call + 2 commands (USER, PASS)
-- `test_pop3_stat()`: 1 startup call + 3 commands (USER, PASS, STAT)
-- `test_pop3_quit()`: 1 startup call + 1 QUIT command
-- `answer_with_test.rs`: 1 startup call + 5 events (greeting, USER, STAT, RETR 1, RETR 2). `CAPA` is answered
-  by NetGet and never reaches the model, so no test mocks it.
-- **Total: 18 LLM calls** (5 startups + 13 command calls)
+| File | What it holds |
+|---|---|
+| `test.rs` | greeting, `USER`/`PASS`, `STAT`, `QUIT` |
+| `answer_with_test.rs` | one reply per command, and each told its answer (below) |
+| `llm_failure_test.rs` | a backend failure on the greeting and on `USER` (`-ERR` with an RFC 2449 code); a command the handler answered with nothing, or with a status line holding CR/LF (`-ERR netget: no response was produced`, and the session goes on); a greeting left unanswered (the same `-ERR`, then the close) |
+| `decision_tag_test.rs` | a backend outage on `USER` is `-ERR` and `decision=fail_closed_llm_*`; a model denial is `-ERR` and `decision=model_reject` |
+| `line_limit_test.rs` | `MAX_COMMAND_BYTES`: 4 KiB with no newline refused without a model call; 900 bytes answered |
+| `batching_test.rs` | pipelined commands: off, one call each; on, one call and one reply each; a short answer refused |
+| `connection_bounds_test.rs` | the read deadlines and the connection cap (below) |
+| `peer_inject_test.rs` | `send_to_peer` and `close_connection` on a raw socket, zero model calls |
+| `real_client_test.rs` | poplib and curl (below) |
 
 ## `answer_with_test.rs` - each command told its answer, and given exactly one
 
@@ -43,15 +40,6 @@ Verified by removing the drop (the stray `+OK` precedes the `CAPA` block), the p
 (`STAT` reads the bare `+OK`), the `CAPA` answer (the session fails on an unmatched event) and
 the `RETR` assembly (the client waits for a `.` that never comes).
 
-## Scripting Usage
-
-**Scripting Disabled** - POP3 tests use action-based responses only
-
-- POP3 protocol is conversational (each command requires context)
-- Script generation not beneficial for command/response patterns
-- LLM interprets each command dynamically
-- State machine (Authorization → Transaction → Update) managed by LLM
-
 ## `real_client_test.rs` - two independent clients
 
 python3's stdlib `poplib` (14 LLM calls: every transaction command on one connection) and
@@ -60,77 +48,16 @@ rather than skipping when its client is absent. One mock rule per verb, keyed on
 `answer_with` hint, so `verify_mocks` counts what each client drove. The message served has a
 line starting with `.` and multi-byte UTF-8, so the test sees both the unstuffing and that
 `RETR`'s octet count equals the `LIST` size. The pcap oracle reads poplib's session through
-`helpers::recording_relay`.
+`helpers::recording_relay`, as NetGet's `pop3` (Wireshark's `pop` dissector on port 110), and
+`require_named("pop")` fails the test if that dissector did not read it; under the name `pop`
+the oracle had no dissector to engage and checked TCP alone.
 
-## Client Library
+## Not covered
 
-**Manual TCP Client** for every file except `real_client_test.rs`
-
-- `tokio::net::TcpStream` for connections
-- `BufReader::read_line()` for reading responses
-- `AsyncWriteExt::write_all()` for sending commands
-- Line-based parsing with `\r\n` terminators
-
-## Expected Runtime
-
-- Model: qwen3-coder:30b
-- Runtime: ~45-60 seconds for full test suite
-- Moderate speed due to 12 LLM calls
-
-## Failure Rate
-
-- **Low-Medium** (5-10%) - Occasional LLM non-compliance
-- LLM may not format POP3 responses correctly (missing \r\n, wrong prefix)
-- Most common issue: LLM returns prose instead of protocol responses
-- LLM may forget +OK/-ERR prefix
-
-## Test Cases
-
-1. **test_pop3_greeting** - Validates +OK greeting on connect
-2. **test_pop3_authentication** - Tests USER and PASS commands with +OK responses
-3. **test_pop3_stat** - Tests STAT command for mailbox status (message count, total size)
-4. **test_pop3_quit** - Tests QUIT command and +OK response
-5. **answer_with_test** - `answer_with`, one reply per command, structured `RETR`, `CAPA` (above)
-
-## Known Issues
-
-- **Lenient assertions** - Tests check for response codes anywhere in output (not just at start)
-- Some tests may pass even if responses are malformed
-- LLM occasionally forgets to send greeting on connection
-- Timeouts set to 10 seconds to accommodate slow LLM responses
-- Multiline responses (LIST, RETR) not tested yet (future enhancement)
-
-## Example Test Pattern
-
-```rust
-// Start server with prompt
-let server = start_netget_server(ServerConfig::new(prompt)).await?;
-
-// Connect via TCP
-let stream = TcpStream::connect(format!("127.0.0.1:{}", server.port)).await?;
-let (read_half, mut write_half) = stream.into_split();
-let mut reader = BufReader::new(read_half);
-
-// Read greeting
-let mut line = String::new();
-reader.read_line(&mut line).await?;
-
-// Send POP3 command
-write_half.write_all(b"USER alice\r\n").await?;
-
-// Read response
-line.clear();
-reader.read_line(&mut line).await?;
-assert!(line.contains("+OK"));
-```
-
-## Future Enhancements
-
-1. **Multiline response testing** - Test LIST, RETR, UIDL, TOP commands
-2. **Error handling** - Test -ERR responses for invalid commands
-3. **Message retrieval** - Test RETR command with full email content
-4. **Deletion** - Test DELE command for message deletion
-5. **TLS support** - Test POP3S (implicit TLS on port 995)
+No test sends a line of exactly `MAX_COMMAND_BYTES` or one byte over it (the shared
+`tests/max_inbound_bytes_bound_plus_one_test.rs` probe covers bound + 1), shows a slot coming
+back after a close at `MAX_CONNECTIONS`, or tells `[SYS/TEMP]` from `[SYS/PERM]` (every test
+accepts either). Neither client drives `UIDL n`, `TOP n m` with `m > 0`, or an `-ERR` path.
 
 ## `connection_bounds_test.rs` — 5 in-process tests, **0 LLM calls** (the backend is a dead port)
 

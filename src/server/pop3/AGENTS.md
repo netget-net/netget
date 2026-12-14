@@ -185,7 +185,8 @@ Two independent clients complete real sessions in `tests/server/pop3/real_client
 and both fail rather than skip when the client is absent: python3's stdlib `poplib` (CAPA,
 USER, PASS, STAT, LIST, `LIST n`, UIDL, RETR of a dot-stuffed UTF-8 message, `TOP n 0`, DELE,
 NOOP, RSET, QUIT) and curl's libcurl POP3 (CAPA, USER, PASS, LIST, RETR, QUIT, each URL its own
-connection). The pcap oracle reads poplib's session through a recording relay. `UIDL n` is
+connection). The pcap oracle reads poplib's session through a recording relay, with Wireshark's `pop`
+dissector required to have read it. `UIDL n` is
 driven by neither. What the clients found is in that file's header.
 
 ## Limitations
@@ -307,8 +308,8 @@ only from a model answer. There is no default reply, and nothing synthesises one
 | Model answered with a `+OK`-shaped action | that reply | INFO `decision=model_answer` |
 | Model answered `send_pop3_err` | `-ERR <the model's message>` | INFO `decision=model_reject` |
 | Model answered `close_connection` with no reply | nothing, session ends | INFO `decision=model_reject` |
-| Model answered with no usable action | **nothing** (see below) | WARN `decision=model_silent` |
-| Model answered but every action failed | **nothing** | ERROR `decision=fail_closed_bad_action` |
+| Model answered with no usable action | `-ERR netget: no response was produced`; on the greeting, then close | WARN `decision=model_silent` |
+| Model answered but every action failed (a `message` holding CR or LF, say) | the same `-ERR` | ERROR `decision=fail_closed_bad_action` |
 | Backend failed on the greeting | `-ERR [SYS/PERM] netget: request could not be processed`, then close | ERROR `decision=fail_closed_llm_error` |
 | Backend failed on a command | the same `-ERR`, then close | ERROR `decision=fail_closed_llm_error` |
 | Backend saturated | `-ERR [SYS/TEMP] netget: backend at capacity, retry later`, then close | ERROR `decision=fail_closed_llm_overloaded` |
@@ -319,12 +320,17 @@ leading token is the only honest discriminator. The distinction matters here mor
 anywhere: an operator looking at a stream of `-ERR` on `PASS` needs to know whether the model
 denied those logins or whether nobody was home.
 
-**The one gap, and it is silence rather than admission.** A model that answers with zero usable
-actions leaves `process_command` returning `Continue` having written nothing, so a client
-blocked on the reply to `USER`/`PASS` waits out its own timeout. No mailbox is opened and no
-`+OK` is produced — this is not a fail-open — but the peer is owed an answer it does not get.
-Closing that gap means writing `-ERR` on the `model_silent` path, which is a wire change this
-tagging pass deliberately did not make; `decision=model_silent` is there so it can be found.
+**Silence is answered too.** A model that answers with zero usable actions, or whose every
+action the executor refused, gets `-ERR netget: no response was produced` written for it, since
+a client blocked on the reply to `USER`/`PASS` would otherwise wait out its own timeout; on the
+greeting the session then closes, as there is no session without one. `-ERR`, never `+OK`: no
+mailbox is opened. `tests/server/pop3/llm_failure_test.rs` holds both
+(`test_pop3_answers_err_when_the_handler_says_nothing`,
+`test_pop3_answers_err_and_closes_when_the_greeting_is_left_unanswered`).
+
+**The executor refuses a status line that is not one line**: `message` of `send_pop3_greeting`,
+`send_pop3_ok` and `send_pop3_err` may not hold CR or LF, because a line break there is a
+second, forged status line the client reads as the answer to its next command.
 
 Tested by `tests/server/pop3/decision_tag_test.rs`, which pins both halves: a backend outage on
 `USER` is `-ERR` and `decision=fail_closed_llm_*` with no `model_reject` anywhere, and a model
