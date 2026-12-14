@@ -38,10 +38,9 @@ grep -rnE '^[[:space:]]*#\[cfg\(test\)\]' src/ --include='*.rs'
 grep -rnE '^[[:space:]]*(pub )?mod tests' src/ --include='*.rs'
 ```
 
-Both returned nothing in September 2026, and a hit from either is a real violation. Re-run
-21 November 2026, the first returns one: `src/server/accept_bounded.rs` carries
-`#[cfg(test)] mod response_drain_tests`, which still has to move into `tests/`. The second does
-not see it, because it is anchored on the literal module name `tests`.
+Both return nothing, and a hit from either is a real violation. The second is anchored on the
+literal module name `tests`, so it misses a test module with any other name (one called
+`response_drain_tests` once hid under `src/` that way); the first is the check that counts.
 
 ## The mod.rs footgun (CRITICAL)
 
