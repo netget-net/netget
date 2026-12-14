@@ -856,3 +856,6 @@ pub mod gdb;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod adb;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chrome_devtools;

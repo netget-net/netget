@@ -10203,3 +10203,40 @@ jobs:
               --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
             grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
           done
+
+  chrome-devtools-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'chrome-devtools-pairs')
+    name: Chrome DevTools endpoint with puppeteer-core, chrome-remote-interface and pychrome, and the client with headless Google Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Install the pinned DevTools clients in an owned path; check Chrome
+        run: |
+          set -euo pipefail
+          python3 tests/server/chrome_devtools/install_peers.py "$RUNNER_TEMP/cdp-peers" | tee "$RUNNER_TEMP/cdp-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/cdp-env" >> "$GITHUB_ENV"
+          echo "NETGET_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          google-chrome --version
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            chrome_devtools:: \
+            client/chrome_devtools::; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done

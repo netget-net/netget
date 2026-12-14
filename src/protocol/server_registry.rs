@@ -107,6 +107,11 @@ impl ServerRegistry {
         self.register(Arc::new(crate::server::gdb::actions::GdbProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::server::chrome_devtools::actions::ChromeDevtoolsProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::adb::actions::AdbProtocol::new()));
 
         self.register(Arc::new(crate::server::DcProtocol::new()));
@@ -1586,6 +1591,7 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("Soulseek Peer", "a native build (not the browser)"),
     ("Gnutella", "a native build (not the browser)"),
     ("GDB", "a native build (not the browser)"),
+    ("Chrome DevTools", "a native build (not the browser)"),
     ("ADB", "a native build (not the browser)"),
     ("DC", "nothing (every build has it)"),
     ("DNS", "a native build (not the browser)"),
