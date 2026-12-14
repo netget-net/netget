@@ -5,6 +5,7 @@ use crate::llm::actions::{
     protocol_trait::Protocol,
     ActionDefinition, Parameter, ParameterDefinition,
 };
+use crate::protocol::log_template::LogTemplate;
 use crate::protocol::EventType;
 use crate::state::app_state::AppState;
 use anyhow::{Context, Result};
@@ -207,7 +208,11 @@ impl Protocol for SmbClientProtocol {
                     "type": "smb_read_file",
                     "path": "smb://server/share/readme.txt"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("SMB client read {path}")
+                        .with_debug("SMB client smb_read_file: {path}"),
+                ),
             },
             ActionDefinition {
                 name: "write_file".to_string(),
@@ -316,14 +321,18 @@ impl Protocol for SmbClientProtocol {
                 parameters: vec![Parameter {
                     name: "path".to_string(),
                     type_hint: "string".to_string(),
-                    description: "File path".to_string(),
+                    description: "File path (e.g., smb://server/share/file.txt)".to_string(),
                     required: true,
                 }],
                 example: json!({
                     "type": "smb_read_file",
                     "path": "smb://server/share/file.txt"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("SMB client read {path}")
+                        .with_debug("SMB client smb_read_file: {path}"),
+                ),
             },
             ActionDefinition {
                 name: "wait_for_more".to_string(),

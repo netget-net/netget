@@ -5,6 +5,7 @@ use crate::llm::actions::{
     protocol_trait::Protocol,
     ActionDefinition, Parameter,
 };
+use crate::protocol::log_template::LogTemplate;
 use crate::protocol::EventType;
 use crate::state::app_state::AppState;
 use anyhow::Result;
@@ -158,14 +159,19 @@ impl Protocol for CouchDbClientProtocol {
                 parameters: vec![Parameter {
                     name: "database".to_string(),
                     type_hint: "string".to_string(),
-                    description: "Database name".to_string(),
+                    description: "Name of the CouchDB database to create (lowercase, e.g. mydb)"
+                        .to_string(),
                     required: true,
                 }],
                 example: json!({
                     "type": "couchdb_create_database",
                     "database": "mydb"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("CouchDB client PUT /{database}")
+                        .with_debug("CouchDB client couchdb_create_database: {database}"),
+                ),
             },
             ActionDefinition {
                 name: "couchdb_delete_database".to_string(),
@@ -173,14 +179,19 @@ impl Protocol for CouchDbClientProtocol {
                 parameters: vec![Parameter {
                     name: "database".to_string(),
                     type_hint: "string".to_string(),
-                    description: "Database name".to_string(),
+                    description: "Name of the CouchDB database to delete, with all its documents"
+                        .to_string(),
                     required: true,
                 }],
                 example: json!({
                     "type": "couchdb_delete_database",
                     "database": "mydb"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("CouchDB client DELETE /{database}")
+                        .with_debug("CouchDB client couchdb_delete_database: {database}"),
+                ),
             },
             ActionDefinition {
                 name: "couchdb_list_databases".to_string(),
@@ -189,7 +200,11 @@ impl Protocol for CouchDbClientProtocol {
                 example: json!({
                     "type": "couchdb_list_databases"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("CouchDB client GET /_all_dbs")
+                        .with_debug("CouchDB client couchdb_list_databases"),
+                ),
             },
             ActionDefinition {
                 name: "create_document".to_string(),
