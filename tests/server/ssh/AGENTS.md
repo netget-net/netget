@@ -59,6 +59,22 @@ test asserts the current behaviour **and names it as a deviation**, so a fix fai
 describes the defect rather than quietly satisfying one that never looked. See
 `src/server/ssh/AGENTS.md` → Known limitations for why the fix is not a one-liner.
 
+## `hostile_peer_test.rs` — what a hostile client controls beneath russh
+
+Five tests, no model, each checked by removing the bound it covers:
+
+- `the_server_offers_no_compression` parses the server's KEXINIT off a raw socket and requires
+  both compression lists to be `none` (russh's zlib inflater is unbounded).
+- `a_session_channel_with_a_zero_packet_size_is_refused` opens a session channel through `ssh2`
+  with maximum packet size 0 and expects a refusal; the control, 32 KiB, opens.
+- `the_sftp_length_guard_passes_the_bound_and_refuses_one_more` drives `SftpLengthGuard` over a
+  duplex: a packet of exactly `MAX_SFTP_PACKET_BYTES` passes, one byte more reads
+  `UnexpectedEof` and fires the close signal.
+- `an_oversized_sftp_length_closes_the_channel` opens the SFTP subsystem and writes length
+  `FF FF FF FF`; the channel reads EOF.
+- `login_attempts_past_max_auth_tries_end_the_connection`: the first six refused passwords
+  return libssh2's auth failure, later ones do not, because the connection is gone.
+
 ## Test Strategy
 
 - **Isolated test servers**: Each test spawns separate NetGet instance with specific instructions

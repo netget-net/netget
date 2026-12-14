@@ -9,6 +9,26 @@ reimplementation) covers query execution, multi-row results, DDL, the binary
 types, and it hard-fails rather than skipping when the binary is absent — a skip would put the
 protocol's maturity rating back on one client.
 
+## `connector_python_test.rs` — the third client
+
+MySQL Connector/Python with `use_pure=True` (Oracle's own Python protocol code, sharing nothing
+with `mysql_common` or `opensrv-mysql`), driven by `connector_client.py` through a recording
+relay: a password login with a database, a query with rows, a query answered with ERR 1146, a
+prepared statement executed twice, `cmd_init_db`, `ping` and `close`. The test asserts the
+script's JSON results, then reads the command bytes the client really sent out of the
+recording — QUIT, INIT_DB, QUERY, PING, STMT_PREPARE, STMT_EXECUTE, STMT_CLOSE — and runs the
+pcap oracle (`mysql` dissector) over the session. No model: a script answers. Hard-fails when
+`mysql.connector` is missing (`pip install 'mysql-connector-python==9.*'`).
+
+## `bounds_test.rs` — the connection bounds
+
+Three tests, no model (a script answers, and it answers `@@` variables with what a server would
+say: `mysql_async` sizes every packet by `@@max_allowed_packet`, so answering it `1` breaks the
+client). `first_byte_timeout_secs` and `idle_timeout_secs` are set to 3 s, so nothing waits
+out a default; the idle test spaces four commands one second apart (longer than the window in
+total) before going silent. The connection-cap test opens 256 connections, runs a query on the
+last, and reads ERR 1040 `08004` on the 257th. All three failed with the bounds removed.
+
 ## `real_client_test.rs` — the second client
 
 Two tests, one server each.
@@ -173,11 +193,9 @@ in the suite could see the difference, because every real client reassembles.
 
 ## Scripting Usage
 
-**Scripting Disabled**: All tests use `ServerConfig::new()` which disables scripting by default. MySQL tests rely on
-action-based responses for flexibility in testing different query patterns.
-
-**Why no scripting?** MySQL queries are highly variable (SELECT vs DDL vs DML), making scripting less practical.
-Action-based responses provide better test coverage.
+The mocked suites answer through the mock model. `bounds_test.rs` and
+`connector_python_test.rs` answer every query with a Python script handler and point the model
+at a dead port, so they make no model call.
 
 ## Client Libraries
 

@@ -8,7 +8,7 @@ SFTP tree contains. Nothing is read from or written to the real filesystem.
 
 **Status**: Beta
 **Port**: 22 (privileged — `privilege_requirement` is `PrivilegedPort(22)`)
-**Feature**: `ssh` (`russh`, `russh-keys`, `russh-sftp`, `ssh2` for testing)
+**Crates**: `russh`, `russh-keys`, `russh-sftp` (no Cargo feature; `ssh2` for testing)
 **Files**: `mod.rs` (accept loop, russh handler, shell), `sftp_handler.rs` (SFTP), `actions.rs`
 
 ### Why Beta
@@ -333,7 +333,8 @@ script-vs-LLM auth routing, and one SFTP round trip) and `tests/server/ssh/llm_f
 (the fail-closed paths: auth, shell command, exec). Nothing in either file is `#[ignore]`d.
 
 …plus `tests/server/ssh/real_client_test.rs`, which drives the real OpenSSH `ssh` binary
-(see "The second client" above), and `tests/server/ssh/connection_bounds_test.rs`.
+(see "The second client" above), `tests/server/ssh/connection_bounds_test.rs`, and
+`tests/server/ssh/hostile_peer_test.rs` (the four bounds in "The crates beneath", below).
 
 `test_sftp_basic_operations` is the one that uses a third-party client end to end: `ssh2`
 (libssh2 bindings) handshakes, authenticates with a password, opens the SFTP subsystem and
@@ -522,3 +523,16 @@ What was not bounded, and what NetGet now does about it. Each row is driven from
 - **Username and password go into the prompt whole** — up to a packet's worth each.
 - **Refused CHANNEL_OPENs are still inserted into russh's channel map, and channels are
   uncapped**; `russh_sftp::server::run` spawns an untracked task.
+
+## Maturity: why this is Beta, not Stable
+
+Checked against the six Stable conditions in December 2026.
+
+| Condition | Holds? |
+|---|---|
+| 1. Two independent clients per verb | **No.** Handshake, publickey auth and `exec`: libssh2 and OpenSSH. Password auth and SFTP: libssh2 only (`sftp` and paramiko are installable and undriven). An interactive PTY shell: no client at all. |
+| 2. pcap oracle over success paths | **No.** No SSH test records a session for the oracle; above the handshake the traffic is encrypted, so the oracle can only check the clear-text phase. |
+| 3. Fuzz target with a depth bomb | **No SSH target.** The inbound path does not recurse (see "The crates beneath"), so the depth clause is moot, but nothing fuzzes russh's transport or `sftp_guard`. |
+| 4. Every declared bound tested by removal | **No.** `FIRST_BYTE_READ_TIMEOUT` and the four `hostile_peer_test.rs` bounds are. `IDLE_SESSION_TIMEOUT` (only that it is *not* the first-byte bound), `MAX_CONNECTIONS` and `MAX_SHELL_LINE_BYTES` have no test. That last bound is also off by its newline: the check counts the whole packet, so a line of exactly 64 KiB plus its newline is refused, and after an overflow the line's tail goes to the model as a command. |
+| 5. Both `AGENTS.md` files verified against source | Partly: the bounds, crates and testing sections were. |
+| 6. No `#[ignore]`, no skip gate | Yes. |

@@ -6,9 +6,10 @@ the answer to every query. **There is no database** — no tables, no rows, no
 storage of any kind in Rust. The only per-connection state is the prepared
 statement text map the wire protocol requires.
 
-**State**: Beta — two independent clients complete a session: `mysql_async`, and the
-real `mysql` CLI 9.3.0 (`tests/server/mysql/real_client_test.rs`, which hard-fails
-rather than skips when the binary is absent).
+**State**: Beta — independent clients complete a session: `mysql_async`, the real
+`mysql` CLI 9.3.0 (`tests/server/mysql/real_client_test.rs`) and MySQL Connector/Python in
+pure-Python mode (`connector_python_test.rs`); each hard-fails rather than skips when its
+client is absent. Not Stable: see "Maturity" at the end.
 **Port**: 3306 by default. **Privilege**: `None` (3306 > 1024).
 **Stack**: `ETH>IP>TCP>MySQL`.
 
@@ -382,8 +383,7 @@ long-data execute), and `fuzz/fuzz_targets/mysql_stmt_execute.rs`.
 `tests/server/mod.rs`.
 
 ```bash
-./cargo-isolated.sh test --no-default-features --features mysql \
-    --test server -- server::mysql::test --test-threads=100
+./cargo-isolated.sh test --test server -- server::mysql:: --test-threads=100
 ```
 
 Real-client check by hand, with a static handler so no model is involved:
@@ -442,6 +442,13 @@ every deadline here, so an answer that takes minutes can never close the connect
 answer for. That is the `.connectionless()` lesson in the project `AGENTS.md` read in reverse:
 TFTP evicted live transfers because "idle" was measured wrongly.
 
+Both deadlines are startup parameters, `first_byte_timeout_secs` and `idle_timeout_secs`,
+defaulting to the two constants. `tests/server/mysql/bounds_test.rs` drives all three bounds
+through this server from the wire, with short values passed through those parameters: a client
+that answered the greeting is served and a silent one is closed; commands spaced inside the
+idle window for longer than the window in total are answered and a silent session is closed;
+the 256th connection runs a query and the 257th reads ERR 1040 `08004`. Each failed with its
+bound removed (the deadlines replaced by the constants, the cap raised by one).
 `tests/tcp_server_bounds_ratchet_test.rs` fails the build if either bound is removed;
 `tests/accept_bounded_test.rs` drives the shared helper, including the guarantee that a busy
 connection is never reported as idle.
@@ -540,3 +547,15 @@ nothing) instead of the value; and it answered single queries with several respo
 
 Measured with seed 42, five runs per case: `mysql/users-table` went 2/5 → 5/5 and `mysql/server-version` stayed 5/5.
 
+## Maturity: why this is Beta, not Stable
+
+Checked against the six Stable conditions in December 2026.
+
+| Condition | Holds? |
+|---|---|
+| 1. Two independent clients per verb | **No.** Handshake (both auth branches), COM_QUERY and COM_QUIT: the CLI, `mysql_async`, Connector/Python. COM_STMT_PREPARE / EXECUTE / CLOSE: `mysql_async` and Connector/Python. **COM_INIT_DB and COM_PING: Connector/Python only. COM_STMT_SEND_LONG_DATA and COM_STMT_RESET: no third-party client at all** — only the hand-built packets in `prepared_params_test.rs` and `stmt_params_test.rs`, which are not evidence. Connector/Python's `cmd_stmt_send_long_data` / `cmd_stmt_reset` could close the last two. |
+| 2. pcap oracle over success paths | Yes: `connector_python_test.rs` — greeting, fast auth, text and binary result sets, ERR, OK. |
+| 3. Fuzz target, compiles, ran clean, depth bomb | `mysql_session` and `mysql_stmt_execute` compiled and ran 30 minutes each without a finding. No depth bomb: the format has no nesting (`mysql_stmt_execute.rs` says why); the size-lie seeds stand in. |
+| 4. Every declared bound tested by removal | Yes for the two deadlines, the connection cap (`bounds_test.rs`), the packet bound and the long-data bounds. |
+| 5. Both `AGENTS.md` files verified against source | Partly: the bounds, testing and maturity sections were, in December 2026; the rest was not re-read line by line. |
+| 6. No `#[ignore]`, no skip gate | Yes. |
