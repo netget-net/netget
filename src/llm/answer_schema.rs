@@ -73,8 +73,10 @@ use crate::llm::actions::ActionDefinition;
 /// Whether network-event answers are schema-constrained when nothing says otherwise
 /// (`--llm-answer-schema`, an instance's `answer_schema`).
 ///
-/// Off: measured with llama3.1:8b on 21 November 2026
-/// (`eval-results/2026-11-21-schema-constrained/`).
+/// Off, on the measurement (llama3.1:8b, `eval-results/2026-11-21-schema-constrained/`): over
+/// the full eval's cases that measure the model it passed 466 of 500 runs on and 471 off. It
+/// removes every malformed answer — which the lenient parser and the correction round-trip
+/// already recover from almost always — and lost about as many runs on content.
 pub const DEFAULT_ENABLED: bool = false;
 
 /// The largest schema, in serialised bytes, that is sent. A larger offer is answered without

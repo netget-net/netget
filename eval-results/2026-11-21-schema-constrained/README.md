@@ -1,6 +1,6 @@
 # Schema-constrained answers (21 November 2026)
 
-llama3.1:8b (digest `46e0c10c…`) on Ollama 0.40.17 at `127.0.0.1:11434`.
+llama3.1:8b (digest `46e0c10c…`) at `127.0.0.1:11434`: Ollama 0.40.17 for the replays and probes (sections 1–2), 0.40.21 for the full eval (section 3).
 
 NetGet now can send, with every network-event request, a JSON Schema of the answer built from
 the actions that event offers (`src/llm/answer_schema.rs`; `--llm-answer-schema on|off`, an
@@ -151,7 +151,88 @@ The largest offer in the registry is reported by `tests/answer_schema_registry_t
 
 ## 3. The full eval
 
-(pending)
+**Method.** One build of this branch (netget and the eval harness copied out of one slot), every
+eval case five times at seeds 42–46, llama3.1:8b on Ollama 0.40.21, once with
+`--llm-answer-schema on` and once with `off` (`scripts/run-full-eval.sh`; the harness passes the
+flag to every netget it starts, `./run-eval.sh --answer-schema on|off`). The two reports are
+`full-on/EVAL_RESULTS.md` and `full-off/EVAL_RESULTS.md`; `scripts/compare-md.py` compares
+them. The machine's `/tmp` was wiped before the `latest.json`, `run.log` and request captures
+of these runs were copied out, so only the reports survive.
+
+| | on | off |
+|---|---:|---:|
+| all 108 attempted cases | 503/540 (93.1%) | 475/540 (88.0%) |
+| the 100 cases where neither run failed before the model was asked | **466/500** | **471/500** |
+| cases better / worse / equal (those 100) | 12 / 14 / 74 | |
+| replies rejected as unparseable, and recovered by a lenient parse | 0 | 3 (`dns/a-record`, `dns/nxdomain`, `redis/key-list`) |
+
+**The headline difference is not a model result.** The off run lost 36 runs to
+`server_start_failed` — the server never came up, before any model call — on every coap, modbus
+and mqtt case, `memcached/stats-version` and `snmp/sysdescr`. The setting cannot cause that
+(it changes only what a request to the model carries), and the eval was sharing a machine whose
+disk ran out repeatedly that day. Those eight cases are excluded from the second row; on them
+the on run passed 37 of 40.
+
+On the remaining 100 cases the schema is **mixed**: five runs fewer (466 against 471 of 500),
+within the spread five seeded draws give a case. What it changed:
+
+| case | off | on | off failure modes | on failure modes |
+|---|---:|---:|---|---|
+| `nostr/refuse-adverts` | 2/5 | 5/5 | `wrong_content` | — |
+| `nostr/serve-notes` | 2/5 | 5/5 | `client_left_before_model_answered` | — |
+| `ftp/working-directory` | 2/5 | 5/5 | `copied_example_content` | — |
+| `dns/a-record`, `dns/nxdomain`, `redis/key-list` | 4/5 each | 5/5 each | `valid_actions_rejected_as_unparseable` | — |
+| `smtp/accept-local-domain`, `smtp/refuse-other-domain` | 4/5 each | 5/5 each | `wrong_content` | — |
+| `postgresql/users-table`, `gemini/not-found`, `mysql/server-version`, `vault/missing-secret` | 4, 3, 3, 3 | 5, 4, 4, 4 | `wrong_content` | |
+| `docker/ps-running-container` | 5/5 | **1/5** | — | `copied_example_content` |
+| `lmtp/deliver-local` | 5/5 | **2/5** | — | `wrong_content` (refused the one existing mailbox) |
+| `pop3/message-subject`, `pop3/message-count` | 5, 5 | 3, 4 | — | `copied_example_content` |
+| `imap/list-folders`, `postgresql/current-user` | 5, 5 | 3, 3 | — | `wrong_content` |
+| `dict/unknown-word` | 5/5 | 3/5 | — | `wrong_content` |
+| `ldap/two-people`, `ldap/empty-result` | 4, 4 | 3, 3 | | |
+| `gearman/unknown-function-fails`, `memcached/missing-key`, `prometheus/queue-depth-gauge`, `prometheus/requests-by-status`, `syslog/store-message` | 5 each | 4 each | — | one run each |
+
+The schema did what the replays said it would about **shape**: no reply was unparseable, named
+an action that was not offered, or was refused as a malformed common action (0 of 678 calls in
+the on run, read from its `run.log` with `scripts/calls.py` before it was lost), and the three
+off-run losses to an unparseable reply are passes. It did not improve **content**, and it may
+cost some: the largest losses are a copied example (`docker`, `pop3`) and a wrong decision
+(`lmtp` refusing the mailbox the instruction names). One plausible mechanism, not measured
+here: under a schema the answer must begin with `{`, so the model cannot write the reasoning
+it otherwise writes before the JSON in about one reply in six (section 1), and the cases
+that lost are ones where the answer depends on reading the instruction rather than on the
+form of the action.
+
+**Latency in the full eval.** The on run's 678 model calls took 3.05 s mean and 1.51 s median
+from request to response as netget logged them, with 46.4 completion tokens mean (37 median).
+The off run's log was lost before the same numbers were read from it; the paired replay in
+section 2 is the like-for-like latency measurement (3.75 s → 1.73 s mean, at the same
+tokens/s).
+
+### The decision
+
+**Off by default** (`answer_schema::DEFAULT_ENABLED = false`, unchanged). A net improvement was
+the bar for turning it on, and over the cases that measure the model it is not one: the schema
+removes every malformed reply, which the lenient parser and the correction round-trip already
+recovered from in all but three runs of 500, and it trades that for content losses of about the
+same size, concentrated in a few cases. The committed baseline (`../latest.json`,
+`../EVAL_RESULTS.md`) is therefore not regenerated.
+
+Where it is worth turning on: a model or endpoint that malforms more often than llama3.1:8b does
+through Ollama (the replays' 8.8% malformed rate on the weak login cases fell to 1.2%), an
+operator who wants every answer to parse on the first attempt, and anywhere the latency of the
+correction round-trip matters. `--llm-answer-schema on` for a process, `answer_schema: true` for
+one instance.
+
+**What this does not settle, and why it was not re-run.** The decision rests on the 100 clean
+cases above, not on the 108-case totals. The eight cases the off run lost to
+`server_start_failed` were not re-run in both modes: by 13 December 2026 the shared Ollama no
+longer had `llama3.1:8b` installed (only `qwen4:35b-a3b-nvfp4`), and pulling a model onto the
+maintainer's install, possibly at a different digest from `46e0c10c`, was not this
+measurement's to decide. **Any future eval needs the model settled first**: a re-run on another
+model or digest is a new baseline, not a continuation of this one. What would settle the
+content question: those eight cases in both modes on the same model, and more seeds for the
+cases that moved, with the request captures kept so each lost run's prompt can be replayed.
 
 ## Reproduce
 
@@ -174,7 +255,14 @@ python3 $D/analyze.py /tmp/out.jsonl --by-file --misses --scorers $D/scorer-map.
 - `scripts/replay.py`, `scripts/analyze.py`, `scripts/scorers.py`, `scripts/scorer-map.json`;
 - `scripts/size-probe.py`, `size-probe.jsonl`; `probe-order.txt`;
 - `scripts/run-eval-binary.sh` — the eval from copied binaries, through the recording proxy;
+  `scripts/run-full-eval.sh` — both modes from one pair of binaries, each under the Ollama lock;
+  `scripts/compare-md.py` — two `EVAL_RESULTS.md` per case, and the clean-case subset;
+  `scripts/calls.py` — per-call timing and rejected answers from a `run.log`;
   `scripts/captures.py` — what a recorded run sent and got back;
+- `full-on/`, `full-off/` — the two full-eval reports (section 3);
+- `scripts/slot-verify.sh`, `slot-mutate.sh`, `slot-final.sh` — the build slots that built the
+  binaries, ran the tests, checked each new test fails with its change broken, and set the
+  disagreement ratchet's baseline;
 - `replay/*.jsonl` — every replayed call: reply, token counts and Ollama's durations
   (`logins.jsonl` has `plain`, `typed`, `declared` and `names`; `logins-prefix.jsonl` the
   `schema` calls; `older.jsonl` all modes);
