@@ -3156,28 +3156,29 @@ jobs:
       - name: Shared declarations
         run: |
           cargo test --locked --no-default-features \
-            --test event_action_declarations_test \
-            --test executable_examples_test \
-            --test action_descriptions_test \
-            --test startup_examples_validation_test \
-            --test startup_param_defaults_test \
-            --test startup_param_drift_test \
-            --test parameter_type_agreement_test \
-            --test dual_protocol_test \
-            --test dashboard_wireshark_test \
-            --test client_event_wiring_test \
-            --test event_emit_sites_test \
-            --test wire_failure_test \
-            --test site_protocol_list_test \
-            --test well_known_port_declaration_test \
-            --test failure_mode_declaration_test \
-            --test decision_tag_ratchet_test \
-            --test max_inbound_bytes_declaration_test \
-            --test history_batching_declaration_test \
-            --test test_suite_hygiene_test \
-            --test doc_paths_exist_test \
-            --test real_client_evidence_is_run_test \
-            -- --test-threads=32
+            --test ratchets --test tui -- \
+            event_action_declarations_test:: \
+            executable_examples_test:: \
+            action_descriptions_test:: \
+            startup_examples_validation_test:: \
+            startup_param_defaults_test:: \
+            startup_param_drift_test:: \
+            parameter_type_agreement_test:: \
+            dual_protocol_test:: \
+            client_event_wiring_test:: \
+            event_emit_sites_test:: \
+            wire_failure_test:: \
+            site_protocol_list_test:: \
+            well_known_port_declaration_test:: \
+            failure_mode_declaration_test:: \
+            decision_tag_ratchet_test:: \
+            max_inbound_bytes_declaration_test:: \
+            history_batching_declaration_test:: \
+            test_suite_hygiene_test:: \
+            doc_paths_exist_test:: \
+            real_client_evidence_is_run_test:: \
+            dashboard_wireshark_test:: \
+            --test-threads=32
 
   fix-pairs:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'fix-pairs')
