@@ -558,5 +558,7 @@
  "server::zeromq::actions::ZeromqProtocol": "zeromq",
  "server::zipkin::actions::ZipkinProtocol": "zipkin",
  "server::mpd::actions::MpdProtocol": "mpd",
- "client::mpd::actions::MpdClientProtocol": "mpd"
+ "client::mpd::actions::MpdClientProtocol": "mpd",
+ "server::icecast::actions::IcecastProtocol": "icecast",
+ "client::icecast::actions::IcecastClientProtocol": "icecast"
 }

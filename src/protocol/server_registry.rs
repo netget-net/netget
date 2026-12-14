@@ -424,6 +424,8 @@ impl ServerRegistry {
             crate::server::minecraft::actions::MinecraftProtocol::new(),
         ));
         #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::icecast::actions::IcecastProtocol::new()));
+        #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::mpd::actions::MpdProtocol::new()));
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::ninep::actions::NinepProtocol::new()));
@@ -1801,6 +1803,7 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("RCON", "a native build (not the browser)"),
     ("A2S", "a native build (not the browser)"),
     ("Minecraft", "a native build (not the browser)"),
+    ("Icecast", "a native build (not the browser)"),
     ("MPD", "a native build (not the browser)"),
     ("9P", "a native build (not the browser)"),
     ("ZeroMQ", "a native build (not the browser)"),
