@@ -8416,8 +8416,11 @@ jobs:
           set -euo pipefail
           for filter in \
             kafka::flexible_versions_test \
+            kafka::consumer_group_test \
+            kafka::producer_options_test \
             kafka::real_client_test \
             kafka::e2e_test \
+            kafka::group_protocol_test \
             client/kafka::real_server_test \
             client/kafka::e2e_test; do
             case "$filter" in

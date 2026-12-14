@@ -1852,6 +1852,92 @@ write("kafka_request", "produce_record_count_lie",
 write("kafka_request", "api_versions_compact_length_lie",
       k_header(18, 3, 9, True) + pbv(0x7FFFFFFF) + b"x")
 
+
+# The consumer-group APIs, one request each at a pre-flexible version.
+def k_array(items):
+    return struct.pack(">i", len(items)) + b"".join(items)
+
+
+def k_bytes(b):
+    return struct.pack(">i", len(b)) + b
+
+
+def k_subscription(topics, count=None):
+    """A ConsumerProtocolSubscription v1: what a consumer puts in JoinGroup's metadata."""
+    return (struct.pack(">h", 1) + struct.pack(">i", len(topics) if count is None else count)
+            + b"".join(k_str(t) for t in topics) + struct.pack(">i", -1) + struct.pack(">i", 0))
+
+
+def k_join_v5(protocols):
+    return (k_header(11, 5, 7, False) + k_str("g") + struct.pack(">ii", 10000, 30000)
+            + k_str("") + struct.pack(">h", -1) + k_str("consumer") + protocols)
+
+
+write("kafka_request", "join_group_v5_subscription",
+      k_join_v5(k_array([k_str("range") + k_bytes(k_subscription(["orders"]))])))
+write("kafka_request", "join_group_v5_subscription_topic_count_lie",
+      k_join_v5(k_array([k_str("range")
+                         + k_bytes(k_subscription(["orders"], count=0x7FFFFFFF))])))
+write("kafka_request", "join_group_v5_protocol_count_lie",
+      k_join_v5(struct.pack(">i", 0x7FFFFFFF)))
+write("kafka_request", "offset_fetch_v5",
+      k_header(9, 5, 7, False) + k_str("g")
+      + k_array([k_str("orders") + k_array([struct.pack(">i", 0), struct.pack(">i", 1)])]))
+write("kafka_request", "list_offsets_v5",
+      k_header(2, 5, 7, False) + struct.pack(">ib", -1, 0)
+      + k_array([k_str("orders") + k_array([struct.pack(">iiq", 0, -1, -2)])]))
+write("kafka_request", "find_coordinator_v2",
+      k_header(10, 2, 7, False) + k_str("g") + b"\x00")
+write("kafka_request", "sync_group_v3",
+      k_header(14, 3, 7, False) + k_str("g") + struct.pack(">i", 1) + k_str("m")
+      + struct.pack(">h", -1)
+      + k_array([k_str("m") + k_bytes(b"\x00\x01\x00\x00\x00\x00\xff\xff\xff\xff")]))
+write("kafka_request", "heartbeat_v3",
+      k_header(12, 3, 7, False) + k_str("g") + struct.pack(">i", 1) + k_str("m")
+      + struct.pack(">h", -1))
+write("kafka_request", "leave_group_v3",
+      k_header(13, 3, 7, False) + k_str("g")
+      + k_array([k_str("m") + struct.pack(">h", -1)]))
+
+
+# Snappy as Apache Kafka's Java client frames it (snappy-java's stream format): a 16-byte
+# header, then blocks of a big-endian length and that much raw snappy. The block here is one
+# literal, which is valid raw snappy for up to 60 bytes.
+def snappy_literal(data):
+    assert 0 < len(data) <= 60
+    return pbv(len(data)) + bytes([(len(data) - 1) << 2]) + data
+
+
+def xerial_snappy(blocks):
+    return (b"\x82SNAPPY\x00" + struct.pack(">ii", 1, 1)
+            + b"".join(struct.pack(">i", n) + b for n, b in blocks))
+
+
+# Element bombs: a Produce v3 naming 9 000 partitions with no records (past
+# MAX_PRODUCE_ELEMENTS), and a Produce v9 whose body carries 9 000 empty tagged fields.
+write("kafka_request", "produce_v3_partition_count_bomb",
+      k_header(0, 3, 7, False) + struct.pack(">h", -1) + struct.pack(">hi", 1, 30000)
+      + struct.pack(">i", 1) + k_str("orders") + struct.pack(">i", 9000)
+      + b"".join(struct.pack(">ii", i, -1) for i in range(9000)))
+write("kafka_request", "produce_v9_tagged_field_bomb",
+      k_header(0, 9, 7, True) + b"\x00" + struct.pack(">hi", 1, 30000)
+      + pbv(2) + k_compact_str("orders") + pbv(2) + struct.pack(">i", 0) + b"\x00" + b"\x00"
+      + b"\x00" + pbv(9000) + b"".join(pbv(t) + b"\x00" for t in range(9000)))
+
+# The codec reads an unsigned varint as at most five bytes and stops there even when the
+# fifth says more follow; the element walker refused that once (found by this target).
+write("kafka_request", "produce_v9_five_byte_tag_varint",
+      k_header(0, 9, 7, True) + b"\x00" + struct.pack(">hi", 1, 30000)
+      + pbv(2) + k_compact_str("orders") + pbv(2) + struct.pack(">i", 0) + b"\x00" + b"\x00"
+      + b"\x00" + pbv(1) + b"\xff\xff\xff\xff\xdf" + b"\x00")
+
+xerial_block = snappy_literal(two_records)
+write("kafka_request", "produce_v3_snappy_stream_framing",
+      k_produce_v3(k_batch(xerial_snappy([(len(xerial_block), xerial_block)]), 2,
+                           compression=2)))
+write("kafka_request", "produce_v3_snappy_stream_block_length_lie",
+      k_produce_v3(k_batch(xerial_snappy([(0x7FFFFFFF, xerial_block)]), 2, compression=2)))
+
 # --- etcd: unary_message + the generated prost decoders ---------------------------
 # The first byte picks the method: 0 Range, 1 Put, 2 DeleteRange, 3 Txn, 4 Compact.
 def etcd(method, msg, declared=None):
