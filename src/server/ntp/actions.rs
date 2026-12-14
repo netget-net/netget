@@ -478,7 +478,7 @@ pub fn build_kod_packet(version: u8, origin_timestamp: Option<u64>, kiss_code: &
     )
 }
 
-fn send_ntp_time_response_action() -> ActionDefinition {
+pub fn send_ntp_time_response_action() -> ActionDefinition {
     ActionDefinition {
         name: "send_ntp_time_response".to_string(),
         description: "Send NTP time synchronization response. Most fields have sensible defaults, override only if instructed.".to_string(),
@@ -585,7 +585,7 @@ fn send_ntp_response_action() -> ActionDefinition {
     }
 }
 
-fn ignore_request_action() -> ActionDefinition {
+pub fn ignore_request_action() -> ActionDefinition {
     ActionDefinition {
         name: "ignore_request".to_string(),
         description: "Ignore this NTP request".to_string(),
