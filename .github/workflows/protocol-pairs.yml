@@ -10842,3 +10842,48 @@ jobs:
               --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
             grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
           done
+
+  infra-management-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'infra-management-pairs')
+    name: IPMI, NAT-PMP, NTS and PTP with ipmitool, FreeIPMI, pyghmi, natpmpc and chrony
+    # macOS, because that is where this evidence was produced. chronyd runs unprivileged
+    # (-Q as a client, -U -x as a server); natpmpc needs UDP 5351 on loopback, which is free
+    # on a runner. PTP has no third-party peer in the suite (linuxptp is Linux-only and needs
+    # ports 319/320), so its filter runs the hand-written slave only.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Install ipmitool, FreeIPMI, libnatpmp, chrony and pyghmi
+        run: |
+          set -euo pipefail
+          brew install ipmitool freeipmi libnatpmp chrony
+          python3 -m venv "$RUNNER_TEMP/ipmi-venv"
+          "$RUNNER_TEMP/ipmi-venv/bin/pip" install pyghmi==1.6.20
+          echo "NETGET_IPMI_PYTHON=$RUNNER_TEMP/ipmi-venv/bin/python" >> "$GITHUB_ENV"
+          ipmitool -V
+          "$(brew --prefix)/sbin/chronyd" -v
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            ipmi:: \
+            nat_pmp:: \
+            server::nts:: \
+            ptp:: \
+            client/ipmi:: \
+            client/nat_pmp:: \
+            client/nts::; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
