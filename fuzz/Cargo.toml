@@ -46,7 +46,7 @@ serde_json = "1"
 # memory.
 opensrv-mysql = { package = "netget-opensrv-mysql", version = "0.7.0" }
 async-trait = "0.1"
-tokio = { version = "1", features = ["rt", "io-util"] }
+tokio = { version = "1", features = ["rt", "io-util", "sync"] }
 
 # The HDFS target decodes Hadoop's protocol buffers with the same prost as netget's.
 prost = "0.13"
@@ -68,6 +68,13 @@ bytes = "1"
 # `tokio` entry above).
 tokio-tungstenite = "0.21"
 futures-util = "0.3"
+
+# The HTTP target serves its input with the (vendored, patched below) hyper the server runs,
+# through the same hyper-util adapter. The raw_transport target decodes renderings with hex.
+hyper = { version = "1.5", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+hex = "0.4"
 
 # This crate is its own workspace, so the root manifest's [patch.crates-io] does not reach it;
 # this entry mirrors the root manifest's.
@@ -530,6 +537,20 @@ bench = false
 [[bin]]
 name = "websocket_session"
 path = "fuzz_targets/websocket_session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http_request"
+path = "fuzz_targets/http_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "raw_transport"
+path = "fuzz_targets/raw_transport.rs"
 test = false
 doc = false
 bench = false
