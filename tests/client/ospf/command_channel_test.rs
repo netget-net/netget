@@ -6,10 +6,9 @@
 //!
 //! * [`command_channel_wiring`] always runs. Without the capability the client cannot be
 //!   created at all, and what it asserts is the part of the contract that failure still has
-//!   to honour: `connect()` returns `Err`, **no command handle is left registered**, and a
-//!   later `send_to_client` fails fast with the "does not accept injected commands" error
-//!   rather than hanging. That is rule 3 of the command-channel contract, and it is exactly
-//!   the case that would strand a dead `[ send ]` row in the dashboard. With the capability
+//!   to honour: `connect()` returns `Err` and **the client is not left registered** (the
+//!   shared startup path removes it), so there is no dead `[ send ]` row in the dashboard
+//!   and no handle for a later `send_to_client` to hang on. With the capability
 //!   the same test asserts the live wiring instead: the handle is registered, an unknown
 //!   verb comes back `Rejected`, and `wait_for_more` comes back `Executed`.
 //! * [`injected_hello_puts_a_packet_on_the_wire`] is `#[ignore]`d because it emits a real
@@ -20,7 +19,7 @@
 //! connected-event call - which OSPF runs in its own task - fails immediately.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features ospf --test client -- ospf::command_channel --test-threads=100
+//!   ./cargo-isolated.sh test --test client -- client::ospf::command_channel --test-threads=100
 
 #![cfg(unix)]
 
@@ -100,27 +99,16 @@ async fn command_channel_wiring() {
             "expected a raw-socket privilege error, got {err:#}"
         );
 
-        // The failed client is still registered in state (with Error status). It must have
-        // no command handle: the dashboard greys [ send ] out from exactly this.
+        // `client_startup` removes a client that failed to start (as `server_startup` does a
+        // server), so nothing is left that could draw a dead [ send ] row.
         let clients = state.get_all_clients().await;
-        assert_eq!(clients.len(), 1, "expected the failed client in state");
-        let id = clients[0].id;
         assert!(
-            !state.has_client_handle(id).await,
-            "a client whose connect failed must not leave a command handle behind"
-        );
-        let err = state
-            .send_to_client(
-                id,
-                serde_json::json!({"type": "wait_for_more"}),
-                Duration::from_secs(2),
-            )
-            .await
-            .expect_err("send_to_client must fail fast on a client with no handle");
-        assert!(
-            err.to_string()
-                .contains("does not accept injected commands"),
-            "expected the no-handle error, got {err:#}"
+            clients.is_empty(),
+            "a client whose connect failed must not stay registered: {:?}",
+            clients
+                .iter()
+                .map(|c| (c.id, &c.protocol_name, &c.status))
+                .collect::<Vec<_>>()
         );
         return;
     }

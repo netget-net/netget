@@ -136,6 +136,7 @@ mod proxy_cert_cache_test;
 mod real_server_helper_test;
 mod recent_connections_test;
 mod reference_parser_test;
+mod response_drain_test;
 mod scheduled_task_actions_test;
 mod scheduled_task_claim_test;
 mod scheduled_task_lifecycle_test;

@@ -685,9 +685,9 @@ fn the_schema_check_notices_a_missing_field_a_wrong_type_and_a_placeholder() {
         "{problems:?}"
     );
 
-    // The other shapes protocols have declared that are not a list of actions: an empty object
-    // (the ident and wireguard clients), an array wrapped in a second array (what wrapping IMAP's
-    // two-action example produces), and nothing at all.
+    // The other shapes that are not a list of actions: an empty object, an array wrapped in a
+    // second array (what wrapping a declared array of actions produces), and nothing at all.
+    // `event_example_actions_test` keeps the first two out of the declarations.
     for (broken, why) in [
         (json!([{}]), "empty object"),
         (json!([[{"type": "send_http_response"}]]), "nested array"),
@@ -711,7 +711,7 @@ fn the_schema_check_notices_a_missing_field_a_wrong_type_and_a_placeholder() {
 }
 
 #[test]
-fn an_example_that_is_not_one_action_becomes_a_list_of_actions() {
+fn each_example_answer_is_the_events_one_declared_action() {
     let event = |slug: &str, role: &str, id: &str| -> Value {
         protocols(catalog())
             .iter()
@@ -724,20 +724,31 @@ fn an_example_that_is_not_one_action_becomes_a_list_of_actions() {
             .unwrap_or_else(|| panic!("{slug} {role} raises {id}"))
             .clone()
     };
-    // IMAP declares two actions for a command: both are kept, in order, in one list.
+    let types = |list: &Value| -> Vec<String> {
+        list.as_array()
+            .expect("a list")
+            .iter()
+            .map(|a| a["type"].as_str().expect("an action").to_string())
+            .collect()
+    };
+    // IMAP's imap_command declares one action, and one action as its alternative: each is a
+    // list of one.
     let imap = event("imap", "server", "imap_command");
-    let types: Vec<&str> = imap["example_answer"]
-        .as_array()
-        .expect("a list")
-        .iter()
-        .map(|a| a["type"].as_str().unwrap())
-        .collect();
-    assert_eq!(types, ["send_imap_exists", "send_imap_response"], "{imap}");
-    // The ident client declares `{}`; the page shows one of the client's own actions instead.
+    assert_eq!(
+        types(&imap["example_answer"]),
+        ["send_imap_fetch"],
+        "{imap}"
+    );
+    assert_eq!(
+        types(&imap["alternative_examples"][0]),
+        ["send_imap_response"],
+        "{imap}"
+    );
+    // The ident client's connect event declares the query it opens with.
     let ident = event("ident", "client", "ident_connected");
     assert_eq!(
-        ident["example_answer"][0]["type"],
-        json!("send_ident_query"),
+        types(&ident["example_answer"]),
+        ["send_ident_query"],
         "{ident}"
     );
 }

@@ -51,7 +51,10 @@ CouchDB client that connects to CouchDB servers and allows the LLM to control da
 - `couchdb_change_detected` - Fired when changes feed detects document change
 
 **Actions**:
-- **Database operations**: create_database, delete_database, list_databases
+- **Database operations**: couchdb_create_database, couchdb_delete_database, couchdb_list_databases
+  (prefixed because `create_database`, `delete_database` and `list_databases` are NetGet's own
+  SQLite actions and tool: the shared parser takes an answer by those names for them, so the
+  client never received it; `tests/reserved_action_names_test.rs` holds every protocol to that)
 - **Document CRUD**: create_document, get_document, update_document, delete_document
 - **Bulk operations**: bulk_docs, list_documents
 - **View queries**: query_view (limited - couch_rs support varies)
@@ -78,9 +81,9 @@ CouchDB client that connects to CouchDB servers and allows the LLM to control da
 ### Implementation Details
 
 **Database Operations** (uses high-level couch_rs API):
-- `create_database` → `client.make_db()`
-- `delete_database` → `client.destroy_db()`
-- `list_databases` → `client.list_dbs()`
+- `couchdb_create_database` → `client.make_db()`
+- `couchdb_delete_database` → `client.destroy_db()`
+- `couchdb_list_databases` → `client.list_dbs()`
 
 **Document Read Operations** (uses high-level couch_rs API):
 - `get_document` → `db.get_raw()`
@@ -112,26 +115,26 @@ CouchDB client that connects to CouchDB servers and allows the LLM to control da
 
 ### Database Management
 
-**create_database**:
+**couchdb_create_database**:
 ```json
 {
-  "type": "create_database",
+  "type": "couchdb_create_database",
   "database": "mydb"
 }
 ```
 
-**delete_database**:
+**couchdb_delete_database**:
 ```json
 {
-  "type": "delete_database",
+  "type": "couchdb_delete_database",
   "database": "mydb"
 }
 ```
 
-**list_databases**:
+**couchdb_list_databases**:
 ```json
 {
-  "type": "list_databases"
+  "type": "couchdb_list_databases"
 }
 ```
 
@@ -317,7 +320,7 @@ Add two documents: {name: 'Alice', age: 30} and {name: 'Bob', age: 25}.
 ```
 
 LLM actions:
-1. `create_database` → "users"
+1. `couchdb_create_database` → "users"
 2. `create_document` → Alice
 3. `create_document` → Bob
 
@@ -389,7 +392,7 @@ unknown verb is reported rather than silently ignored.
 
 | Outcome | When |
 |---|---|
-| `Executed { detail }` | The operation ran, e.g. `list_databases executed` (plus a count when the response event produced follow-up actions). |
+| `Executed { detail }` | The operation ran, e.g. `couchdb_list_databases executed` (plus a count when the response event produced follow-up actions). |
 | `Rejected { error }` | The action is not one of the thirteen CouchDB verbs. |
 | `Disconnected` | `{"type":"disconnect"}`; status goes to Disconnected, the loop exits, the handle is dropped. |
 | `Err(...)` | The operation returned an error the executor could not turn into a response event. |
@@ -428,8 +431,8 @@ returned its actions and they ran; the deferred path was simply the odd one out.
 `watch_changes_feed` claimed "the event's answer is handled by the normal event path", and
 nothing handled it.
 
-Executing makes the cycle real (`create_database` → `couchdb_response_received` →
-`create_database`), so it is **bounded, not cut**: `MAX_FOLLOWUP_DEPTH = 6`, with the limit
+Executing makes the cycle real (`couchdb_create_database` → `couchdb_response_received` →
+`couchdb_create_database`), so it is **bounded, not cut**: `MAX_FOLLOWUP_DEPTH = 6`, with the limit
 reported on the status stream rather than hit silently. `run_followups` is the one place the
 queue is drained.
 
