@@ -84,7 +84,7 @@ pub static CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         watch_action().example.clone(),
     )
     .with_parameters(vec![
-        parameter("remote_addr", "string", "gpsd's address", true),
+        parameter("remote_addr", "string", "The gpsd daemon's address as host:port, the one this client connected to", true),
         parameter("version", "object", "gpsd's VERSION object: release, rev, proto_major, proto_minor", true),
     ])
     .with_actions(actions())

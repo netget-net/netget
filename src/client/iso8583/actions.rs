@@ -58,7 +58,12 @@ pub static CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         send_action().example.clone(),
     )
     .with_parameters(vec![
-        parameter("remote_addr", "string", "Host address", true),
+        parameter(
+            "remote_addr",
+            "string",
+            "The ISO 8583 host's address as host:port, the one this client connected to",
+            true,
+        ),
         parameter("spec", "string", "The element table spoken", true),
         parameter(
             "length_header",

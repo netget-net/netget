@@ -33,7 +33,7 @@ fn print_action() -> ActionDefinition {
         vec![
             parameter("document", "string", "The document, in the given encoding", true),
             parameter("encoding", "string", "utf8 (the text's own bytes, the default) or hex (two digits per byte, for PCL or other binary data)", false),
-            parameter("job_name", "string", "PJL job name", false),
+            parameter("job_name", "string", "Name for the PJL JOB and EOJ commands, which the printer repeats in its USTATUS JOB messages; no quotes", false),
             parameter("language", "string", "Printer language to enter: PCL, POSTSCRIPT, PDF, ...", false),
             parameter("job_status", "boolean", "Ask for USTATUS JOB messages (START and END with the page count)", false),
         ],

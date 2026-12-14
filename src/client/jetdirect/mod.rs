@@ -126,6 +126,13 @@ fn answer(command: Option<ClientCommand>, outcome: Result<ClientSendOutcome>) {
 /// Split every complete printer message off the front of `buf` and raise it as an event.
 fn messages(buf: &mut Vec<u8>, events: &mpsc::Sender<Event>) -> Result<()> {
     while let Some(end) = buf.iter().position(|b| *b == wire::FF) {
+        // The bound holds for a message whose form feed arrived in the same read as its
+        // excess, not only for one still waiting for its form feed.
+        anyhow::ensure!(
+            end <= wire::MAX_MESSAGE_BYTES,
+            "the printer sent a message over {} bytes",
+            wire::MAX_MESSAGE_BYTES
+        );
         let message: Vec<u8> = buf.drain(..=end).collect();
         let fields = wire::parse_message(&message[..message.len() - 1]);
         if fields["command"] == "" && fields["lines"].as_array().is_some_and(Vec::is_empty) {
