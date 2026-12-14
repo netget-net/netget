@@ -363,6 +363,7 @@ pub mod mbus;
 pub mod milter;
 pub mod minecraft;
 pub mod msgpack_rpc;
+pub mod mumble;
 pub mod ninep;
 pub mod nis;
 pub mod onvif;

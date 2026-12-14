@@ -1199,6 +1199,8 @@ pub mod minecraft;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod msgpack_rpc;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod mumble;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ninep;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod nis;

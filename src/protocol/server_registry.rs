@@ -616,6 +616,9 @@ impl ServerRegistry {
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::IrcProtocol::new()));
 
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::mumble::actions::MumbleProtocol::new()));
+
         #[cfg(unix)]
         self.register(Arc::new(crate::server::XmppProtocol::new()));
 
@@ -1687,6 +1690,7 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("SSH Agent", "a Unix build (macOS or Linux)"),
     ("SVN", "nothing (every build has it)"),
     ("IRC", "a native build (not the browser)"),
+    ("Mumble", "a native build (not the browser)"),
     ("XMPP", "a Unix build (macOS or Linux)"),
     ("Telnet", "nothing (every build has it)"),
     ("SMTP", "a native build (not the browser)"),

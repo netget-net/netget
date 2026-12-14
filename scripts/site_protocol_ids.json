@@ -512,6 +512,7 @@
  "server::minecraft::actions::MinecraftProtocol": "minecraft",
  "server::mqtt_sn::actions::MqttSnProtocol": "mqtt_sn",
  "server::msgpack_rpc::actions::MsgpackRpcProtocol": "msgpack-rpc",
+ "server::mumble::actions::MumbleProtocol": "mumble",
  "server::nbd::actions::NbdProtocol": "nbd",
  "server::netconf::actions::NetconfProtocol": "netconf",
  "server::netflow_v9::actions::NetflowV9Protocol": "netflow-v9",
