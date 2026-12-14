@@ -54,6 +54,7 @@
  "client::dynamodb::DynamoDbClientProtocol": "dynamodb",
  "client::elasticsearch::ElasticsearchClientProtocol": "elasticsearch",
  "client::epp::actions::EppClientProtocol": "epp",
+ "client::est::actions::EstClientProtocol": "est",
  "client::etcd::EtcdClientProtocol": "etcd",
  "client::ethercat::actions::EthercatClientProtocol": "ethercat",
  "client::ethernet_ip::actions::EthernetIpClientProtocol": "ethernet_ip",

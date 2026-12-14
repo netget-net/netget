@@ -488,6 +488,11 @@ impl ClientRegistry {
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
+            crate::client::est::actions::EstClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
             crate::client::kmip::actions::KmipClientProtocol::new(),
         ));
 
@@ -1401,6 +1406,7 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("ACME", "a native build (not the browser)"),
     ("OCSP", "a native build (not the browser)"),
     ("TSA", "a native build (not the browser)"),
+    ("EST", "a native build (not the browser)"),
     ("KMIP", "a native build (not the browser)"),
     ("SCEP", "a native build (not the browser)"),
     ("FIX", "a native build (not the browser)"),

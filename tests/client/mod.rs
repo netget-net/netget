@@ -251,6 +251,7 @@ pub mod dap;
 pub mod db2;
 pub mod dbus;
 pub mod epp;
+pub mod est;
 pub mod ethercat;
 #[cfg(unix)]
 pub mod gre;
