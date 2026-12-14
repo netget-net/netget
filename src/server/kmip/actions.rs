@@ -174,7 +174,7 @@ fn key() -> ActionDefinition {
                 "The key's bytes as hex (1 to 512 bytes; 64 hex digits for AES-256)",
                 true,
             ),
-            parameter("encoding", "string", "Always \"hex\"", true),
+            parameter("encoding", "string", "How key_material is written: \"hex\", two hex digits per key byte (the only encoding accepted)", true),
             parameter(
                 "algorithm",
                 "string",
@@ -401,6 +401,7 @@ impl Protocol for KmipProtocol {
             .e2e_testing("tests/server/kmip: PyKMIP 0.10.0's client (ProxyKmipClient and KMIPProxy, Python, independent) runs Create, Get, Locate, Destroy, Query and Discover Versions over KMIP 1.2 and 2.0 under a script handler, and is refused with Item Not Found and Authentication Not Successful; bounds and a nesting bomb from a raw TLS client; a mocked model")
             .notes("Experimental: one third-party client library (PyKMIP) exercises it. Symmetric keys only, Raw key format only; no Register, Activate, Get Attributes, Rekey, Encrypt or any other operation (Operation Not Supported); batches are processed in order with every item answered.")
             .answers_on_failure()
+            .request_only("KMIP answers each request message with one response message carrying the same batch items; this server sends nothing unprompted")
             .max_inbound_bytes(super::ttlv::MAX_MESSAGE_BYTES + super::ttlv::HEADER_BYTES)
             .history(HistoryMode::Last(SESSION_HISTORY_ENTRIES))
             .batching(BatchingMode::Unsupported)

@@ -200,13 +200,8 @@ async fn injected_session(version: &str) {
             "{o}: {query}"
         );
     }
-    assert!(
-        query["object_types"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("symmetric_key")),
-        "{query}"
-    );
+    // PyKMIP answers the objects function with no Object Type items; the list is still there.
+    assert!(query["object_types"].is_array(), "{query}");
     assert!(
         query["vendor"].as_str().unwrap().contains("PyKMIP"),
         "{query}"

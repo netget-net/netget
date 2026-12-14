@@ -178,7 +178,7 @@ pub static RESPONSE_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         parameter("algorithm", "string", "The key's cryptographic algorithm (Get)", false),
         parameter("length", "number", "The key's length in bits (Get)", false),
         parameter("key_material", "string", "The key's bytes (Get), encoded as key_material_encoding says", false),
-        parameter("key_material_encoding", "string", "Always hex", false),
+        parameter("key_material_encoding", "string", "How key_material is written: hex, two digits per key byte", false),
         parameter("versions", "array", "The protocol versions the server listed (Discover Versions)", false),
         parameter("operations", "array", "The operations the server supports (Query)", false),
         parameter("object_types", "array", "The object types the server supports (Query)", false),
