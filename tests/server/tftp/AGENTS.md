@@ -13,6 +13,7 @@ model call is mocked; no test needs Ollama.
 | `real_client_test.rs` | 2 | curl and `tftp(1)` (below) |
 | `llm_failure_test.rs` | 3 | a backend failure on the RRQ, on the ACK that asks for the next block, and on an upload's DATA block: each `ERROR 0` with a fixed category message |
 | `decision_tag_test.rs` | 2 | a backend failure and a handler refusal put the same opcode 5 on the wire and different `decision=` tokens in the log (below) |
+| `upload_bound_test.rs` | 1 | `max_upload_bytes` (1000), both sides: 512 + 488 bytes acknowledged to the last block, 512 + 489 answered `ERROR 3` at block 2 without a model call |
 | `wire_bound_test.rs` | 1 | `MAX_FILE_BYTES` checked on the bytes that cross: a netascii file that doubles past it is refused, exactly the bound is served and one byte over is refused, in both modes; model-free |
 
 The raw-socket files build packets by hand (`build_rrq_packet()`, `build_ack_packet()`, …) on a

@@ -9,3 +9,5 @@ pub mod real_client_test;
 pub mod retransmit_test;
 
 pub mod wire_bound_test;
+
+pub mod upload_bound_test;

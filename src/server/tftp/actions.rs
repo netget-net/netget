@@ -191,6 +191,21 @@ fn get_tftp_event_types() -> Vec<EventType> {
 
 // Implement Protocol trait (common functionality)
 impl Protocol for TftpProtocol {
+    fn get_startup_parameters(&self) -> Vec<crate::llm::actions::ParameterDefinition> {
+        vec![crate::llm::actions::ParameterDefinition {
+            name: "max_upload_bytes".to_string(),
+            type_hint: "number".to_string(),
+            description: "Most bytes one upload (WRQ) may carry. The DATA block that would \
+                          cross it is answered ERROR 3 (allocation exceeded) and ends the \
+                          transfer without reaching the handler. Default: the largest file a \
+                          transfer can carry before its block number wraps."
+                .to_string(),
+            required: false,
+            example: json!(1048576),
+            default: Some(json!(crate::server::tftp::MAX_UPLOAD_BYTES)),
+        }]
+    }
+
     fn get_async_actions(&self, _state: &AppState) -> Vec<ActionDefinition> {
         Vec::new()
     }
@@ -342,12 +357,20 @@ impl Server for TftpProtocol {
     > {
         Box::pin(async move {
             use crate::server::tftp::TftpServer;
+            let max_upload = match ctx.startup_params.as_ref() {
+                Some(params) => params
+                    .get_optional_u64("max_upload_bytes")?
+                    .map(|n| usize::try_from(n).unwrap_or(usize::MAX)),
+                None => None,
+            }
+            .unwrap_or(crate::server::tftp::MAX_UPLOAD_BYTES);
             TftpServer::spawn_with_llm_actions(
                 ctx.legacy_listen_addr(),
                 ctx.llm_client,
                 ctx.state,
                 ctx.status_tx,
                 ctx.server_id,
+                max_upload,
             )
             .await
         })

@@ -93,6 +93,19 @@ const UNANSWERED_MESSAGE: &str = "Request not answered by server";
 /// The ERROR 0 text for a file larger than 65535 blocks once encoded for the wire.
 const FILE_TOO_LARGE_MESSAGE: &str = "File too large for TFTP";
 
+/// The most bytes one upload (WRQ) may carry before the server refuses it.
+///
+/// Each DATA block is its own model call and the block number wraps rather than ending the
+/// transfer, so without this an uploader could stream for as long as it liked. The default is
+/// the largest file a transfer can carry before its 16-bit block number would wrap, the same
+/// number that bounds a download ([`actions::MAX_FILE_BYTES`]). Overridable per server with
+/// `max_upload_bytes`. The block that would cross it is answered ERROR 3, RFC 1350's "Disk
+/// full or allocation exceeded", and never reaches the model.
+pub const MAX_UPLOAD_BYTES: usize = actions::MAX_FILE_BYTES;
+
+/// What an upload over [`MAX_UPLOAD_BYTES`] is told, with ERROR code 3.
+const UPLOAD_TOO_LARGE_MESSAGE: &str = "Upload exceeds the server's allocation";
+
 /// The bytes a read transfer of `content` puts on the wire in `mode`, or their length when
 /// that is more than [`actions::MAX_FILE_BYTES`].
 ///
@@ -397,6 +410,7 @@ impl TftpServer {
         app_state: Arc<AppState>,
         status_tx: mpsc::UnboundedSender<String>,
         server_id: crate::state::ServerId,
+        max_upload: usize,
     ) -> Result<SocketAddr> {
         // Main listening socket (port 69)
         let main_socket = Arc::new(UdpSocket::bind(listen_addr).await?);
@@ -426,6 +440,7 @@ impl TftpServer {
                 server_id,
                 protocol_clone,
                 transfers_clone,
+                max_upload,
             )
             .await;
         });
@@ -438,6 +453,7 @@ impl TftpServer {
     }
 
     /// Handle incoming requests on main socket (RRQ and WRQ)
+    #[allow(clippy::too_many_arguments)]
     async fn handle_main_requests(
         main_socket: Arc<UdpSocket>,
         llm_client: OllamaClient,
@@ -446,6 +462,7 @@ impl TftpServer {
         server_id: crate::state::ServerId,
         protocol: Arc<TftpProtocol>,
         transfers: Arc<Mutex<HashMap<TransferId, TftpTransfer>>>,
+        max_upload: usize,
     ) {
         let mut buffer = vec![0u8; 516]; // Max TFTP packet (4 bytes header + 512 data)
         let log = Log::new(Some(&status_tx));
@@ -546,6 +563,7 @@ impl TftpServer {
                                         server_id,
                                         protocol_clone,
                                         transfers_clone,
+                                        max_upload,
                                     )
                                     .await
                                     {
@@ -872,6 +890,7 @@ impl TftpServer {
         server_id: crate::state::ServerId,
         protocol: Arc<TftpProtocol>,
         transfers: Arc<Mutex<HashMap<TransferId, TftpTransfer>>>,
+        max_upload: usize,
     ) -> Result<()> {
         // Parse WRQ
         let (filename, mode) = Self::parse_request(&data[2..])?;
@@ -988,7 +1007,7 @@ impl TftpServer {
             return Ok(());
         }
         log.debug("TFTP sent ACK block 0, ready to receive");
-        Self::receive_write_data(&ctx, packet, llm_client, protocol).await;
+        Self::receive_write_data(&ctx, packet, llm_client, protocol, max_upload).await;
         Ok(())
     }
 
@@ -1012,13 +1031,18 @@ impl TftpServer {
     /// Silence from the client is answered by resending `last_ack`, up to [`MAX_SENDS`]. After
     /// the final block the transfer dallies one [`RETRANSMIT_TIMEOUT`] (RFC 1350 §6), so a
     /// final ACK the client lost is sent again rather than leaving it to time out.
+    ///
+    /// A block that would take the upload past `max_upload` bytes is answered ERROR 3 and ends
+    /// the transfer without reaching the model ([`MAX_UPLOAD_BYTES`]).
     async fn receive_write_data(
         ctx: &TransferCtx,
         mut last_ack: Vec<u8>,
         llm_client: OllamaClient,
         protocol: Arc<TftpProtocol>,
+        max_upload: usize,
     ) {
         let log = Log::new(Some(&ctx.status_tx));
+        let mut received: usize = 0;
         let mut last_block: u16 = 0;
         let mut sends: u32 = 1;
         let mut finished = false;
@@ -1076,6 +1100,20 @@ impl TftpServer {
                 ));
                 continue;
             }
+
+            if block_data.len() > max_upload.saturating_sub(received) {
+                log.info(format!(
+                    "TFTP upload from {} decision=refused_too_large: block {block_num} would \
+                     take it to {} bytes, over max_upload_bytes ({max_upload}); answering \
+                     ERROR 3",
+                    ctx.peer_addr,
+                    received.saturating_add(block_data.len())
+                ));
+                ctx.send(&Self::build_error_packet(3, UPLOAD_TOO_LARGE_MESSAGE))
+                    .await;
+                break;
+            }
+            received += block_data.len();
 
             // Summary FileOnly: the tftp_data_block event template renders
             // the equivalent line to the TUI.
