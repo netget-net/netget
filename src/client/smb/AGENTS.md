@@ -377,7 +377,8 @@ Outcomes:
 
 | action | `ClientSendOutcome` |
 |---|---|
-| `list_directory` | `Executed { detail: "list_directory \"…\": N entries" }` (or `… failed: <err>`) |
+| `list_directory` | `Executed { detail: "list_directory \"…\": N entries" }` |
+| any share operation libsmbclient fails | `Err("SMB operation failed: <err>")`; the `smb_error` event and the `injected_action` access-log entry carry the action and the error |
 | `smb_read_file` | `Executed { detail: "smb_read_file \"…\": N bytes read" }` |
 | `write_file` | `Executed { detail: "write_file \"…\": N bytes written" }` |
 | `create_directory` / `delete_file` / `delete_directory` | `Executed { detail: "<verb> \"…\": created/deleted" }` |
