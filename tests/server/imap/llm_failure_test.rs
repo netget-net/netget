@@ -163,3 +163,69 @@ async fn test_imap_refuses_login_when_llm_fails() -> E2EResult<()> {
     server.stop().await?;
     Ok(())
 }
+
+/// LOGIN answered with untagged data alone, or with nothing: a tagged NO. The client reads
+/// until its own tag comes back, so a LOGIN with no completion left it waiting out its own
+/// timeout; and untagged data is never taken as a login.
+#[tokio::test]
+async fn test_imap_refuses_a_login_the_handler_left_unanswered() -> E2EResult<()> {
+    let prompt = "listen on port {AVAILABLE_PORT} via imap. Greet, then serve INBOX";
+
+    let config = NetGetConfig::new_no_scripts(prompt).with_mock(|mock| {
+        mock.on_instruction_containing("via imap")
+            .respond_with_actions(serde_json::json!([
+                {
+                    "type": "open_server",
+                    "port": 0,
+                    "base_stack": "imap",
+                    "instruction": "Greet, then serve INBOX"
+                }
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("imap_connection")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_imap_response", "response": "* OK IMAP4rev1 NetGet ready"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("imap_auth")
+            .and_event_data_contains("username", "alice")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_imap_response", "response": "* OK [ALERT] checking"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("imap_auth")
+            .and_event_data_contains("username", "bob")
+            .respond_with_actions(serde_json::json!([]))
+            .expect_calls(1)
+            .and()
+    });
+
+    let server = start_netget_server(config).await?;
+    let stream = TcpStream::connect(format!("127.0.0.1:{}", server.port)).await?;
+    let (read_half, mut write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+    let greeting = read_line(&mut reader).await?;
+    assert!(greeting.starts_with("* OK"), "{greeting}");
+
+    write_half.write_all(b"A001 LOGIN alice secret\r\n").await?;
+    assert_eq!(read_line(&mut reader).await?, "* OK [ALERT] checking\r\n");
+    assert_eq!(
+        read_line(&mut reader).await?,
+        "A001 NO netget: no response was produced for LOGIN\r\n",
+        "untagged data alone must be refused, never taken as a login"
+    );
+
+    write_half.write_all(b"A002 LOGIN bob secret\r\n").await?;
+    assert_eq!(
+        read_line(&mut reader).await?,
+        "A002 NO netget: no response was produced for LOGIN\r\n"
+    );
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}

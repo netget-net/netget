@@ -247,7 +247,13 @@ Simple 3-field parser splits IMAP commands:
 // → ("A001", "LOGIN", "alice secret")
 ```
 
-LOGIN command has special handling for authentication event.
+LOGIN command has special handling for authentication event. Only the handler's own tagged `OK`
+logs a session in. A LOGIN the handler answered with nothing, or with untagged data alone, and
+did not close is answered `<tag> NO netget: no response was produced for LOGIN`
+(`decision=model_silent`), because the client reads until its tag comes back; unlike any other
+command, untagged data is never followed by a synthesised `OK` here
+(`tests/server/imap/llm_failure_test.rs`,
+`test_imap_refuses_a_login_the_handler_left_unanswered`).
 
 ## State Management
 
