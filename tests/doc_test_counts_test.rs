@@ -50,7 +50,7 @@
 //!   as the noun for any count turned that into a claim about the whole directory.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test doc_test_counts_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- doc_test_counts_test::
 
 use std::path::{Path, PathBuf};
 

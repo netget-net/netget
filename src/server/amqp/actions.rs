@@ -1560,6 +1560,11 @@ pub static AMQP_CONNECTION_OPEN_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         AMQP_CONNECTION_OPEN_OK_ACTION.clone(),
         AMQP_CONNECTION_CLOSE_ACTION.clone(),
     ])
+    // The broker's one admission decision, offered its two answers and nothing else. Over 40
+    // replayed draws each, llama3.1:8b admitted under "accepts any login" and refused a user
+    // it was told to refuse 40 of 40 both with memory and log actions on offer and without
+    // (eval-results/2026-11-18-decision-only/).
+    .decision_only()
     .with_log_template(
         LogTemplate::new()
             .with_info("AMQP connection.open vhost={virtual_host} user={username}")

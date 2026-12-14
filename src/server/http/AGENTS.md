@@ -340,3 +340,15 @@ same `IDLE_BETWEEN_REQUESTS_TIMEOUT` watchdog around `h2_conn.accept()`, with ea
 request holding the busy guard. This path is untested end to end (see **Gaps** above) beyond
 the SETTINGS curl reads from it, and a real client's request does not complete over it (see the
 known defect above).
+
+## Transport faults
+
+`metadata()` declares `.transport_faults()`: a rule's `reset`, `truncate_bytes` and `slow_drip`
+(`src/faults/mod.rs`) act on this server's connections. The capture wrapper each connection is
+read and written through also carries the fault slot (`.with_fault_slot(…)`), beneath TLS and
+beneath hyper, so the bytes counted are the ones on the wire: the status line and headers
+come first, and under TLS they are ciphertext. hyper sees the injected close as a write error
+and ends the connection. The other faults map onto the failure table above: `fail` is the
+`503` + `Retry-After` row (`"unavailable"`: the `500` row), and `drop` is a handler that
+produced no response, so `default_response` or `500`. `tests/fault_injection_test.rs` reads a
+response cut at 40 bytes, with a FIN and with a RST, and the seeded and scheduled `503`s.

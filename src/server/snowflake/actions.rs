@@ -562,6 +562,10 @@ pub static SNOWFLAKE_LOGIN_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         SNOWFLAKE_LOGIN_SUCCESS_ACTION.clone(),
         SNOWFLAKE_ERROR_ACTION.clone(),
     ])
+    // Grant or refuse, and nothing else. Over 40 replayed draws each, llama3.1:8b granted a
+    // user it was told to refuse on 6 both with memory and log actions on offer and without,
+    // and granted "accepts any login" 39 and 40 times (eval-results/2026-11-18-decision-only/).
+    .decision_only()
     .with_log_template(
         LogTemplate::new()
             .with_info("Snowflake login: {login_name}@{account}")

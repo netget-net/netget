@@ -14,7 +14,7 @@
 //! unchanged; that is what these cases guard.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test literal_ip_dns_bypass_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test inprocess -- literal_ip_dns_bypass_test::
 
 use netget::llm::ollama_client::host_of;
 

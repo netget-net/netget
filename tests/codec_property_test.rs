@@ -156,7 +156,7 @@ mod bencode_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 (inverted): every well-formed value is accepted.
         #[test]
@@ -172,7 +172,7 @@ mod bencode_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3: arbitrary bytes are an `Err`, never a panic and never a hang.
         #[test]
@@ -357,7 +357,7 @@ mod modbus_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1: the MBAP framing round-trips for every PDU the length field can carry.
         #[test]
@@ -459,7 +459,7 @@ mod modbus_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -628,7 +628,7 @@ mod coap_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1.
         #[test]
@@ -691,7 +691,7 @@ mod coap_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -791,7 +791,7 @@ mod stomp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1: header escaping is exactly invertible, for any text at all.
         #[test]
@@ -930,7 +930,7 @@ mod stomp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -1003,7 +1003,7 @@ mod m3ua_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1.
         #[test]
@@ -1065,7 +1065,7 @@ mod m3ua_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -1205,7 +1205,7 @@ mod gtp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1: the GTPv1 information-element TLV walker.
         #[test]
@@ -1284,7 +1284,7 @@ mod gtp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3, across every decoder in the module that takes raw bytes.
         #[test]
@@ -1437,7 +1437,7 @@ mod hsrp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 for HSRPv1.
         #[test]
@@ -1526,7 +1526,7 @@ mod hsrp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -1613,7 +1613,7 @@ mod vrrp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 for VRRPv2. `checksum` is the one field `encode` recomputes rather than
         /// carrying, so it is compared against what the encoder wrote rather than against the
@@ -1729,7 +1729,7 @@ mod vrrp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3, through both variants of the dispatcher — a CARP advertisement shares
         /// its first octet with VRRPv2, so both readings of the same bytes are exercised.
@@ -1786,7 +1786,7 @@ mod radius_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 for the attribute section.
         #[test]
@@ -1878,7 +1878,7 @@ mod radius_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -1951,7 +1951,7 @@ mod netbios_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1: first-level encoding is a bijection on all 256 byte values, which is
         /// the whole reason it exists — a NetBIOS name is arbitrary octets, not text.
@@ -2019,7 +2019,7 @@ mod netbios_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -2062,7 +2062,7 @@ mod sanitizer_props {
     use proptest::prelude::*;
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 4, for every sanitiser — all four are fixed points.
         ///
@@ -2233,7 +2233,7 @@ mod stp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1: the flags octet is a bijection on all 256 values, including the RSTP
         /// port role in bits 2-3. An 802.1D BPDU decodes to `Unknown` and four false
@@ -2328,7 +2328,7 @@ mod stp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -2473,7 +2473,7 @@ mod lldp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 for the LLDPDU.
         #[test]
@@ -2609,7 +2609,7 @@ mod lldp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -2716,7 +2716,7 @@ mod cdp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1, plus the checksum verifying in place — which is what a real device
         /// checks before it will show the neighbour at all.
@@ -2791,7 +2791,7 @@ mod cdp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -2862,7 +2862,7 @@ mod ndef_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 for Text records, whose payload is a status byte, an IANA language tag
         /// and the text. The language length lives in six bits of the status byte, which is
@@ -3001,7 +3001,7 @@ mod ndef_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3. A tag is untrusted input and a malformed tail is reported as a final
         /// `undecodable` record rather than an error, so the assertion is that it returns.
@@ -3132,7 +3132,7 @@ mod can_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 for the classic `struct can_frame` layout.
         #[test]
@@ -3219,7 +3219,7 @@ mod can_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3. The two valid lengths are the only ones accepted; everything else is
         /// an `Err` naming both.
@@ -3472,7 +3472,7 @@ mod ndp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1.
         #[test]
@@ -3609,7 +3609,7 @@ mod ndp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3.
         #[test]
@@ -3759,7 +3759,7 @@ mod amqp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 for the field table, nesting included.
         #[test]
@@ -3915,7 +3915,7 @@ mod amqp_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3, on the decoder a peer reaches before authenticating.
         #[test]
@@ -4199,7 +4199,7 @@ mod eapol_props {
     use proptest::prelude::*;
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 for Ethernet, allowing for the pad. `build` is the only thing in this
         /// codec that *adds* octets, and a round-trip property that demanded equality would
@@ -4346,7 +4346,7 @@ mod eapol_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3, across every decoder an unauthenticated peer on the segment reaches.
         #[test]
@@ -4474,7 +4474,7 @@ mod tuntap_props {
     ];
 
     proptest! {
-        #![proptest_config(codec_config!(crate::CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::CASES))]
 
         /// Property 1 for UDP over IPv4, with property 2's length fields checked on the way
         /// out. `total_length` is read from the header rather than from the buffer, so a
@@ -4732,7 +4732,7 @@ mod tuntap_props {
     }
 
     proptest! {
-        #![proptest_config(codec_config!(crate::PANIC_CASES))]
+        #![proptest_config(codec_config!(crate::codec_property_test::PANIC_CASES))]
 
         /// Property 3. This decoder reads whatever the kernel hands up from a TUN/TAP
         /// interface, which is whatever anything on the local segment chose to send.

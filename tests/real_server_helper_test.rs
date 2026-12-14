@@ -13,12 +13,12 @@
 //! The "server" is `/bin/sh`, so this needs nothing installed and makes no LLM calls.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test real_server_helper_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test inprocess -- real_server_helper_test::
 
 // The shared harness is compiled whole; this file uses one module of it.
 #![allow(dead_code, unused_imports, unused_variables)]
 
-mod helpers;
+use crate::helpers;
 
 use helpers::real_server::{InstallHint, RealServer};
 use std::time::Duration;

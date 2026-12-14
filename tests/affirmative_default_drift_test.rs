@@ -53,7 +53,7 @@
 //! `actions.rs` can synthesise an Access-Accept at all.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test affirmative_default_drift_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test ratchets -- affirmative_default_drift_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

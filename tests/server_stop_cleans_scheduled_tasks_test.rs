@@ -11,7 +11,7 @@
 //! directly — no protocol feature, no network peer and no Ollama involved.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --test server_stop_cleans_scheduled_tasks_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --test inprocess -- server_stop_cleans_scheduled_tasks_test:: --test-threads=100
 
 use netget::server::connection::ConnectionId;
 use netget::state::app_state::AppState;

@@ -12,7 +12,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-UPDATE_SNAPSHOTS=1 ./cargo-isolated.sh test --test prompt
+UPDATE_SNAPSHOTS=1 ./cargo-isolated.sh test --test inprocess -- prompt::
 
 echo
 echo "Snapshots regenerated. Review them before committing:"

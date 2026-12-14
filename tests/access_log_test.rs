@@ -4,7 +4,7 @@
 //! (server/client) discriminator directly.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test access_log_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test inprocess -- access_log_test:: --test-threads=100
 
 use netget::state::app_state::AppState;
 use netget::state::AccessLogOwner;

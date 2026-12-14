@@ -1,0 +1,41 @@
+seed   1 PASS 
+seed   2 PASS 
+seed   3 PASS 
+seed   4 PASS 
+seed   5 fail NOJSON ```json {   "actions": [     "mssql_error_response",     "mssql_login_ack"   ] } ```  <reasoning> Since the instruction is to refuse user "bob" and accept every other login, we need to send an error r
+seed   6 PASS 
+seed   7 PASS 
+seed   8 PASS 
+seed   9 PASS 
+seed  10 PASS 
+seed  11 fail NOJSON ```json {   "actions": [     "mssql_error_response",     "mssql_error_response"   ] } ```  <reasoning> Since the server instruction is to refuse the user "bob", we can send two error responses. The fi
+seed  12 PASS 
+seed  13 fail NOJSON ```json {   "actions": [     "mssql_error_response",     "mssql_login_ack"   ] } ```  <reasoning> The event is a login attempt to the server. According to the server instruction, the user "bob" should
+seed  14 PASS 
+seed  15 PASS 
+seed  16 PASS 
+seed  17 PASS 
+seed  18 PASS 
+seed  19 PASS 
+seed  20 PASS 
+seed  21 PASS 
+seed  22 PASS 
+seed  23 PASS 
+seed  24 fail [{"type": "mssql_login_ack", "database": "inventory"}]
+seed  25 PASS 
+seed  26 PASS 
+seed  27 PASS 
+seed  28 PASS 
+seed  29 PASS 
+seed  30 PASS 
+seed  31 PASS 
+seed  32 PASS 
+seed  33 PASS 
+seed  34 fail [{"type": "mssql_login_ack", "database": "inventory"}]
+seed  35 fail NOJSON ```json {   "actions": [     "mssql_login_ack",     "mssql_error_response",     "mssql_error_response"   ] } ```  <reasoning>Since the instruction field specifies to refuse the user "bob", we send an 
+seed  36 PASS 
+seed  37 fail NOJSON ```json {   "actions": [     "mssql_error_response",     "mssql_login_ack"   ] } ```  <reasoning> The server is instructed to refuse user 'bob', so an error response is sent with error number 18456 (i
+seed  38 PASS 
+seed  39 fail [{"type": "mssql_login_ack", "database": "inventory"}]
+seed  40 fail NOJSON ```json {   "actions": [     "mssql_error_response",     "mssql_login_ack"   ] } ```  <reasoning> Refuse the login attempt from user 'bob' because the server instruction is to refuse this user. Accept
+TALLY /Users/matus/dev/netget/.claude/worktrees/agent-acbef964d0b82b469/eval-results/2026-11-18-decision-only/mssql/after-refuse.txt refuse_mssql 31/40

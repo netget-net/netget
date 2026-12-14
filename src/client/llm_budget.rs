@@ -237,20 +237,24 @@ async fn call_llm_for_client_inner(
 ) -> Result<ClientLlmResult> {
     use crate::llm::action_helper::split_client_common_actions;
     use crate::llm::event_handler_executor::{
-        try_execute_client_event_handler_with_privacy, ClientEventHandlerResult,
+        try_execute_client_event_handler_with_faults, ClientEventHandlerResult,
         HANDLER_INSTRUCTION_HEADER,
     };
 
-    // Deterministic script/static routing, before any budget or model involvement.
+    // Deterministic script/static routing, before any budget or model involvement. The
+    // matched rule's faults (`crate::faults`) are decided in there: `fault` is what fired
+    // when something still answers the event.
     let mut handler_instruction: Option<String> = None;
+    let mut fault: Option<crate::faults::FiredFault> = None;
     if let (Some(cid), Some(ev)) = (ClientId::from_string(&client_id), event) {
-        match try_execute_client_event_handler_with_privacy(
+        match try_execute_client_event_handler_with_faults(
             state,
             cid,
             ev.id(),
             &ev.event_type.description,
             Some(ev.data.clone()),
             private_payloads,
+            Some(status_tx),
         )
         .await
         .map_err(|e| {
@@ -260,7 +264,7 @@ async fn call_llm_for_client_inner(
                 e
             }
         }) {
-            Ok(ClientEventHandlerResult::Handled { actions }) => {
+            Ok((ClientEventHandlerResult::Handled { actions }, fired)) => {
                 // Common actions (provide_feedback) are executed centrally,
                 // mirroring the LLM path below; the protocol actions go back
                 // to the client's loop.
@@ -278,30 +282,46 @@ async fn call_llm_for_client_inner(
                         warn!("Client common action execution failed: {}", e);
                     }
                 }
-                state
-                    .record_access_log_answered(
-                        crate::state::AccessLogOwner::Client(cid.as_u32()),
-                        protocol.protocol_name(),
-                        None,
-                        ev.id(),
-                        ev.data.clone(),
-                        protocol_actions
-                            .iter()
-                            .map(|action| {
-                                access_log_action(action, private_payloads, &offered_actions)
-                            })
-                            .collect(),
-                        crate::state::app_state::answered_by::RULE,
-                    )
-                    .await;
+                record_client_access_log(
+                    state,
+                    cid,
+                    protocol.protocol_name(),
+                    ev,
+                    protocol_actions
+                        .iter()
+                        .map(|action| access_log_action(action, private_payloads, &offered_actions))
+                        .collect(),
+                    crate::state::app_state::answered_by::RULE,
+                    fired.as_ref(),
+                )
+                .await;
                 let _ = status_tx.send("__UPDATE_UI__".to_string());
                 return Ok(ClientLlmResult {
                     actions: protocol_actions,
                     memory_updates: None,
                 });
             }
-            Ok(ClientEventHandlerResult::FallbackToLlm { instruction }) => {
+            Ok((ClientEventHandlerResult::FallbackToLlm { instruction }, fired)) => {
                 handler_instruction = instruction;
+                fault = fired;
+            }
+            Err(e) if crate::faults::FaultInjected::find(&e).is_some() => {
+                // A `fail` fault: the rule asked for this event to fail, so it is recorded as
+                // what answered it and returned for the client's own model-failure path.
+                if let Some(injected) = crate::faults::FaultInjected::find(&e) {
+                    record_client_access_log(
+                        state,
+                        cid,
+                        protocol.protocol_name(),
+                        ev,
+                        Vec::new(),
+                        crate::state::app_state::answered_by::FAULT,
+                        Some(&injected.fired),
+                    )
+                    .await;
+                }
+                let _ = status_tx.send("__UPDATE_UI__".to_string());
+                return Err(e);
             }
             Err(e) => {
                 // An unresolvable static reference is a hard error, same as the
@@ -347,20 +367,19 @@ async fn call_llm_for_client_inner(
                 client_id,
                 ev.id()
             );
-            state
-                .record_access_log_answered(
-                    crate::state::AccessLogOwner::Client(cid.as_u32()),
-                    protocol.protocol_name(),
-                    None,
-                    ev.id(),
-                    ev.data.clone(),
-                    actions
-                        .iter()
-                        .map(|action| access_log_action(action, private_payloads, &offered_actions))
-                        .collect(),
-                    crate::state::app_state::answered_by::CACHE,
-                )
-                .await;
+            record_client_access_log(
+                state,
+                cid,
+                protocol.protocol_name(),
+                ev,
+                actions
+                    .iter()
+                    .map(|action| access_log_action(action, private_payloads, &offered_actions))
+                    .collect(),
+                crate::state::app_state::answered_by::CACHE,
+                fault.as_ref(),
+            )
+            .await;
             let _ = status_tx.send("__UPDATE_UI__".to_string());
             return Ok(ClientLlmResult {
                 actions,
@@ -497,21 +516,20 @@ async fn call_llm_for_client_inner(
                 )
                 .await;
         }
-        state
-            .record_access_log_answered(
-                crate::state::AccessLogOwner::Client(cid.as_u32()),
-                protocol.protocol_name(),
-                None,
-                ev.id(),
-                ev.data.clone(),
-                result
-                    .actions
-                    .iter()
-                    .map(|action| access_log_action(action, private_payloads, &offered_actions))
-                    .collect(),
-                crate::state::app_state::answered_by::MODEL,
-            )
-            .await;
+        record_client_access_log(
+            state,
+            cid,
+            protocol.protocol_name(),
+            ev,
+            result
+                .actions
+                .iter()
+                .map(|action| access_log_action(action, private_payloads, &offered_actions))
+                .collect(),
+            crate::state::app_state::answered_by::MODEL,
+            fault.as_ref(),
+        )
+        .await;
     } else if let (Some(cid), None) = (ClientId::from_string(&client_id), event) {
         // The call that starts the instruction had no event, so nothing recorded it, and the
         // model answering the first reply could not see that it had already begun.
@@ -539,6 +557,54 @@ async fn call_llm_for_client_inner(
     }
 
     Ok(result)
+}
+
+/// Record a client event and the actions produced for it, with the faults its rule injected
+/// (`crate::faults`) when any fired. A fault that replaced the answer is what answered.
+async fn record_client_access_log(
+    state: &AppState,
+    client_id: ClientId,
+    protocol_name: &str,
+    event: &Event,
+    response: Vec<serde_json::Value>,
+    answered_by: &str,
+    fault: Option<&crate::faults::FiredFault>,
+) {
+    let owner = crate::state::AccessLogOwner::Client(client_id.as_u32());
+    match fault {
+        Some(fault) => {
+            let answered_by = if fault.replaces_answer() {
+                crate::state::app_state::answered_by::FAULT
+            } else {
+                answered_by
+            };
+            state
+                .record_access_log_faulted(
+                    owner,
+                    protocol_name,
+                    None,
+                    event.id(),
+                    event.data.clone(),
+                    response,
+                    answered_by,
+                    fault,
+                )
+                .await
+        }
+        None => {
+            state
+                .record_access_log_answered(
+                    owner,
+                    protocol_name,
+                    None,
+                    event.id(),
+                    event.data.clone(),
+                    response,
+                    answered_by,
+                )
+                .await
+        }
+    };
 }
 
 fn access_log_action(

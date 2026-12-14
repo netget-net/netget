@@ -217,9 +217,9 @@ fails on an empty client registry — a feature-set artefact, not a defect:
 
 ```bash
 ./cargo-isolated.sh test --no-default-features --features ssdp,tcp \
-    --test event_action_declarations_test --test event_emit_sites_test \
-    --test startup_param_drift_test --test wire_failure_test \
-    --test startup_examples_validation_test -- --test-threads=100
+    --test ratchets -- event_action_declarations_test:: event_emit_sites_test:: \
+    startup_param_drift_test:: wire_failure_test:: \
+    startup_examples_validation_test:: --test-threads=100
 ```
 
 `executable_examples_test`'s own coverage assertion (`checked > 900`) needs

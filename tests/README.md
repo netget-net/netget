@@ -1,5 +1,9 @@
 # NetGet End-to-End Tests
 
+> How the files in this directory are compiled into test binaries, how to run one file's tests
+> and how to add a file is in [`AGENTS.md`](AGENTS.md). A `tests/*.rs` file is a module of a
+> group binary (`--test inprocess -- <file stem>::`), not a test target of its own.
+
 This directory contains comprehensive end-to-end tests for all NetGet protocols. Tests spawn the actual NetGet binary
 and validate responses using real protocol client libraries.
 

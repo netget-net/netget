@@ -294,7 +294,6 @@ impl KubernetesClient {
     ///
     /// Takes the `kube::Client` rather than calling `try_default()` itself, so the
     /// handle built once at connect time is the one every operation uses.
-    #[allow(clippy::too_many_arguments)]
     /// Run one operation. Raises no event, calls no LLM.
     ///
     /// Deliberately free of any path back into `notify_response`: that would make the async

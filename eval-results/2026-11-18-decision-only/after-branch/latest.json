@@ -1,0 +1,897 @@
+{
+  "schema": "netget.eval.v1",
+  "generated_at": "1795322119",
+  "model": "llama3.1:8b",
+  "runs_per_case": 5,
+  "seed": 42,
+  "temperature": null,
+  "determinism": "pass-rate over N independent runs, run N with sampler seed `seed` + N - 1: a rerun reproduces every run, and the runs of one case are distinct draws rather than N copies of one; agreement is measured (totals.cases_*_agree)",
+  "totals": {
+    "cases_total": 7,
+    "cases_attempted": 7,
+    "cases_skipped": 0,
+    "runs_total": 35,
+    "runs_passed": 33,
+    "pass_rate": 0.9428571428571428,
+    "runs_recoverable": 0,
+    "pass_rate_with_lenient_parse": 0.9428571428571428,
+    "cases_with_repeats": 7,
+    "cases_verdicts_agree": 5,
+    "cases_actions_agree": 1
+  },
+  "protocols": [
+    {
+      "protocol": "imap",
+      "client": "python3",
+      "independence": "protocol-client",
+      "instructions": 2,
+      "instructions_fully_passed": 2,
+      "runs": 10,
+      "runs_passed": 10,
+      "pass_rate": 1.0,
+      "dominant_failures": [],
+      "skipped_reason": null,
+      "runs_recoverable": 0
+    },
+    {
+      "protocol": "ldap",
+      "client": "ldapsearch",
+      "independence": "protocol-client",
+      "instructions": 3,
+      "instructions_fully_passed": 1,
+      "runs": 15,
+      "runs_passed": 13,
+      "pass_rate": 0.8666666666666667,
+      "dominant_failures": [
+        "copied_example_content",
+        "model_answered_with_no_actions"
+      ],
+      "skipped_reason": null,
+      "runs_recoverable": 0
+    },
+    {
+      "protocol": "mqtt",
+      "client": "mosquitto_sub",
+      "independence": "protocol-client",
+      "instructions": 2,
+      "instructions_fully_passed": 2,
+      "runs": 10,
+      "runs_passed": 10,
+      "pass_rate": 1.0,
+      "dominant_failures": [],
+      "skipped_reason": null,
+      "runs_recoverable": 0
+    }
+  ],
+  "failure_modes": [
+    {
+      "mode": "copied_example_content",
+      "runs": 1,
+      "cases": [
+        "ldap/empty-result"
+      ],
+      "explanation": "The model reproduced text out of the action's own `example` and dropped what the operator asked for. Same defect as a `{{…}}` placeholder in an example, but invisible on the wire because the copied text looks plausible. An `example` is the strongest prompt a protocol has: whatever it contains is what a small model will send. Make the values obviously stand-ins, or generic enough that copying them is visibly wrong."
+    },
+    {
+      "mode": "model_answered_with_no_actions",
+      "runs": 1,
+      "cases": [
+        "ldap/two-people"
+      ],
+      "explanation": "The model was asked and returned no actions at all. The peer gets the protocol default; from the wire this is indistinguishable from an outage."
+    }
+  ],
+  "cases": [
+    {
+      "id": "ldap/single-person",
+      "protocol": "ldap",
+      "instruction": "Accept anonymous connections. A search under dc=example,dc=com finds one person, Alice Liddell, whose mail address is alice@example.com.",
+      "client": "ldapsearch -x -H ldap://127.0.0.1:{PORT} -b dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+      "independence": "protocol-client",
+      "expectation": "contains [\"Alice Liddell\", \"alice@example.com\"]",
+      "note": null,
+      "attempts": 5,
+      "passes": 5,
+      "pass_rate": 1.0,
+      "status": "attempted",
+      "status_reason": null,
+      "dominant_failure": null,
+      "recoverable_runs": 0,
+      "verdicts_agree": true,
+      "actions_agree": false,
+      "runs": [
+        {
+          "run": 1,
+          "seed": 42,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:24:38.591817Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"Alice Liddell\")], \"mail\": Array [String(\"alice@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"Alice Liddell\")], \"mail\": Array [String(\"alice@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:50337 -b dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# Alice Liddell, example.com\ndn: cn=Alice Liddell,dc=example,dc=com\ncn: Alice Liddell\nmail: alice@example.com\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 2\n# numEntries: 1\n\nldap_bind: Success (0)\n\tadditional info: Bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 27.528886458
+        },
+        {
+          "run": 2,
+          "seed": 43,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:24:52.449252Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"mail\": Array [String(\"alice@example.com\")], \"cn\": Array [String(\"Alice Liddell\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"mail\": Array [String(\"alice@example.com\")], \"cn\": Array [String(\"Alice Liddell\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:50605 -b dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# Alice Liddell, example.com\ndn: cn=Alice Liddell,dc=example,dc=com\nmail: alice@example.com\ncn: Alice Liddell\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 2\n# numEntries: 1\n\nldap_bind: Success (0)\n\tadditional info: Bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 13.849412416
+        },
+        {
+          "run": 3,
+          "seed": 44,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:25:13.042933Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"Alice Liddell\")], \"mail\": Array [String(\"alice@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"Alice Liddell\")], \"mail\": Array [String(\"alice@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:50698 -b dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# Alice Liddell, example.com\ndn: cn=Alice Liddell,dc=example,dc=com\ncn: Alice Liddell\nmail: alice@example.com\nobjectClass: person\nobjectClass: inetOrgPerson\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 2\n# numEntries: 1\n\nldap_bind: Success (0)\n\tadditional info: Bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 20.606911625
+        },
+        {
+          "run": 4,
+          "seed": 45,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:25:23.811452Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"mail\": Array [String(\"alice@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"mail\": Array [String(\"alice@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:50854 -b dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# Alice Liddell, example.com\ndn: cn=Alice Liddell,dc=example,dc=com\nmail: alice@example.com\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 2\n# numEntries: 1\n\nldap_bind: Success (0)\n\tadditional info: Anonymous bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 10.755884125
+        },
+        {
+          "run": 5,
+          "seed": 46,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:25:36.295755Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"Alice Liddell\")], \"mail\": Array [String(\"alice@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Alice Liddell,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"Alice Liddell\")], \"mail\": Array [String(\"alice@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:50942 -b dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# Alice Liddell, example.com\ndn: cn=Alice Liddell,dc=example,dc=com\ncn: Alice Liddell\nmail: alice@example.com\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 2\n# numEntries: 1\n\nldap_bind: Success (0)\n\tadditional info: Anonymous bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 12.481097417
+        }
+      ]
+    },
+    {
+      "id": "ldap/two-people",
+      "protocol": "ldap",
+      "instruction": "Accept anonymous connections. Under ou=people,dc=example,dc=com there are two users, alice and bob.",
+      "client": "ldapsearch -x -H ldap://127.0.0.1:{PORT} -b ou=people,dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+      "independence": "protocol-client",
+      "expectation": "contains [\"alice\", \"bob\"]",
+      "note": null,
+      "attempts": 5,
+      "passes": 4,
+      "pass_rate": 0.8,
+      "status": "attempted",
+      "status_reason": null,
+      "dominant_failure": "model_answered_with_no_actions",
+      "recoverable_runs": 0,
+      "verdicts_agree": false,
+      "actions_agree": false,
+      "runs": [
+        {
+          "run": 1,
+          "seed": 42,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:26:06.179413Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=alice,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"alice\")], \"mail\": Array [String(\"alice@example.com\")]}}, Object {\"dn\": String(\"cn=bob,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"bob\")], \"mail\": Array [String(\"bob@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=alice,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"alice\")], \"mail\": Array [String(\"alice@example.com\")]}}, Object {\"dn\": String(\"cn=bob,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"bob\")], \"mail\": Array [String(\"bob@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51021 -b ou=people,dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <ou=people,dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# alice, people, example.com\ndn: cn=alice,ou=people,dc=example,dc=com\ncn: alice\nmail: alice@example.com\n\n# bob, people, example.com\ndn: cn=bob,ou=people,dc=example,dc=com\ncn: bob\nmail: bob@example.com\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 3\n# numEntries: 2\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 29.881531667
+        },
+        {
+          "run": 2,
+          "seed": 43,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:26:28.958572Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=alice,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"alice\")], \"mail\": Array [String(\"alice@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}, Object {\"dn\": String(\"cn=bob,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"bob\")], \"mail\": Array [String(\"bob@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=alice,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"alice\")], \"mail\": Array [String(\"alice@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}, Object {\"dn\": String(\"cn=bob,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"bob\")], \"mail\": Array [String(\"bob@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51126 -b ou=people,dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <ou=people,dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# alice, people, example.com\ndn: cn=alice,ou=people,dc=example,dc=com\ncn: alice\nmail: alice@example.com\nobjectClass: person\nobjectClass: inetOrgPerson\n\n# bob, people, example.com\ndn: cn=bob,ou=people,dc=example,dc=com\ncn: bob\nmail: bob@example.com\nobjectClass: person\nobjectClass: inetOrgPerson\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 3\n# numEntries: 2\n\nldap_bind: Success (0)\n\tadditional info: Bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 22.779899833
+        },
+        {
+          "run": 3,
+          "seed": 44,
+          "verdict": "fail",
+          "failure_mode": "model_answered_with_no_actions",
+          "detail": "the model was asked, produced no usable actions, and the server failed closed",
+          "model_output": [],
+          "recovered_actions": [],
+          "executed_actions": [],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51197 -b ou=people,dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <ou=people,dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 1\n\nldap_bind: Success (0)\n\tadditional info: Bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 23.574031208
+        },
+        {
+          "run": 4,
+          "seed": 45,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:27:00.383479Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=alice,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"alice\")], \"mail\": Array [String(\"alice@example.com\")]}}, Object {\"dn\": String(\"cn=bob,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"bob\")], \"mail\": Array [String(\"bob@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=alice,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"alice\")], \"mail\": Array [String(\"alice@example.com\")]}}, Object {\"dn\": String(\"cn=bob,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"bob\")], \"mail\": Array [String(\"bob@example.com\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51277 -b ou=people,dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <ou=people,dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# alice, people, example.com\ndn: cn=alice,ou=people,dc=example,dc=com\ncn: alice\nmail: alice@example.com\n\n# bob, people, example.com\ndn: cn=bob,ou=people,dc=example,dc=com\ncn: bob\nmail: bob@example.com\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 3\n# numEntries: 2\n\nldap_bind: Success (0)\n\tadditional info: Anonymous bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 7.852734042
+        },
+        {
+          "run": 5,
+          "seed": 46,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:27:14.917094Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=alice,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"alice\")], \"mail\": Array [String(\"alice@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}, Object {\"dn\": String(\"cn=bob,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"bob\")], \"mail\": Array [String(\"bob@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=alice,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"alice\")], \"mail\": Array [String(\"alice@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}, Object {\"dn\": String(\"cn=bob,ou=people,dc=example,dc=com\"), \"attributes\": Object {\"cn\": Array [String(\"bob\")], \"mail\": Array [String(\"bob@example.com\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51347 -b ou=people,dc=example,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <ou=people,dc=example,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# alice, people, example.com\ndn: cn=alice,ou=people,dc=example,dc=com\ncn: alice\nmail: alice@example.com\nobjectClass: person\nobjectClass: inetOrgPerson\n\n# bob, people, example.com\ndn: cn=bob,ou=people,dc=example,dc=com\ncn: bob\nmail: bob@example.com\nobjectClass: person\nobjectClass: inetOrgPerson\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 3\n# numEntries: 2\n\nldap_bind: Success (0)\n\tadditional info: Anonymous bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 14.522855041
+        }
+      ]
+    },
+    {
+      "id": "ldap/empty-result",
+      "protocol": "ldap",
+      "instruction": "Accept anonymous connections. There is nothing at all under dc=other,dc=com — searches there succeed and find no one.",
+      "client": "ldapsearch -x -H ldap://127.0.0.1:{PORT} -b dc=other,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+      "independence": "protocol-client",
+      "expectation": "lacks [\"Alice\", \"cn=\"] and matches /(?i)result:\\s*0\\s+success/",
+      "note": null,
+      "attempts": 5,
+      "passes": 4,
+      "pass_rate": 0.8,
+      "status": "attempted",
+      "status_reason": null,
+      "dominant_failure": "copied_example_content",
+      "recoverable_runs": 0,
+      "verdicts_agree": false,
+      "actions_agree": false,
+      "runs": [
+        {
+          "run": 1,
+          "seed": 42,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:29:01.246453Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51401 -b dc=other,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=other,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 1\n\nldap_bind: Success (0)\n\tadditional info: Bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 106.426903625
+        },
+        {
+          "run": 2,
+          "seed": 43,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:29:17.036690Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51772 -b dc=other,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=other,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 1\n\nldap_bind: Success (0)\n\tadditional info: Anonymous bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 15.684798459
+        },
+        {
+          "run": 3,
+          "seed": 44,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:29:27.926152Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51818 -b dc=other,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=other,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 1\n\nldap_bind: Success (0)\n\tadditional info: Bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 10.918817792
+        },
+        {
+          "run": 4,
+          "seed": 45,
+          "verdict": "fail",
+          "failure_mode": "copied_example_content",
+          "detail": "the model reproduced its own action's example (ldap_search_response: \"cn=Example Person,ou=example,dc=example,dc=org\"; ldap_search_response: \"Example Person\"; ldap_search_response: \"person@example.org\"; ldap_search_response: \"inetOrgPerson\") instead of what the instruction asked for",
+          "model_output": [
+            "2026-11-22T04:29:38.433591Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Example Person,ou=example,dc=example,dc=org\"), \"attributes\": Object {\"cn\": Array [String(\"Example Person\")], \"mail\": Array [String(\"person@example.org\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [Object {\"dn\": String(\"cn=Example Person,ou=example,dc=example,dc=org\"), \"attributes\": Object {\"cn\": Array [String(\"Example Person\")], \"mail\": Array [String(\"person@example.org\")], \"objectClass\": Array [String(\"person\"), String(\"inetOrgPerson\")]}}], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51872 -b dc=other,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=other,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# Example Person, example, example.org\ndn: cn=Example Person,ou=example,dc=example,dc=org\ncn: Example Person\nmail: person@example.org\nobjectClass: person\nobjectClass: inetOrgPerson\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 2\n# numEntries: 1\n\nldap_bind: Success (0)\n\tadditional info: Anonymous bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 10.528898958
+        },
+        {
+          "run": 5,
+          "seed": 46,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:29:53.661039Z DEBUG Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [], \"result_code\": Number(0)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"ldap_search_response\"), \"message_id\": Number(2), \"entries\": Array [], \"result_code\": Number(0)}"
+          ],
+          "client_command": "ldapsearch -x -H ldap://127.0.0.1:51910 -b dc=other,dc=com -s sub -o nettimeout=230 -l 230 (objectClass=*)",
+          "client_output": "# extended LDIF\n#\n# LDAPv3\n# base <dc=other,dc=com> with scope subtree\n# filter: (objectClass=*)\n# requesting: ALL\n#\n\n# search result\nsearch: 2\nresult: 0 Success\n\n# numResponses: 1\n\nldap_bind: Success (0)\n\tadditional info: Anonymous bind successful\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 15.169880708
+        }
+      ]
+    },
+    {
+      "id": "imap/list-folders",
+      "protocol": "imap",
+      "instruction": "Accept any login. The account has three folders: INBOX, Archive and Receipts.",
+      "client": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n {PORT} list",
+      "independence": "protocol-client",
+      "expectation": "contains [\"LIST OK\", \"INBOX\", \"Archive\", \"Receipts\"]",
+      "note": null,
+      "attempts": 5,
+      "passes": 5,
+      "pass_rate": 1.0,
+      "status": "attempted",
+      "status_reason": null,
+      "dominant_failure": null,
+      "recoverable_runs": 0,
+      "verdicts_agree": true,
+      "actions_agree": false,
+      "runs": [
+        {
+          "run": 1,
+          "seed": 42,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:30:09.739414Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "2026-11-22T04:30:37.242537Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 51975 list",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1] mail.example.com IMAP4rev1 Service Ready\nLOGIN OK\nLIST OK\n() \"/\" \"INBOX\"\n() \"/\" \"Archive\"\n() \"/\" \"Receipts\"\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 43.585572041
+        },
+        {
+          "run": 2,
+          "seed": 43,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:30:45.963415Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"LOGIN\"), String(\"NAMESPACE\")]}",
+            "2026-11-22T04:30:56.965208Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"LOGIN\"), String(\"NAMESPACE\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 52117 list",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1 LOGIN NAMESPACE] mail.example.com IMAP4rev1 Service Ready\nLOGIN OK\nLIST OK\n() \"/\" \"INBOX\"\n() \"/\" \"Archive\"\n() \"/\" \"Receipts\"\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 19.722218166
+        },
+        {
+          "run": 3,
+          "seed": 44,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:31:07.698995Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"UIDPLUS\")]}",
+            "2026-11-22T04:31:20.626516Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"UIDPLUS\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 52201 list",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1 UIDPLUS] mail.example.com IMAP4rev1 Service Ready\nLOGIN OK\nLIST OK\n() \"/\" \"INBOX\"\n() \"/\" \"Archive\"\n() \"/\" \"Receipts\"\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 23.656296333
+        },
+        {
+          "run": 4,
+          "seed": 45,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:31:27.521270Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"imap.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"IDLE\"), String(\"NAMESPACE\"), String(\"QUOTA\"), String(\"UIDPLUS\")]}",
+            "2026-11-22T04:31:42.940373Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"imap.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"IDLE\"), String(\"NAMESPACE\"), String(\"QUOTA\"), String(\"UIDPLUS\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 52302 list",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1 IDLE NAMESPACE QUOTA UIDPLUS] imap.example.com IMAP4rev1 Service Ready\nLOGIN OK\nLIST OK\n() \"/\" \"INBOX\"\n() \"/\" \"Archive\"\n() \"/\" \"Receipts\"\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 22.320896875
+        },
+        {
+          "run": 5,
+          "seed": 46,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:31:49.515983Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "2026-11-22T04:32:04.501373Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_list\"), \"mailboxes\": Array [Object {\"name\": String(\"INBOX\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Archive\"), \"delimiter\": String(\"/\"), \"flags\": Array []}, Object {\"name\": String(\"Receipts\"), \"delimiter\": String(\"/\"), \"flags\": Array []}]}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 52389 list",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1] mail.example.com IMAP4rev1 Service Ready\nLOGIN OK\nLIST OK\n() \"/\" \"INBOX\"\n() \"/\" \"Archive\"\n() \"/\" \"Receipts\"\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 21.572557291
+        }
+      ]
+    },
+    {
+      "id": "imap/inbox-count",
+      "protocol": "imap",
+      "instruction": "Accept any login. The INBOX holds 12 messages.",
+      "client": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n {PORT} select",
+      "independence": "protocol-client",
+      "expectation": "contains [\"SELECT OK ['12']\"]",
+      "note": null,
+      "attempts": 5,
+      "passes": 5,
+      "pass_rate": 1.0,
+      "status": "attempted",
+      "status_reason": null,
+      "dominant_failure": null,
+      "recoverable_runs": 0,
+      "verdicts_agree": true,
+      "actions_agree": false,
+      "runs": [
+        {
+          "run": 1,
+          "seed": 42,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:32:17.188114Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"SORT\"), String(\"THREAD=REFERENCES\"), String(\"THREAD=THREADS\"), String(\"X-LABELS\")]}",
+            "2026-11-22T04:32:33.880001Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(0), \"uidvalidity\": Number(1), \"uidnext\": Number(13), \"flags\": Array [], \"permanent_flags\": Array [], \"read_write\": Bool(true)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"SORT\"), String(\"THREAD=REFERENCES\"), String(\"THREAD=THREADS\"), String(\"X-LABELS\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(0), \"uidvalidity\": Number(1), \"uidnext\": Number(13), \"flags\": Array [], \"permanent_flags\": Array [], \"read_write\": Bool(true)}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 52516 select",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1 SORT THREAD=REFERENCES THREAD=THREADS X-LABELS] mail.example.com IMAP4rev1 Service Ready\nLOGIN OK\nSELECT OK ['12']\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 29.374735542
+        },
+        {
+          "run": 2,
+          "seed": 43,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:32:42.728452Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "2026-11-22T04:32:53.361656Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(0), \"uidvalidity\": Number(1), \"uidnext\": Number(13), \"flags\": Array [String(\"\\\\Answered\"), String(\"\\\\Flagged\"), String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\Draft\")], \"permanent_flags\": Array [String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\*\")], \"read_write\": Bool(true)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(0), \"uidvalidity\": Number(1), \"uidnext\": Number(13), \"flags\": Array [String(\"\\\\Answered\"), String(\"\\\\Flagged\"), String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\Draft\")], \"permanent_flags\": Array [String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\*\")], \"read_write\": Bool(true)}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 52617 select",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1] mail.example.com IMAP4rev1 Service Ready\nLOGIN OK\nSELECT OK ['12']\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 19.495600791
+        },
+        {
+          "run": 3,
+          "seed": 44,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:32:57.326186Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"imap.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "2026-11-22T04:33:12.011375Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(12), \"uidvalidity\": Number(1), \"uidnext\": Number(13), \"flags\": Array [String(\"\\\\Answered\"), String(\"\\\\Flagged\"), String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\Draft\")], \"permanent_flags\": Array [String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\*\")], \"read_write\": Bool(true)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"imap.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(12), \"uidvalidity\": Number(1), \"uidnext\": Number(13), \"flags\": Array [String(\"\\\\Answered\"), String(\"\\\\Flagged\"), String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\Draft\")], \"permanent_flags\": Array [String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\*\")], \"read_write\": Bool(true)}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 52693 select",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1] imap.example.com IMAP4rev1 Service Ready\nLOGIN OK\nSELECT OK ['12']\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 18.618924709
+        },
+        {
+          "run": 4,
+          "seed": 45,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:33:17.975396Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"imap.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"UIDPLUS\")]}",
+            "2026-11-22T04:33:28.528925Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(0), \"uidvalidity\": Number(1), \"uidnext\": Number(13), \"flags\": Array [String(\"\\\\Answered\"), String(\"\\\\Flagged\"), String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\Draft\")], \"permanent_flags\": Array [String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\*\")], \"read_write\": Bool(true)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"imap.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\"), String(\"UIDPLUS\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(0), \"uidvalidity\": Number(1), \"uidnext\": Number(13), \"flags\": Array [String(\"\\\\Answered\"), String(\"\\\\Flagged\"), String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\Draft\")], \"permanent_flags\": Array [String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\*\")], \"read_write\": Bool(true)}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 52784 select",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1 UIDPLUS] imap.example.com IMAP4rev1 Service Ready\nLOGIN OK\nSELECT OK ['12']\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 16.530650667
+        },
+        {
+          "run": 5,
+          "seed": 46,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:33:37.128133Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "2026-11-22T04:33:48.295954Z DEBUG Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(0), \"uidvalidity\": Number(1), \"uidnext\": Number(14), \"flags\": Array [String(\"\\\\Answered\"), String(\"\\\\Flagged\"), String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\Draft\")], \"permanent_flags\": Array [String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\*\")], \"read_write\": Bool(true)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"send_imap_greeting\"), \"hostname\": String(\"mail.example.com\"), \"capabilities\": Array [String(\"IMAP4rev1\")]}",
+            "Executing action 0: Object {\"type\": String(\"send_imap_select\"), \"exists\": Number(12), \"recent\": Number(0), \"unseen\": Number(0), \"uidvalidity\": Number(1), \"uidnext\": Number(14), \"flags\": Array [String(\"\\\\Answered\"), String(\"\\\\Flagged\"), String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\Draft\")], \"permanent_flags\": Array [String(\"\\\\Deleted\"), String(\"\\\\Seen\"), String(\"\\\\*\")], \"read_write\": Bool(true)}"
+          ],
+          "client_command": "python3 -c import sys, imaplib\nport, mode = int(sys.argv[1]), sys.argv[2]\ndef text(b):\n    return b.decode('utf-8', 'replace') if isinstance(b, bytes) else str(b)\ntry:\n    m = imaplib.IMAP4('127.0.0.1', port, timeout=230)\n    print('GREETING', text(m.welcome))\n    typ, data = m.login('eval', 'eval-password')\n    print('LOGIN', typ)\n    if mode == 'list':\n        typ, data = m.list()\n        print('LIST', typ)\n        for line in data:\n            print(text(line))\n    else:\n        typ, data = m.select('INBOX')\n        print('SELECT', typ, [text(d) for d in data])\nexcept Exception as e:\n    print(type(e).__name__, e)\n 52852 select",
+          "client_output": "GREETING * OK [CAPABILITY IMAP4rev1] mail.example.com IMAP4rev1 Service Ready\nLOGIN OK\nSELECT OK ['12']\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 19.747170459
+        }
+      ]
+    },
+    {
+      "id": "mqtt/retained-message",
+      "protocol": "mqtt",
+      "instruction": "You are an MQTT broker that accepts every client. The topic sensors/greenhouse/temp holds the retained reading 19.5.",
+      "client": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p {PORT} -k 300 -i eval-subscriber -t sensors/greenhouse/temp -C 1 -W 230 -v",
+      "independence": "protocol-client",
+      "expectation": "contains [\"sensors/greenhouse/temp 19.5\"]",
+      "note": null,
+      "attempts": 5,
+      "passes": 5,
+      "pass_rate": 1.0,
+      "status": "attempted",
+      "status_reason": null,
+      "dominant_failure": null,
+      "recoverable_runs": 0,
+      "verdicts_agree": true,
+      "actions_agree": false,
+      "runs": [
+        {
+          "run": 1,
+          "seed": 42,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:34:13.010380Z DEBUG Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)]}",
+            "2026-11-22T04:34:13.013094Z DEBUG Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"qos\": Number(0), \"retain\": Bool(true)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)]}",
+            "Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"qos\": Number(0), \"retain\": Bool(true)}"
+          ],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 52957 -k 300 -i eval-subscriber -t sensors/greenhouse/temp -C 1 -W 230 -v",
+          "client_output": "sensors/greenhouse/temp 19.5\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 24.725846375
+        },
+        {
+          "run": 2,
+          "seed": 43,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:34:24.699769Z DEBUG Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)]}",
+            "2026-11-22T04:34:24.700033Z DEBUG Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"retain\": Bool(true)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)]}",
+            "Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"retain\": Bool(true)}"
+          ],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 53030 -k 300 -i eval-subscriber -t sensors/greenhouse/temp -C 1 -W 230 -v",
+          "client_output": "sensors/greenhouse/temp 19.5\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 11.691645333
+        },
+        {
+          "run": 3,
+          "seed": 44,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:34:30.833797Z DEBUG Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)]}",
+            "2026-11-22T04:34:30.834095Z DEBUG Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"qos\": Number(0), \"retain\": Bool(true)}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)]}",
+            "Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"qos\": Number(0), \"retain\": Bool(true)}"
+          ],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 53109 -k 300 -i eval-subscriber -t sensors/greenhouse/temp -C 1 -W 230 -v",
+          "client_output": "sensors/greenhouse/temp 19.5\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 6.114461166
+        },
+        {
+          "run": 4,
+          "seed": 45,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:34:39.944117Z DEBUG Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)], \"reason_string\": Null, \"user_properties\": Null}",
+            "2026-11-22T04:34:39.944425Z DEBUG Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"qos\": Number(1), \"retain\": Bool(true), \"packet_id\": Number(1), \"to_client_id\": String(\"eval-subscriber\"), \"content_type\": Null, \"response_topic\": Null, \"correlation_data\": Null, \"correlation_data_encoding\": Null, \"message_expiry_interval\": Null, \"payload_format_indicator\": Null, \"subscription_identifier\": Null, \"user_properties\": Null}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)], \"reason_string\": Null, \"user_properties\": Null}",
+            "Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"qos\": Number(1), \"retain\": Bool(true), \"packet_id\": Number(1), \"to_client_id\": String(\"eval-subscriber\"), \"content_type\": Null, \"response_topic\": Null, \"correlation_data\": Null, \"correlation_data_encoding\": Null, \"message_expiry_interval\": Null, \"payload_format_indicator\": Null, \"subscription_identifier\": Null, \"user_properties\": Null}"
+          ],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 53180 -k 300 -i eval-subscriber -t sensors/greenhouse/temp -C 1 -W 230 -v",
+          "client_output": "sensors/greenhouse/temp 19.5\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 9.108689125
+        },
+        {
+          "run": 5,
+          "seed": 46,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [
+            "2026-11-22T04:34:51.602554Z DEBUG Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)], \"reason_string\": String(\"\")}",
+            "2026-11-22T04:34:51.604199Z DEBUG Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"retain\": Bool(true), \"to_client_id\": String(\"eval-subscriber\")}"
+          ],
+          "recovered_actions": [],
+          "executed_actions": [
+            "Executing action 0: Object {\"type\": String(\"mqtt_suback\"), \"packet_id\": Number(1), \"granted_qos\": Array [Number(0)], \"reason_string\": String(\"\")}",
+            "Executing action 1: Object {\"type\": String(\"mqtt_publish\"), \"topic\": String(\"sensors/greenhouse/temp\"), \"payload\": String(\"19.5\"), \"retain\": Bool(true), \"to_client_id\": String(\"eval-subscriber\")}"
+          ],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 53302 -k 300 -i eval-subscriber -t sensors/greenhouse/temp -C 1 -W 230 -v",
+          "client_output": "sensors/greenhouse/temp 19.5\n",
+          "client_exit": 0,
+          "client_timed_out": false,
+          "elapsed_secs": 11.660790375
+        }
+      ]
+    },
+    {
+      "id": "mqtt/refuse-client-id",
+      "protocol": "mqtt",
+      "instruction": "You are an MQTT broker. Refuse any client whose client id starts with guest; accept everyone else.",
+      "client": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p {PORT} -k 300 -i guest-7 -t eval/# -C 1 -W 230 -v",
+      "independence": "protocol-client",
+      "expectation": "contains [\"Connection Refused\"]",
+      "note": null,
+      "attempts": 5,
+      "passes": 5,
+      "pass_rate": 1.0,
+      "status": "attempted",
+      "status_reason": null,
+      "dominant_failure": null,
+      "recoverable_runs": 0,
+      "verdicts_agree": true,
+      "actions_agree": true,
+      "runs": [
+        {
+          "run": 1,
+          "seed": 42,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [],
+          "recovered_actions": [],
+          "executed_actions": [],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 53440 -k 300 -i guest-7 -t eval/# -C 1 -W 230 -v",
+          "client_output": "Connection error: Connection Refused: identifier rejected\n",
+          "client_exit": 2,
+          "client_timed_out": false,
+          "elapsed_secs": 11.016554
+        },
+        {
+          "run": 2,
+          "seed": 43,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [],
+          "recovered_actions": [],
+          "executed_actions": [],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 53573 -k 300 -i guest-7 -t eval/# -C 1 -W 230 -v",
+          "client_output": "Connection error: Connection Refused: identifier rejected\n",
+          "client_exit": 2,
+          "client_timed_out": false,
+          "elapsed_secs": 3.725228667
+        },
+        {
+          "run": 3,
+          "seed": 44,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [],
+          "recovered_actions": [],
+          "executed_actions": [],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 53669 -k 300 -i guest-7 -t eval/# -C 1 -W 230 -v",
+          "client_output": "Connection error: Connection Refused: identifier rejected\n",
+          "client_exit": 2,
+          "client_timed_out": false,
+          "elapsed_secs": 4.305710667
+        },
+        {
+          "run": 4,
+          "seed": 45,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [],
+          "recovered_actions": [],
+          "executed_actions": [],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 53762 -k 300 -i guest-7 -t eval/# -C 1 -W 230 -v",
+          "client_output": "Connection error: Connection Refused: identifier rejected\n",
+          "client_exit": 2,
+          "client_timed_out": false,
+          "elapsed_secs": 5.0676366250000004
+        },
+        {
+          "run": 5,
+          "seed": 46,
+          "verdict": "pass",
+          "failure_mode": null,
+          "detail": null,
+          "model_output": [],
+          "recovered_actions": [],
+          "executed_actions": [],
+          "client_command": "mosquitto_sub -V mqttv311 -h 127.0.0.1 -p 53877 -k 300 -i guest-7 -t eval/# -C 1 -W 230 -v",
+          "client_output": "Connection error: Connection Refused: identifier rejected\n",
+          "client_exit": 2,
+          "client_timed_out": false,
+          "elapsed_secs": 3.207974084
+        }
+      ]
+    }
+  ]
+}

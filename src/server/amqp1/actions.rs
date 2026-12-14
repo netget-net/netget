@@ -118,6 +118,11 @@ pub static CONNECT_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         ),
     ])
     .with_actions(vec![accept(), reject()])
+    // Accept or reject, and nothing else. Over 40 replayed draws each, llama3.1:8b accepted
+    // "accepts any login" 40 of 40 either way and refused a user it was told to refuse 39
+    // times with memory and log actions on offer and 40 without
+    // (eval-results/2026-11-18-decision-only/).
+    .decision_only()
 });
 pub static ATTACH_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     EventType::new(

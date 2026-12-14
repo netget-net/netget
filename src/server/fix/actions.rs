@@ -129,6 +129,11 @@ pub static LOGON_EVENT: LazyLock<EventType> = LazyLock::new(|| {
             parameter("password", "string", "Password (554), when given", false),
         ])
         .with_actions(vec![accept_logon(), reject_logon()])
+        // Accept or reject, and nothing else. Over 40 replayed draws each, llama3.1:8b
+        // accepted "accepts any logon" 38 times with memory and log actions on offer and 40
+        // without, and refused a user it was told to refuse 39 and 40 times
+        // (eval-results/2026-11-18-decision-only/).
+        .decision_only()
 });
 pub static MESSAGE_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     EventType::new(

@@ -12,10 +12,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!       --test cli_protocol_names_test
+//!       --test cli -- cli_protocol_names_test::
 
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
+use crate::helpers::child_guard;
 
 use netget::protocol::name_match::{lookup_among, normalize, NameLookup, NameMatch};
 use netget::protocol::server_registry::{registry, ProtocolLookupError};

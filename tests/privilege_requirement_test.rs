@@ -17,7 +17,7 @@
 //! thing.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --test privilege_requirement_test -- --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --test ratchets -- privilege_requirement_test:: --test-threads=100
 
 use netget::privilege::{DeviceClass, SystemCapabilities};
 use netget::protocol::metadata::{PrivilegeRequirement, PrivilegeSeverity};

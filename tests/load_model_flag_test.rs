@@ -9,8 +9,7 @@
 //! generate/chat request. A `--load`ed TCP server with an instruction asks the model once a
 //! peer sends a line.
 
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
+use crate::helpers::child_guard;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

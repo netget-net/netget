@@ -111,6 +111,12 @@ no heart-beat header at all, so it is content either way.
 `ssh_auth` sees what it is deciding about. `heart_beat` is informational: the answer is always
 `0,0`.
 
+`stomp_connect` is declared `EventType::decision_only`: it is offered `send_stomp_connected`,
+`send_stomp_error` and `close_connection` and no memory or log action, and the prompt has no
+memory section. Replaying the prompt over 40 seeds, llama3.1:8b admitted a login it was told to
+refuse on 10 draws with those actions on offer and on 7 without; "accepts any login" was
+admitted 40 of 40 either way (`eval-results/2026-11-18-decision-only/`).
+
 ### Actions
 
 | Action | Effect |

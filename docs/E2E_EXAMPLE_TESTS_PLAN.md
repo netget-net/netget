@@ -292,7 +292,7 @@ fn get_tested_protocol_names() -> HashSet<String> {
 12. **Update `test-examples.sh`**
     ```bash
     # Run static validation
-    ./cargo-isolated.sh test --all-features --test startup_examples_validation_test
+    ./cargo-isolated.sh test --all-features --test ratchets -- startup_examples_validation_test::
 
     # Run E2E example tests (all tests with 'example' in name)
     ./cargo-isolated.sh test --all-features --test '*example*' -- --test-threads=100 --nocapture

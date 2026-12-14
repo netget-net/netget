@@ -13,8 +13,7 @@ use netget::cli::Args;
 /// `std` and `libc`, so it compiles standalone. `Drop` alone is not enough — it does not run
 /// when the test binary is `SIGKILL`ed, aborts, or is interrupted, which is precisely how 78
 /// orphaned `netget` processes accumulated on one machine in ten hours.
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
+use crate::helpers::child_guard;
 
 /// `--log-level` defaults to `debug` in development builds, `info` in release.
 ///
