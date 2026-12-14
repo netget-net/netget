@@ -1,0 +1,4 @@
+append k 0 0 1
+a
+prepend k 0 0 1
+b

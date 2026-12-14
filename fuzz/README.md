@@ -130,7 +130,8 @@ upstream *and* add a structural screen on our side of the socket, which is what
 
 ## The targets
 
-Twenty-two, chosen by exposure. "Guard pair" marks the ones that drive a NetGet guard and
+Chosen by exposure; `cargo +nightly fuzz list` is the full set, and the table below does not
+cover every one. "Guard pair" marks the ones that drive a NetGet guard and
 then hand whatever it accepted to the decoder it guards — those assert the contract that
 matters (*anything the guard accepts, the decoder survives*) rather than merely that the
 guard does not panic, which is the easy half.
@@ -160,7 +161,10 @@ guard does not panic, which is the easy half.
 | `resp_frame` | `utils::resp` + `redis_protocol::resp2::decode` — **guard pair**, and differential: the guard's `Incomplete`/`Malformed` must match the decoder's | first bytes of a Redis connection |
 | `bson_document` | `utils::bson_depth` + `bson::Document::from_reader` — **guard pair**, and differential: on inputs too short to be deep, the guard never refuses what `bson` accepts | first `OP_MSG` of a MongoDB connection |
 | `ctap2_cbor` | `utils::cbor_depth::decode_bounded` (what `usb-fido2`'s `Ctap2Request::parse` calls) + `serde_cbor` — **guard pair**, and differential: where `serde_cbor` decodes an item the scan passed, it ends at the scan's offset | CTAP2 parameters from an unauthenticated USB/IP peer |
-| `ldap_filter` | `ldap::ldap_message_len` → `decode_ldap_message` → `parse_search_request`, whose `render_filter` is the only recursive code in an LDAP request (`MAX_FILTER_DEPTH`) | a SearchRequest, which needs no bind |
+| `ldap_filter` | `ldap::ldap_message_len` → `decode_ldap_message` → the request parser for the operation's tag: `parse_bind_request`, `parse_search_request` (whose `render_filter` is the only recursive code in an LDAP request, `MAX_FILTER_DEPTH`), `parse_add_request`, `parse_modify_request`, `parse_delete_request`; each also driven directly by a selector byte. Corpus: a 60 000-level filter bomb and a 70 000-change modify | a BindRequest or SearchRequest, which needs no bind |
+| `memcached_command` | `memcached::protocol::parse_command`, drained as the connection loop drains its buffer (progress, no slicing past the end, `Incomplete` only within `MAX_COMMAND_LINE` / `MAX_VALUE_LEN`, data blocks exactly as declared), and `retain_requested_values`. Corpus: a line at `MAX_COMMAND_LINE`, one past it, and 20 000 pipelined `get`s | the first bytes of a TCP connection |
+| `mongodb_wire` | `mongodb::parse_op_msg_sections` (flag bits, kind-0 body, kind-1 sequences merged into the command, checksum) and `mongodb::parse_op_query` (the legacy handshake), both deterministic, the merged command re-encodable. Corpus: a sequence member and an OP_QUERY query each nested 20 000 deep | the first message of a MongoDB connection |
+| `ntp_packet` | `ntp::parse_ntp_request` (which datagrams are answered), the reply the executor builds for every accepted one (48 bytes, mode 4, version and origin echoed), and `send_ntp_response`'s strict hex decoder | one UDP datagram |
 | `svn_tuple` | `svn::wire::ItemReader::read_item` (iterative) → `svn::command_event_data`, which walks the `Item` recursively (`MAX_TUPLE_DEPTH`) | the first tuple on an ra_svn connection |
 | `xmlrpc_value` | `xmlrpc::parse_method_call` (iterative) → `actions::create_method_call_event`, which walks the `XmlRpcValue` recursively (`MAX_VALUE_DEPTH`) | the first POST body |
 | `packstream_message` | `bolt::packstream::decode` (recursive, `MAX_PACKSTREAM_DEPTH`, declared lengths checked before allocation) and `Dechunker` (1 MiB cap), then `parse_request` and the event's JSON conversion; `encode ∘ decode` must be idempotent | HELLO, before any login |
@@ -186,8 +190,8 @@ committed precisely so the binary blobs have a provenance. Edit the script, not 
 python3 fuzz/seed_corpus.py .      # from the repository root
 ```
 
-Thirteen targets carry **depth bombs** — `bencode_structure`, `snmp_ber`, `ctap2_cbor`,
-`amqp_field_table`, `resp_frame`, `bson_document`, `ldap_filter`, `svn_tuple`,
+Fourteen targets carry **depth bombs** — `bencode_structure`, `snmp_ber`, `ctap2_cbor`,
+`amqp_field_table`, `resp_frame`, `bson_document`, `ldap_filter`, `mongodb_wire`, `svn_tuple`,
 `xmlrpc_value`, `packstream_message`, `ntlmssp_token`, `etcd_request`, `grpc_message` — and they are the reason this harness can find anything. Coverage-guided fuzzing gives **no gradient toward nesting depth**: a value
 nested 10,000 deep runs exactly the same basic blocks as one nested 3 deep, so libFuzzer
 scores it as uninteresting and discards it. It will not grow one by itself.

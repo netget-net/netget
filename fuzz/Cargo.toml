@@ -533,3 +533,24 @@ path = "fuzz_targets/websocket_session.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ntp_packet"
+path = "fuzz_targets/ntp_packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "memcached_command"
+path = "fuzz_targets/memcached_command.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mongodb_wire"
+path = "fuzz_targets/mongodb_wire.rs"
+test = false
+doc = false
+bench = false

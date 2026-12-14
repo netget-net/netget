@@ -519,6 +519,25 @@ write("ldap_filter", "at_depth_limit", ldap_search(ldap_nested_and(32, ldap_eq))
 # and reaches the renderer): with the depth check removed this overflows the fuzzer's 8 MiB
 # main thread (verified).
 write("ldap_filter", "depth_bomb", ldap_search(ldap_nested_and(60000, ldap_eq)))
+# The other request decoders the session dispatches to: add, modify, delete.
+LDAP_NEW_DN = b"cn=new,dc=example,dc=com"
+write("ldap_filter", "add_request",
+      tlv(0x30, tlv(0x02, b"\x02") + tlv(0x68, tlv(0x04, LDAP_NEW_DN) + tlv(0x30,
+          tlv(0x30, tlv(0x04, b"objectClass") +
+              tlv(0x31, tlv(0x04, b"person") + tlv(0x04, b"top"))) +
+          tlv(0x30, tlv(0x04, b"cn") + tlv(0x31, tlv(0x04, b"new")))))))
+write("ldap_filter", "modify_request",
+      tlv(0x30, tlv(0x02, b"\x03") + tlv(0x66, tlv(0x04, LDAP_NEW_DN) + tlv(0x30,
+          tlv(0x30, tlv(0x0A, b"\x02") +
+              tlv(0x30, tlv(0x04, b"mail") + tlv(0x31, tlv(0x04, b"n@example.com")))) +
+          tlv(0x30, tlv(0x0A, b"\x01") + tlv(0x30, tlv(0x04, b"description") + tlv(0x31, b"")))))))
+write("ldap_filter", "delete_request", tlv(0x30, tlv(0x02, b"\x04") + tlv(0x4A, LDAP_NEW_DN)))
+# The flat walkers' long axis: one modify carrying 70 000 of the smallest change the walker
+# reads (~840 KiB, under MAX_LDAP_MESSAGE and libFuzzer's 1 MiB -max_len inference).
+ldap_small_change = tlv(0x30, tlv(0x0A, b"\x02") + tlv(0x30, tlv(0x04, b"a") + tlv(0x31, b"")))
+write("ldap_filter", "modify_change_flood",
+      tlv(0x30, tlv(0x02, b"\x05") + tlv(0x66, tlv(0x04, b"cn=x") +
+          tlv(0x30, ldap_small_change * 70000))))
 
 
 # --- ra_svn: tuples, and the nesting MAX_TUPLE_DEPTH bounds ---
@@ -2121,6 +2140,86 @@ write("websocket_session", "rsv1_on_continuation",
       + ws_frame(0, compressed[10:], rsv1=True))
 write("websocket_session", "unmasked_frame",
       ws_head() + bytes([0x81, 0x05]) + b"hello")
+
+# --- NTP: requests parse_ntp_request answers, and the ones it drops ---
+def ntp_header(first_byte, transmit=0xE5D3_1234_89AB_CDEF):
+    return bytes([first_byte]) + bytes(39) + struct.pack(">Q", transmit)
+
+
+write("ntp_packet", "client_v4", ntp_header((4 << 3) | 3))
+write("ntp_packet", "client_v3", ntp_header((3 << 3) | 3))
+write("ntp_packet", "client_v1_mode0", ntp_header(1 << 3))
+write("ntp_packet", "server_reply_mode4", ntp_header((4 << 3) | 4))
+write("ntp_packet", "control_mode6", bytes([(2 << 3) | 6, 1, 0, 1]) + bytes(8))
+write("ntp_packet", "one_byte", bytes([(4 << 3) | 3]))
+write("ntp_packet", "header_less_one", ntp_header((4 << 3) | 3)[:47])
+write("ntp_packet", "raw_hex_reply",
+      b"240201e900000000000000000000000000000000000000000000000000000000"
+      b"eca56dd14ae94680eca56dd14ae94680eca56dd14ae94680")
+# NTP does not nest; the long axis is the header followed by 4 000 empty RFC 7822 extension
+# fields (type, length 16, 12 bytes of value), which nothing in the server interprets today.
+write("ntp_packet", "extension_field_chain",
+      ntp_header((4 << 3) | 3) + (struct.pack(">HH", 0x0104, 16) + bytes(12)) * 4000)
+
+# --- memcached: every verb, and the long axis either side of MAX_COMMAND_LINE ---
+MEMCACHED_MAX_COMMAND_LINE = 8 * 1024
+for name, line in [
+    ("get", b"get motd\r\n"),
+    ("gets_many", b"gets a b c\r\n"),
+    ("set", b"set k 0 0 5\r\nhello\r\n"),
+    ("set_crlf_in_value", b"set k 1 60 9\r\nab\r\ncd\r\nx\r\n"),
+    ("cas", b"cas k 0 0 1 42 noreply\r\nx\r\n"),
+    ("append_prepend", b"append k 0 0 1\r\na\r\nprepend k 0 0 1\r\nb\r\n"),
+    ("incr_decr", b"incr n 5\r\ndecr n 2 noreply\r\n"),
+    ("delete_touch", b"delete k\r\ntouch k 10\r\n"),
+    ("stats_version_flush", b"stats\r\nstats items\r\nversion\r\nflush_all 0 noreply\r\nquit\r\n"),
+    ("bad_storage_header", b"set k notanumber 0 9\r\nversion\r\n\r\n"),
+    ("oversized_value", b"set k 0 0 4000000000\r\n"),
+]:
+    write("memcached_command", name, line)
+write("memcached_command", "line_at_bound",
+      b"get " + b"k" * (MEMCACHED_MAX_COMMAND_LINE - 4) + b"\r\nversion\r\n")
+write("memcached_command", "line_past_bound",
+      b"get " + b"k" * (MEMCACHED_MAX_COMMAND_LINE - 3) + b"\r\nversion\r\n")
+write("memcached_command", "pipeline_flood", b"get k\r\n" * 20000)
+
+
+# --- MongoDB: OP_MSG and OP_QUERY bodies (selector byte 0 = OP_MSG, 1 = OP_QUERY) ---
+def op_msg_body(flags, sections):
+    return struct.pack("<I", flags) + sections
+
+
+def op_msg_sequence(identifier, documents):
+    payload = identifier + b"\x00" + b"".join(documents)
+    return b"\x01" + struct.pack("<i", 4 + len(payload)) + payload
+
+
+mongo_insert = bson_doc(bson_el(0x02, b"insert", bson_str(b"users")) +
+                        bson_el(0x02, b"$db", bson_str(b"test")))
+mongo_alice = bson_doc(bson_el(0x02, b"name", bson_str(b"Alice")))
+write("mongodb_wire", "op_msg_hello", b"\x00" + op_msg_body(0, b"\x00" + bson_doc(
+    bson_el(0x10, b"hello", struct.pack("<i", 1)) + bson_el(0x02, b"$db", bson_str(b"admin")))))
+write("mongodb_wire", "op_msg_insert_sequence", b"\x00" + op_msg_body(
+    0, b"\x00" + mongo_insert + op_msg_sequence(b"documents", [mongo_alice, mongo_alice])))
+write("mongodb_wire", "op_msg_checksum_more_to_come", b"\x00" + op_msg_body(
+    3, b"\x00" + mongo_insert + op_msg_sequence(b"documents", [mongo_alice]) + b"\xde\xad\xbe\xef"))
+write("mongodb_wire", "sequence_depth_bomb", b"\x00" + op_msg_body(
+    0, b"\x00" + mongo_insert + op_msg_sequence(b"documents", [bson_nested(20000)])))
+
+
+def op_query_body(collection, query):
+    return struct.pack("<i", 0) + collection + b"\x00" + struct.pack("<ii", 0, -1) + query
+
+
+write("mongodb_wire", "op_query_is_master", b"\x01" + op_query_body(b"admin.$cmd", bson_doc(
+    bson_el(0x10, b"isMaster", struct.pack("<i", 1)) +
+    bson_el(0x03, b"client", bson_doc(bson_el(0x02, b"driver", bson_str(b"pymongo")))))))
+write("mongodb_wire", "op_query_wrapped_hello", b"\x01" + op_query_body(b"admin.$cmd", bson_doc(
+    bson_el(0x03, b"$query", bson_doc(bson_el(0x10, b"hello", struct.pack("<i", 1)))) +
+    bson_el(0x03, b"$readPreference", bson_doc(bson_el(0x02, b"mode", bson_str(b"primary")))))))
+write("mongodb_wire", "op_query_find", b"\x01" + op_query_body(b"test.users", bson_doc(b"")))
+write("mongodb_wire", "op_query_depth_bomb",
+      b"\x01" + op_query_body(b"admin.$cmd", bson_nested(20000)))
 
 total = sum(len(files) for _, _, files in os.walk(CORPUS))
 print("seeded %d corpus files across %d targets" %
