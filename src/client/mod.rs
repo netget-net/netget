@@ -730,6 +730,8 @@ pub mod jmap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kerberos;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod kmip;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod knx;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod libp2p;
