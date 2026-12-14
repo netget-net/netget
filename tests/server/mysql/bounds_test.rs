@@ -83,10 +83,13 @@ async fn client(port: u16) -> mysql_async::Conn {
 }
 
 async fn select_one(conn: &mut mysql_async::Conn) -> Result<Option<i64>, String> {
-    tokio::time::timeout(Duration::from_secs(10), conn.query_first::<i64, _>("SELECT 1"))
-        .await
-        .map_err(|_| "timed out".to_string())?
-        .map_err(|e| e.to_string())
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        conn.query_first::<i64, _>("SELECT 1"),
+    )
+    .await
+    .map_err(|_| "timed out".to_string())?
+    .map_err(|e| e.to_string())
 }
 
 /// Read until the server closes; how long that took.
@@ -107,7 +110,9 @@ async fn a_peer_silent_after_the_greeting_is_closed_at_first_byte_timeout_secs()
     ))
     .await;
 
-    let mut silent = TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+    let mut silent = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connect");
     let mut answered = client(port).await;
 
     // The window ends well inside the 30 s default, so a server that ignored the parameter and
@@ -130,8 +135,10 @@ async fn a_peer_silent_after_the_greeting_is_closed_at_first_byte_timeout_secs()
 #[tokio::test]
 async fn a_silent_session_is_closed_at_idle_timeout_secs_and_commands_inside_it_are_answered() {
     let bound = Duration::from_secs(3);
-    let (_state, port) =
-        start_server(Some(serde_json::json!({"idle_timeout_secs": bound.as_secs()}))).await;
+    let (_state, port) = start_server(Some(
+        serde_json::json!({"idle_timeout_secs": bound.as_secs()}),
+    ))
+    .await;
     let mut conn = client(port).await;
 
     // Four commands a second apart: longer than the bound in total, never idle for it.

@@ -82,7 +82,9 @@ async fn the_server_offers_no_compression() {
     let mut seen = Vec::new();
     let mut byte = [0u8; 1];
     while !seen.ends_with(b"\n") {
-        tcp.read_exact(&mut byte).await.expect("identification line");
+        tcp.read_exact(&mut byte)
+            .await
+            .expect("identification line");
         seen.push(byte[0]);
     }
     let mut len = [0u8; 4];
@@ -166,7 +168,10 @@ async fn the_sftp_length_guard_passes_the_bound_and_refuses_one_more() {
             let mut body = vec![0u8; length];
             guard.read_exact(&mut body).await.expect("the body passes");
             assert!(body.iter().all(|b| *b == 7));
-            assert!(refused.try_recv().is_err(), "a legal length fired the refusal");
+            assert!(
+                refused.try_recv().is_err(),
+                "a legal length fired the refusal"
+            );
         } else {
             let err = first.expect_err("a length one past the bound was handed on");
             assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);

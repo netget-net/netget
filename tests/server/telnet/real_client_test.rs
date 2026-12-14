@@ -157,7 +157,10 @@ async fn drive(
         seen.extend_from_slice(&err);
     }
     drop(stdin);
-    println!("--- {binary} exited {status} ---\n{}", String::from_utf8_lossy(&seen));
+    println!(
+        "--- {binary} exited {status} ---\n{}",
+        String::from_utf8_lossy(&seen)
+    );
     String::from_utf8_lossy(&seen).into_owned()
 }
 
@@ -168,16 +171,29 @@ fn check_recording(
     client: &str,
 ) {
     let sessions = crate::helpers::recording_relay::recorded(streams);
-    assert_eq!(sessions.len(), 1, "{client}: expected one session through the relay");
+    assert_eq!(
+        sessions.len(),
+        1,
+        "{client}: expected one session through the relay"
+    );
     let chunks = &sessions[0];
-    let sent: Vec<u8> = chunks.iter().filter(|c| c.0).flat_map(|c| c.1.clone()).collect();
-    let received: Vec<u8> = chunks.iter().filter(|c| !c.0).flat_map(|c| c.1.clone()).collect();
+    let sent: Vec<u8> = chunks
+        .iter()
+        .filter(|c| c.0)
+        .flat_map(|c| c.1.clone())
+        .collect();
+    let received: Vec<u8> = chunks
+        .iter()
+        .filter(|c| !c.0)
+        .flat_map(|c| c.1.clone())
+        .collect();
     assert!(
         received.ends_with(b"bye\r\n"),
         "{client}: the server's last bytes before closing were not the `bye` line"
     );
     assert!(
-        sent.windows(2).any(|w| w[0] == 0xFF && (0xFB..=0xFE).contains(&w[1])),
+        sent.windows(2)
+            .any(|w| w[0] == 0xFF && (0xFB..=0xFE).contains(&w[1])),
         "{client} sent no option negotiation, so this session did not test stripping it"
     );
     assert!(

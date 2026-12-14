@@ -131,8 +131,14 @@ async fn connector_python_completes_queries_prepared_statements_init_db_and_ping
     .expect("run the Connector/Python client");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    println!("--- connector (exit {:?}) ---\n{stdout}\n{stderr}", out.status);
-    assert!(out.status.success(), "the client failed:\n{stdout}\n{stderr}");
+    println!(
+        "--- connector (exit {:?}) ---\n{stdout}\n{stderr}",
+        out.status
+    );
+    assert!(
+        out.status.success(),
+        "the client failed:\n{stdout}\n{stderr}"
+    );
     let got: serde_json::Value =
         serde_json::from_str(stdout.lines().last().unwrap_or("")).expect("client's JSON line");
 
@@ -147,8 +153,14 @@ async fn connector_python_completes_queries_prepared_statements_init_db_and_ping
         serde_json::json!([1146, "42S02", "Table 'netget.missing_table' doesn't exist"])
     );
     // The handler picked the row by the bound value, so these prove the parameters arrived.
-    assert_eq!(got["prepared_first"], serde_json::json!([["bob@example.com"]]));
-    assert_eq!(got["prepared_second"], serde_json::json!([["alice@example.com"]]));
+    assert_eq!(
+        got["prepared_first"],
+        serde_json::json!([["bob@example.com"]])
+    );
+    assert_eq!(
+        got["prepared_second"],
+        serde_json::json!([["alice@example.com"]])
+    );
     assert_eq!(got["ping"], true);
 
     let sessions = crate::helpers::recording_relay::recorded(&streams);

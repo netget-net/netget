@@ -167,6 +167,7 @@ const SLEEP_BASELINE: &[(&str, usize)] = &[
     ("tests/server/kafka/connection_bounds_test.rs", 1), // a request parked for a person for 6s, three times both read deadlines
     ("tests/server/kafka/group_bounds_test.rs", 1), // heartbeats 2s apart inside a 6s session timeout, which each one resets
     ("tests/server/mqtt/connection_bounds_test.rs", 1), // PINGREQ once a second is the cadence under test
+    ("tests/server/mysql/bounds_test.rs", 1), // queries 1s apart inside the idle bound, which each one resets
     ("tests/client/rtsp/real_server_test.rs", 1), // two seconds of media is the stream under test
     ("tests/server/openvpn/e2e_test.rs", 1),
     ("tests/server/rip/e2e_test.rs", 3),

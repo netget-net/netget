@@ -176,6 +176,7 @@ jobs:
           - cassandra_envelope
           - mysql_session
           - mysql_stmt_execute
+          - telnet_lines
     env:
       TARGET: ${{ matrix.target }}
     steps:

@@ -77,7 +77,9 @@ async fn read_until(tcp: &mut TcpStream, needle: &str) -> String {
 #[tokio::test]
 async fn a_line_of_exactly_the_bound_is_answered_and_one_byte_more_is_refused() {
     let (_state, port) = start_server().await;
-    let mut tcp = TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+    let mut tcp = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connect");
 
     let mut at_bound = vec![b'A'; MAX_LINE_BYTES];
     at_bound.extend_from_slice(b"\r\n");
@@ -117,7 +119,9 @@ async fn a_line_of_exactly_the_bound_is_answered_and_one_byte_more_is_refused() 
 #[tokio::test]
 async fn cr_nul_reaches_the_handler_as_a_bare_carriage_return() {
     let (_state, port) = start_server().await;
-    let mut tcp = TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+    let mut tcp = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connect");
     tcp.write_all(b"a\r\x00b\r\n").await.expect("write");
     let seen = read_until(&mut tcp, "hex=").await;
     assert!(
