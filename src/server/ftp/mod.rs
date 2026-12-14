@@ -825,7 +825,6 @@ impl FtpSession {
     ///
     /// Returns `Ok(false)` when the connection is to close.
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     async fn write_batch_answer<W>(
         execution_result: crate::llm::ExecutionResult,
         commands: &[String],

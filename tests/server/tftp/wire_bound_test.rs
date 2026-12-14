@@ -24,17 +24,29 @@ fn the_file_bound_is_checked_after_netascii_encoding() {
         "a netascii file over 65535 blocks on the wire must be refused"
     );
     // The same bytes in octet mode cross as given.
-    assert_eq!(wire_file(lines.clone(), "octet").map(|w| w.len()), Ok(lines.len()));
+    assert_eq!(
+        wire_file(lines.clone(), "octet").map(|w| w.len()),
+        Ok(lines.len())
+    );
 
     // Both sides of the bound itself, on the wire: exactly MAX_FILE_BYTES is served, one more
     // byte is refused, in either mode.
     let text = vec![b'a'; MAX_FILE_BYTES];
-    assert_eq!(wire_file(text.clone(), "netascii").map(|w| w.len()), Ok(MAX_FILE_BYTES));
-    assert_eq!(wire_file(text, "octet").map(|w| w.len()), Ok(MAX_FILE_BYTES));
+    assert_eq!(
+        wire_file(text.clone(), "netascii").map(|w| w.len()),
+        Ok(MAX_FILE_BYTES)
+    );
+    assert_eq!(
+        wire_file(text, "octet").map(|w| w.len()),
+        Ok(MAX_FILE_BYTES)
+    );
     let over = vec![b'a'; MAX_FILE_BYTES + 1];
     assert_eq!(
         wire_file(over.clone(), "NETASCII").map(|w| w.len()),
         Err(MAX_FILE_BYTES + 1)
     );
-    assert_eq!(wire_file(over, "octet").map(|w| w.len()), Err(MAX_FILE_BYTES + 1));
+    assert_eq!(
+        wire_file(over, "octet").map(|w| w.len()),
+        Err(MAX_FILE_BYTES + 1)
+    );
 }

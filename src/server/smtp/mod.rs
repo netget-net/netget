@@ -1260,11 +1260,9 @@ impl SmtpSession {
             Ok(result) => {
                 let answer = crate::server::command_batch::BatchReplies::from_result(&result);
                 let in_step = answer.replies.len() == total
-                    && answer
-                        .replies
-                        .iter()
-                        .zip(commands)
-                        .all(|(reply, command)| !reply.starts_with(b"354") || is_data_command(command));
+                    && answer.replies.iter().zip(commands).all(|(reply, command)| {
+                        !reply.starts_with(b"354") || is_data_command(command)
+                    });
                 if in_step {
                     let mut in_data = false;
                     for reply in &answer.replies {

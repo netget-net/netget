@@ -228,8 +228,7 @@ async fn test_pop3_answers_err_when_the_handler_says_nothing() -> E2EResult<()> 
 /// A greeting the handler answered with nothing: `-ERR`, then the close, since without a
 /// greeting there is no session.
 #[tokio::test]
-async fn test_pop3_answers_err_and_closes_when_the_greeting_is_left_unanswered() -> E2EResult<()>
-{
+async fn test_pop3_answers_err_and_closes_when_the_greeting_is_left_unanswered() -> E2EResult<()> {
     let prompt = "listen on port {AVAILABLE_PORT} via pop3. Serve a mailbox for alice";
 
     let config = NetGetConfig::new_no_scripts(prompt).with_mock(|mock| {

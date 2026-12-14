@@ -580,8 +580,8 @@ async fn ftplib_lists_retrieves_and_stores_against_the_ftp_server() -> E2EResult
         .map(|(_, b)| String::from_utf8_lossy(b).to_string())
         .collect();
     for verb in [
-        "TYPE A", "TYPE I", "PASV", "PORT ", "NLST", "LIST", "MLSD", "RETR", "STOR", "SIZE", "MDTM",
-        "MODE S", "STRU F",
+        "TYPE A", "TYPE I", "PASV", "PORT ", "NLST", "LIST", "MLSD", "RETR", "STOR", "SIZE",
+        "MDTM", "MODE S", "STRU F",
     ] {
         assert!(
             control.contains(verb),

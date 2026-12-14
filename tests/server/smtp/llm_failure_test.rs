@@ -255,7 +255,9 @@ async fn test_smtp_refuses_a_354_to_anything_but_data() -> E2EResult<()> {
         "a 354 to MAIL must be refused, got: {reply}"
     );
 
-    write_half.write_all(b"RCPT TO:<alice@example.com>\r\n").await?;
+    write_half
+        .write_all(b"RCPT TO:<alice@example.com>\r\n")
+        .await?;
     let reply = read_line(&mut reader).await?;
     assert!(
         reply.starts_with("250"),
@@ -328,7 +330,9 @@ async fn test_smtp_refuses_a_reply_that_would_split_or_accept() -> E2EResult<()>
     let reply = read_line(&mut reader).await?;
     assert!(reply.starts_with("451 "), "split reply written: {reply}");
 
-    write_half.write_all(b"RCPT TO:<alice@example.com>\r\n").await?;
+    write_half
+        .write_all(b"RCPT TO:<alice@example.com>\r\n")
+        .await?;
     let reply = read_line(&mut reader).await?;
     assert!(reply.starts_with("451 "), "2xx error written: {reply}");
 
