@@ -134,26 +134,30 @@ impl Protocol for TelnetProtocol {
         };
 
         ProtocolMetadataV2::builder()
-            .state(DevelopmentState::Experimental)
+            .state(DevelopmentState::Stable)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(23))
             .well_known_port(23)
             .implementation(
                 "Line-based text over TCP. IAC sequences are stripped from the stream but not \
-                 answered; lines are capped at 8 KiB.",
+                 answered, CR NUL is folded to CR, and a line is capped at 8 KiB of content.",
             )
             .llm_control("Every byte sent to the terminal")
             .e2e_testing(
-                "tests/server/telnet/: test.rs (echo, prompt, multiple lines, concurrent \
-                 connections) and llm_failure_test.rs over raw TCP, plus line_framing_test.rs, \
-                 which sends a real telnet(1) negotiation preamble and asserts the handler \
-                 received the typed line alone, and asserts an 8 KiB run with no newline is \
-                 refused rather than buffered.",
+                "tests/server/telnet/: real_client_test.rs drives GNU inetutils telnet and \
+                 PuTTY plink -telnet through a negotiated session (greeting, two lines, \
+                 close_connection), reads the bytes from a recording and runs Wireshark's \
+                 telnet dissector over both; line_bound_test.rs and connection_bounds_test.rs \
+                 drive every declared bound from both sides; line_framing_test.rs, \
+                 decision_tag_test.rs, llm_failure_test.rs and test.rs cover negotiation \
+                 stripping, the fail-closed paths and the mocked model. Fuzzed by the \
+                 telnet_lines target.",
             )
             .notes(
-                "Telnet-lite: IAC/WILL/WONT/DO/DONT and subnegotiations are recognised only \
-                 well enough to be removed from the data stream, never answered, so a real \
-                 telnet client stays in its default line mode and gets no reply to its offers. \
-                 Absent: character-at-a-time mode, TTYPE/NAWS, terminal emulation, TLS.",
+                "Stable for the surface it implements: line mode with option negotiation \
+                 stripped and never answered, so a real telnet client stays in its default \
+                 line mode and gets no reply to its offers. Absent: character-at-a-time mode, \
+                 TTYPE/NAWS, echo control, terminal emulation, TLS. See the six-condition \
+                 table in src/server/telnet/AGENTS.md.",
             )
             .max_inbound_bytes(crate::server::telnet::MAX_LINE_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Last(

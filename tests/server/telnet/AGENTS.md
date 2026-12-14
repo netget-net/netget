@@ -2,77 +2,64 @@
 
 ## Test Overview
 
-Tests Telnet server implementation with various terminal interaction patterns: echo, prompts, multi-line input, and
-concurrent connections. Validates LLM's ability to handle terminal-like text protocol.
+Seven suites, all declared in `mod.rs`, none `#[ignore]`d, no skip gate:
 
-## Test Strategy
+| File | Peer | Model |
+|---|---|---|
+| `real_client_test.rs` | GNU inetutils `telnet` and PuTTY `plink -telnet`, through a recording relay, plus the pcap oracle | none — dead port; static greeting, Python script for lines |
+| `line_bound_test.rs` | raw TCP | none — Python script |
+| `connection_bounds_test.rs` | raw TCP | none — dead port, static or `manual` rules |
+| `line_framing_test.rs` | raw TCP with a hand-built negotiation preamble | mock (1 call, the `open_server`), then a Python script |
+| `decision_tag_test.rs`, `llm_failure_test.rs` | raw TCP | mock |
+| `test.rs` | raw TCP | mock: echo, prompt, multiple lines, concurrent connections |
 
-- **Isolated test servers**: Each test spawns separate NetGet instance with specific Telnet behavior
-- **Raw TCP client**: Uses `tokio::net::TcpStream` with `BufReader` for line-based text protocol
-- **No Telnet library**: Manual command construction and response reading (tests actual protocol)
-- **Text-focused**: Tests terminal interaction patterns (echo, prompts, multi-line)
-- **Action-based**: No scripting (tests LLM's text handling ability)
+## Real clients (`real_client_test.rs`)
 
-## LLM Call Budget
+The maturity evidence. Each client is spawned with piped stdin/stdout and driven turn by turn —
+write a line, wait for the answer on stdout — so the test waits on conditions, never on sleeps:
 
-- `test_telnet_echo()`: 1 LLM call (echo command)
-- `test_telnet_prompt()`: 1 LLM call (help command)
-- `test_telnet_multiple_lines()`: 3 LLM calls (3 lines sent)
-- `test_telnet_concurrent_connections()`: 6 LLM calls (3 clients × 2 operations each, but 3 concurrent)
-- `llm_failure_test.rs`: 1 LLM call (startup only; the event is deliberately unmatched)
-- `decision_tag_test.rs`: 2 tests × 2 LLM calls (startup + one line each)
-- **Total: 16 LLM calls** (exceeds the 10 guideline; see the consolidation note below)
+1. the greeting from the static `telnet_connection_opened` rule arrives before anything is typed;
+2. `hello world` and `second line, 2+2=4` come back as `echo:[…]` from the script, which quotes
+   exactly the `message` the handler was given — so the negotiation was stripped, not merely
+   survived;
+3. `quit` is answered `bye` and `close_connection`, and the client must exit on its own within
+   20 s with its stdin still open.
 
-**Optimization Opportunity**: Could consolidate into 2 comprehensive servers:
+inetutils is forced into telnet mode with `telnet -- 127.0.0.1 -PORT` (the `-` port prefix is
+BSD telnet's "negotiate even on a non-23 port"; without it, on an explicit port, it sends no
+options at all). plink negotiates on any port. The recording asserts each client did send
+`IAC WILL/WONT/DO/DONT`, that the server sent no `IAC` byte, and that the server's last bytes
+were `bye\r\n`; then Wireshark's `telnet` dissector reads the session.
 
-1. Server handling echo + prompt + multi-line (4-5 LLM calls)
-2. Server handling concurrent clients (3 LLM calls)
-3. Total: 7-8 LLM calls (within budget)
+**plink drops data that arrives in the same read as the server's FIN.** Against a plain Python
+listener it printed a final line sent one second before the close and lost the same line sent
+immediately before it; NetGet writes `bye` and closes at once, as telnetd does. So plink's `bye`
+is asserted from the recording, not its stdout. inetutils prints it, and reports
+`Connection closed by foreign host.` on stderr.
 
-**Why not consolidated yet?**: Tests provide clear isolation of different terminal interaction patterns.
+Installs: `brew install inetutils putty` / `apt-get install inetutils-telnet putty-tools`.
+
+## `line_bound_test.rs`
+
+A line of exactly `MAX_LINE_BYTES` + CRLF is answered with its full length; then a line one
+byte longer, written in **one** piece so its newline arrives in the read that carries the bytes
+past the bound — the case the old check let through — is refused with `[netget] line too long`
+and never reaches the handler. Both walks are timed. A second test sends `a CR NUL b` and
+asserts the handler got `a\rb` (hex `610d62`). Both failed with the bound check and the `NUL`
+fold removed.
 
 ## Scripting Usage
 
-❌ **Scripting Disabled** - Action-based responses only
+The model-free suites answer lines with a Python script handler (it reports what the handler was
+given — `[message]`, `echo:[message]`, or its length and hex), which is what lets them assert
+the *content* that arrived rather than that something did.
 
-**Rationale**: Tests validate LLM's ability to handle various text interaction patterns (echo, prompts, multi-line
-input). Scripting would be appropriate for production Telnet servers with deterministic command/response patterns.
+## Model calls
 
-## Client Library
-
-- **tokio::net::TcpStream** - Raw async TCP socket
-- **tokio::io::AsyncBufReadExt** - Line-based reading (`BufReader`)
-- **tokio::io::AsyncWriteExt** - For sending text
-- **No Telnet library** - Manual text handling
-
-**Why raw TCP?**:
-
-1. Telnet protocol in NetGet is simplified to line-based text (no Telnet negotiation)
-2. Tests actual text I/O behavior
-3. No dependency on Telnet client libraries
-4. Direct control over input/output
-
-## Expected Runtime
-
-- Model: qwen3-coder:30b
-- Runtime: ~90-110 seconds for full test suite (4 tests)
-    - Each test: ~2-3s server startup + variable LLM calls × 5-8s per call
-    - `test_telnet_echo`: ~15s (1 LLM call)
-    - `test_telnet_prompt`: ~15s (1 LLM call)
-    - `test_telnet_multiple_lines`: ~35s (3 LLM calls)
-    - `test_telnet_concurrent_connections`: ~30s (6 LLM calls but concurrent, some parallelism)
-
-**Note**: Telnet tests are moderate speed (faster than IRC due to fewer LLM calls, slower than DNS/DoT/DoH due to no
-scripting).
-
-## Failure Rate
-
-- **Low-Medium** (~5-10%) - LLM usually handles text echo correctly
-- Common failures:
-    - LLM doesn't echo message back (returns empty response)
-    - LLM adds unexpected formatting or explanations
-    - Timeout on slow LLM responses
-- Rare failures: LLM closes connection unexpectedly
+Every suite runs against the in-process mock or a dead port; none needs Ollama. `test.rs`
+expects 3 + 3 + 5 + 7 mock calls (the `open_server` call, one `telnet_connection_opened` per
+connection, one per line); `real_client_test.rs`, `line_bound_test.rs` and
+`connection_bounds_test.rs` make none.
 
 ## Test Cases
 
@@ -202,7 +189,8 @@ not exact formatting.
 
 ### 3. Telnet Protocol Testing Covers Stripping, Not Negotiation
 
-`line_framing_test.rs` sends the preamble a real `telnet(1)` client opens with — `IAC DO
+`real_client_test.rs` drives two real clients' negotiation end to end. `line_framing_test.rs`
+sends the preamble a real `telnet(1)` client opens with — `IAC DO
 TERMINAL-TYPE`, `IAC WILL NAWS`, `IAC DO NAOCRD` (whose option byte is `0x0A`, so it doubles
 as the newline-splitting trap) and a subnegotiation containing an embedded `0x0A` — and
 asserts the handler was given the typed line **alone**, quoted back in brackets. It also
@@ -212,118 +200,10 @@ What is still untested, because the server does not do it: answering `WILL/WONT/
 terminal type (`TTYPE`), window size (`NAWS`), echo control. The server strips those sequences
 and never replies, so a real client stays in its default line mode.
 
-### 4. Concurrent Test Variability
-
-`test_telnet_concurrent_connections` may have variable success rates (1/3, 2/3, or 3/3 clients succeed) depending on:
-
-- LLM response speed
-- Ollama lock serialization
-- System load
-
-**Mitigation**: Test reports success count but doesn't fail if some clients timeout.
-
-## Performance Notes
-
-### Why No Scripting?
-
-Telnet tests don't use scripting because:
-
-1. **Pattern validation**: Need to test LLM's text handling (echo, prompts, multi-line)
-2. **Interactive behavior**: Tests terminal-like interaction patterns
-3. **Varied patterns**: Each test exercises different interaction style
-
-However, production Telnet servers should use scripting for:
-
-- Deterministic command/response patterns
-- Interactive shell commands (help, status, exit)
-- Echo servers
-
-### LLM Call Budget Slightly Exceeded
-
-Tests currently use 11 LLM calls, slightly exceeding the 10-call guideline.
-
-**Consolidation Plan**:
-
-```rust
-// Comprehensive Telnet test (7-8 LLM calls)
-let prompt = format!(
-    "listen on port {} via telnet.
-    - Echo received lines with 'Line N: ' prefix (track line numbers)
-    - Support 'help' command: show available commands
-    - Support multiple concurrent clients
-    - Show '$ ' prompt after responses",
-    port
-);
-
-// Test all behaviors against single server:
-// - Echo test: send line, verify echo (1 call)
-// - Multi-line: send 3 lines, verify numbering (3 calls)
-// - Concurrent: 3 clients send simultaneously (3 calls)
-// Total: 7 LLM calls (within budget)
-```
-
-This would reduce from 4 test functions to 1 comprehensive test.
-
-### Concurrent Client Performance
-
-`test_telnet_concurrent_connections` spawns 3 clients simultaneously, but Ollama lock serializes LLM calls. Actual flow:
-
-1. All 3 clients connect and send messages (parallel)
-2. LLM calls happen sequentially (Ollama lock)
-3. Responses sent back (parallel)
-
-Net result: ~6-8 seconds per LLM call × 3 = 18-24 seconds total (not 3× faster).
-
 ## Future Enhancements
 
-### Test Coverage Gaps
-
-1. **Connection-opened event**: Test welcome message sent on connect (no client message)
-2. **Wait for more**: Test multi-line accumulation with single LLM response
-3. **Close connection**: Test LLM-initiated disconnect
-4. **Binary data**: Test non-text data handling (if needed)
-5. **Large messages**: Test messages longer than buffer size
-6. **Command parsing**: Test shell-like command parsing (help, exit, etc.)
-7. **Error handling**: Test invalid input, malformed commands
-
-### Telnet Protocol Testing
-
-If full Telnet protocol is added:
-
-1. Test IAC escape sequences
-2. Test WILL/WONT/DO/DONT negotiation
-3. Test terminal type negotiation (TTYPE)
-4. Test window size negotiation (NAWS)
-5. Test echo control
-
-### Scripting Mode Test
-
-Add test with scripting enabled:
-
-- Validate script handles common commands (help, status, exit)
-- Test script maintains state (line numbers, user sessions)
-- Measure throughput (should handle thousands of commands/sec)
-
-### Interactive Shell Simulation
-
-Add test that simulates full shell interaction:
-
-```
-$ help
-Available commands: help, status, date, exit
-
-$ status
-System OK
-
-$ date
-2025-10-31 12:00:00 UTC
-
-$ exit
-Goodbye!
-[connection closed]
-```
-
-Validates multi-turn conversation and state tracking.
+Untested because the server does not do it: answering negotiation, TTYPE, NAWS, echo control,
+character mode.
 
 ## Comparison to SSH Tests
 

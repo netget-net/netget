@@ -6,10 +6,10 @@ A line-based text server on the Telnet port. Every byte the client sees is produ
 handler — script, static or LLM. It is deliberately **Telnet-lite**: no option negotiation, no
 terminal emulation, no filesystem behind it.
 
-**Status**: Experimental
+**Status**: Stable — see "Maturity: the six conditions" at the foot of this file
 **Port**: 23 (privileged — `privilege_requirement` is `PrivilegedPort(23)`)
-**Feature**: `telnet`
-**Files**: `mod.rs` (accept loop, read loop), `actions.rs` (actions, events, metadata)
+**Files**: `mod.rs` (accept loop, read loop), `wire.rs` (IAC stripping and line framing, no
+I/O — what the fuzzer runs), `actions.rs` (actions, events, metadata)
 
 ## What this is not
 
@@ -33,12 +33,18 @@ bearing: an option byte can itself be `0x0A` (`IAC DO NAOCRD` is `FF FD 0A`), so
 cut at newlines first would split a sequence in half. It also means a sequence straddling two
 TCP reads is handled, because the machine's state survives between them.
 
-The machine cannot be driven into unbounded state: its entire memory is one `IacState` plus a
-buffer capped at `MAX_LINE_BYTES` (8 KiB), and a subnegotiation that never sends `IAC SE`
-discards bytes as they arrive rather than accumulating them. **Lines are capped**, too — a
-peer that streams bytes with no newline among them is answered `[netget] line too long` and
-hung up on, where `read_line` previously grew its `String` for as long as the peer kept
-sending. Nothing authenticates before that loop.
+The machine cannot be driven into unbounded state: its entire memory is one `IacState`, two
+flags and a buffer whose data never exceeds `MAX_LINE_BYTES` (8 KiB) plus one read, and a
+subnegotiation that never sends `IAC SE` discards bytes as they arrive rather than accumulating
+them. A nested `IAC SB` inside a subnegotiation is just more discarded payload — nothing
+recurses or counts depth. **Lines are capped**, and the cap is measured on the line's content
+(without its `\n` and one `\r` before it), so a line of exactly 8192 bytes is answered and one
+of 8193 is refused however the reads split it; a peer streaming bytes with no newline is refused
+as soon as the 8193rd arrives. The refusal is `[netget] line too long` and a hang-up. Nothing
+authenticates before that loop.
+
+**RFC 854's bare carriage return is `CR NUL`**, which `telnet(1)` sends for a `\r` in its
+input. The `NUL` is framing and is dropped, so the handler sees `a\rb` for `a CR NUL b`.
 
 Also absent: character-at-a-time mode, server-side line editing, terminal type / window size
 (`TTYPE`, `NAWS`), ANSI handling (colour codes are just bytes you emit), TLS or any encryption,
@@ -46,9 +52,9 @@ and any form of authentication that the handler does not invent for itself.
 
 ### Not a dependency, despite `Cargo.toml`
 
-`Cargo.toml` has `telnet = ["nectar"]`, but no code in this module references `nectar` — the
-codec is `tokio::io::BufReader::read_line`. The dependency is dead weight; removing it is an
-edit to `Cargo.toml`, which this module does not own.
+`Cargo.toml` still lists `nectar` under `# Telnet server`, but nothing in `src/` references it
+— the codec is `wire.rs`. There is no `telnet` feature (no protocol has one). The dependency is
+dead weight; removing it is an edit to `Cargo.toml`, which this module does not own.
 
 ## Architecture
 
@@ -105,6 +111,10 @@ queueing. (Earlier revisions of this file described a state machine that does no
   above, which is what was producing them.
 - `read_line` buffered without limit, so an unauthenticated peer sending bytes with no newline
   among them made the server allocate for every one of them. Lines are now capped at 8 KiB.
+- The cap was then checked only while no newline was buffered, so a line up to a read chunk
+  (4 KiB) past it was accepted whenever its newline arrived in the same read as its 8193rd byte,
+  and refused when it did not. The fuzz target's split-independence check exists because of it.
+- `CR NUL` reached the handler with the `NUL` in it.
 
 ## LLM Integration
 
@@ -161,7 +171,7 @@ comes back.
 | Model answered with no usable action | nothing; session stays open | WARN `decision=model_silent` |
 | An action could not be executed | nothing | ERROR `decision=fail_closed_bad_action` |
 | Backend failed / saturated | `\r\n[netget] <category>\r\n` — a category, never the error | ERROR `decision=fail_closed_llm_error` / `decision=fail_closed_llm_overloaded` |
-| Peer sent >8 KiB with no newline | `\r\n[netget] line too long\r\n`, then close | WARN `decision=refused_line_too_long` (no LLM call was made) |
+| Peer sent a line of more than 8 KiB | `\r\n[netget] line too long\r\n`, then close | WARN `decision=refused_line_too_long` (no LLM call was made) |
 
 The connect path carries the same tags, prefixed `Telnet greeting for …` / `Telnet connect for …`
 instead of `Telnet line from …`. `decision=model_silent` there means `send_first` was asked for and
@@ -188,12 +198,13 @@ the handler's own memory.
 
 ## Testing
 
-`tests/server/telnet/` holds four suites, all declared in its own `mod.rs` and all running.
-(This section used to say the directory did not exist; it did, and `tests/server/mod.rs` had
-declared it all along.)
+`tests/server/telnet/` holds seven suites, all declared in its own `mod.rs` and all running.
 
 | File | Covers |
 |---|---|
+| `real_client_test.rs` | GNU inetutils `telnet` and PuTTY `plink -telnet`, each through a negotiated session (greeting, two lines quoted back, `quit` → `close_connection`), recorded and read by the pcap oracle |
+| `line_bound_test.rs` | a line of exactly `MAX_LINE_BYTES` answered and one byte more refused, timed; `CR NUL` |
+| `connection_bounds_test.rs` | first-byte and idle deadlines, the parked-answer case, the connection cap, the 300 s default |
 | `test.rs` | echo, prompt, multiple lines on one connection, concurrent connections |
 | `llm_failure_test.rs` | the notice written when the backend fails, that it carries no error text, and that the log carries `decision=fail_closed_llm_*` |
 | `decision_tag_test.rs` | the two silent endings: `close_connection` → `decision=model_reject` and session closed; an empty answer → `decision=model_silent`, nothing written, session left open |
@@ -208,7 +219,7 @@ the client's parked `telnet_connected` arriving as `telnet_message_received` on 
 connection surviving the idle sweep while that question waits, and the server's answer reaching
 the client.
 
-By hand, either client works:
+By hand, any client works:
 
 ```
 telnet localhost 2323     # negotiation is stripped; line mode
@@ -287,3 +298,22 @@ in `capture::tcp::CapturedStream` with `.with_fault_slot(…)` before it is spli
 what is written from the event that fired it until the next event on the connection, so put it
 on the `telnet_message_received` rule to cut a reply line. `tests/fault_injection_test.rs` cuts
 a `send_telnet_line` at five bytes.
+
+## Maturity: the six conditions
+
+Stable since 14 December 2026, for the surface this server implements: line-mode text with
+option negotiation stripped and never answered (no TTYPE, NAWS, ECHO, character mode or TLS).
+
+| # | Condition | Holds? |
+|---|---|---|
+| 1 | two independent third-party clients complete a real session | **yes** — GNU inetutils 2.8 `telnet` and PuTTY 0.85 `plink -telnet` (`real_client_test.rs`). The server uses no telnet library; its codec is `wire.rs`. Each client sends option negotiation (nine and seven offers, asserted from the recording), receives the greeting, sends two lines whose answers quote back what the handler was given, and is hung up on by `close_connection`. That is every verb the server has: greeting, line, the five reply actions' bytes on the wire, server close. Both hard-fail when absent |
+| 2 | the pcap oracle is green over its wire traffic | **yes** — both sessions, both directions, negotiation and data, through Wireshark 5.0's `telnet` dissector |
+| 3 | a fuzz target exists, compiles today and has run clean, with a depth bomb | **yes** — `telnet_lines` drives `wire::LineDecoder`, asserting the line bound and that decoding is independent of how reads split the stream. Built `cargo fuzz build --dev -s none` and run 30 minutes on 14 December 2026, clean. Nothing in the decoder recurses; the corpus carries a 10 000-deep `IAC SB` nesting bomb anyway, plus `IAC IAC` and `CR NUL` runs and lines at and one past the bound |
+| 4 | every declared bound has a test that fails without it | **yes** — `MAX_LINE_BYTES` both sides, timed (`line_bound_test.rs`); `first_byte_timeout_secs`, `idle_timeout_secs`, the parked-answer case, `MAX_CONNECTIONS` and the 300 s default (`connection_bounds_test.rs`). The line bound was removed in this pass and both its tests failed; the connection bounds were verified the same way when their tests were written (September 2026) and that removal was not repeated |
+| 5 | both `AGENTS.md` files verified against source in this pass | **yes** — corrected here: the `telnet` feature (none exists), the line-bound semantics, the testing table (which omitted `connection_bounds_test.rs`); in `tests/server/telnet/AGENTS.md`, the claims that the suite uses no scripts, has no close-connection or greeting test, and uses no telnet client |
+| 6 | no `#[ignore]`, no skip-when-missing gate | **yes** — `grep -rn '#\[ignore' tests/server/telnet/` is empty; both clients and `tshark` fail rather than skip |
+
+What the pass found: the line bound depended on read boundaries, and `CR NUL` reached the
+handler unfolded (both above). Also worth knowing: plink drops data that arrives in the same
+read as the server's FIN — measured against a plain Python listener — so its `bye` is asserted
+from the relay's recording, not from its stdout.
