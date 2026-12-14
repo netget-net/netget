@@ -2122,6 +2122,87 @@ write("websocket_session", "rsv1_on_continuation",
 write("websocket_session", "unmasked_frame",
       ws_head() + bytes([0x81, 0x05]) + b"hello")
 
+# --- KMIP TTLV: requests in both attribute forms, and the shapes the codec refuses ---
+def ttlv(tag, kind, value):
+    """One TTLV item: 3-byte tag, type, 4-byte length, value padded to eight bytes."""
+    head = struct.pack(">I", tag)[1:] + bytes([kind]) + struct.pack(">I", len(value))
+    return head + value + b"\x00" * ((8 - len(value) % 8) % 8)
+
+
+def ttlv_struct(tag, *items):
+    return ttlv(tag, 0x01, b"".join(items))
+
+
+def ttlv_int(tag, v):
+    return ttlv(tag, 0x02, struct.pack(">i", v))
+
+
+def ttlv_enum(tag, v):
+    return ttlv(tag, 0x05, struct.pack(">I", v))
+
+
+def ttlv_text(tag, v):
+    return ttlv(tag, 0x07, v.encode())
+
+
+def kmip_request(major, minor, operation, *payload):
+    header = ttlv_struct(0x420077,
+                         ttlv_struct(0x420069, ttlv_int(0x42006A, major), ttlv_int(0x42006B, minor)),
+                         ttlv_int(0x42000D, 1))
+    item = ttlv_struct(0x42000F, ttlv_enum(0x42005C, operation), ttlv_struct(0x420079, *payload))
+    return ttlv_struct(0x420078, header, item)
+
+
+def kmip_name(name):
+    return ttlv_struct(0x420053, ttlv_text(0x420055, name), ttlv_enum(0x420054, 1))
+
+
+def kmip_attribute(name, value):
+    return ttlv_struct(0x420008, ttlv_text(0x42000A, name), value)
+
+
+write("kmip_ttlv", "create_1_4", kmip_request(1, 4, 0x01, ttlv_enum(0x420057, 2), ttlv_struct(
+    0x420091,
+    kmip_attribute("Cryptographic Algorithm", ttlv_enum(0x42000B, 3)),
+    kmip_attribute("Cryptographic Length", ttlv_int(0x42000B, 256)),
+    kmip_attribute("Cryptographic Usage Mask", ttlv_int(0x42000B, 12)),
+    ttlv_struct(0x420008, ttlv_text(0x42000A, "Name"),
+                ttlv_struct(0x42000B, ttlv_text(0x420055, "alpha"), ttlv_enum(0x420054, 1))))))
+write("kmip_ttlv", "create_2_0", kmip_request(2, 0, 0x01, ttlv_enum(0x420057, 2), ttlv_struct(
+    0x420125, ttlv_enum(0x420028, 3), ttlv_int(0x42002A, 128), kmip_name("beta"))))
+write("kmip_ttlv", "get", kmip_request(1, 2, 0x0A, ttlv_text(0x420094, "uid-alpha")))
+write("kmip_ttlv", "locate", kmip_request(1, 4, 0x08, ttlv_int(0x42004F, 2),
+                                          kmip_attribute("Name", ttlv_struct(
+                                              0x42000B, ttlv_text(0x420055, "alpha"),
+                                              ttlv_enum(0x420054, 1)))))
+write("kmip_ttlv", "every_type", ttlv_struct(
+    0x420078, ttlv_int(0x42000D, -1), ttlv(0x4200D5, 0x03, struct.pack(">q", 1 << 40)),
+    ttlv(0x420043, 0x04, b"\x01" * 16), ttlv(0x42008D, 0x06, struct.pack(">Q", 1)),
+    ttlv(0x420043, 0x08, b"\xab" * 13), ttlv(0x420092, 0x09, struct.pack(">q", 1700000000)),
+    ttlv(0x42004F, 0x0A, struct.pack(">I", 60)), ttlv(0x420092, 0x0B, struct.pack(">q", -1))))
+
+
+def kmip_nest(levels):
+    """`levels` nested Structures, the outer one a Request Message, without recursion."""
+    out = bytearray()
+    for i in range(levels):
+        tag = 0x420078 if i == 0 else 0x420125
+        out += struct.pack(">I", tag)[1:] + b"\x01" + struct.pack(">I", (levels - i - 1) * 8)
+    return bytes(out)
+
+
+write("kmip_ttlv", "at_depth_limit", kmip_nest(16))
+write("kmip_ttlv", "over_depth_limit", kmip_nest(17))
+# A declared length past MAX_MESSAGE_BYTES (256 KiB), refused on the header.
+write("kmip_ttlv", "huge_declared_len", b"\x42\x00\x78\x01\xff\xff\xff\xf8")
+# An item declaring more than its parent holds.
+write("kmip_ttlv", "item_length_lie",
+      b"\x42\x00\x78\x01\x00\x00\x00\x10" + b"\x42\x00\x9d\x07\xff\xff\xff\xff" + b"x" * 8)
+# 30 000 levels in 240 000 bytes, inside the size bound: only MAX_DEPTH stands between it and
+# the stack (and the input that sets libFuzzer's -max_len).
+write("kmip_ttlv", "depth_bomb", kmip_nest(30000))
+
+
 total = sum(len(files) for _, _, files in os.walk(CORPUS))
 print("seeded %d corpus files across %d targets" %
       (total, len(os.listdir(CORPUS))))

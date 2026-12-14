@@ -300,6 +300,8 @@ pub mod tsa;
 
 pub mod est;
 
+pub mod kmip;
+
 pub mod fix;
 
 pub mod wamp;

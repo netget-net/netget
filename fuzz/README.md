@@ -172,6 +172,7 @@ guard does not panic, which is the easy half.
 | `grpc_message` | `grpc::decode_grpc_frame` → `prost_reflect::DynamicMessage::decode` against a recursive schema (message, repeated, map and oneof self-references, every scalar, bytes) → `value_codec::dynamic_message_to_json` (`MAX_VALUE_DEPTH`) and `stream_codec::to_json` | the first RPC of an h2c connection |
 | `pgwire_frontend` | `pgwire::messages::PgWireFrontendMessage::decode` (upstream pgwire, the version and features the root manifest builds), through the SSL → Startup → query states pgwire's server codec walks; re-encoding must be a fixed point; NetGet's frontend screen (`guard::FrontendScreen`) must agree with itself however the bytes are chunked, and pgwire must decode every typed message it forwards | SSLRequest and StartupMessage, pre-auth |
 | `websocket_session` | the whole inbound stack: `parse_request_head`, `validate_upgrade`, `deflate::negotiate`, then the leftover bytes through `deflate::DeflateStream` (NetGet's frame parser, reassembly and bounded inflater) under tungstenite's server-role decoder via `WebSocketStream::from_partially_read`, on an in-memory socket | the upgrade request and every frame after it |
+| `kmip_ttlv` | `server::kmip::ttlv::decode` (recursive, `MAX_DEPTH` 16, every declared length checked against what is left before padding is added; `message_length` refuses over 256 KiB on the header) and `wire::describe_attributes` over each batch payload, in both the KMIP 1.x and 2.x attribute forms; `decode ∘ encode` must be a fixed point | the first message of a TLS connection, before any credential is checked; every response the KMIP client reads |
 
 Every target is deterministic: no I/O, no sockets, no clock, no LLM. Several assert
 determinism explicitly by decoding twice and comparing, because a decoder that disagrees
@@ -186,9 +187,9 @@ committed precisely so the binary blobs have a provenance. Edit the script, not 
 python3 fuzz/seed_corpus.py .      # from the repository root
 ```
 
-Thirteen targets carry **depth bombs** — `bencode_structure`, `snmp_ber`, `ctap2_cbor`,
+Fourteen targets carry **depth bombs** — `bencode_structure`, `snmp_ber`, `ctap2_cbor`,
 `amqp_field_table`, `resp_frame`, `bson_document`, `ldap_filter`, `svn_tuple`,
-`xmlrpc_value`, `packstream_message`, `ntlmssp_token`, `etcd_request`, `grpc_message` — and they are the reason this harness can find anything. Coverage-guided fuzzing gives **no gradient toward nesting depth**: a value
+`xmlrpc_value`, `packstream_message`, `ntlmssp_token`, `etcd_request`, `grpc_message`, `kmip_ttlv` — and they are the reason this harness can find anything. Coverage-guided fuzzing gives **no gradient toward nesting depth**: a value
 nested 10,000 deep runs exactly the same basic blocks as one nested 3 deep, so libFuzzer
 scores it as uninteresting and discards it. It will not grow one by itself.
 
