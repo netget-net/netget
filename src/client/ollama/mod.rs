@@ -431,7 +431,9 @@ impl OllamaClientImpl {
                             ),
                         )
                         .await;
-                        Ok(Applied::Executed("ollama_list_models dispatched".to_string()))
+                        Ok(Applied::Executed(
+                            "ollama_list_models dispatched".to_string(),
+                        ))
                     }
                     Dispatch::Await => {
                         let exchange =
