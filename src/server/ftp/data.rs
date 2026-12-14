@@ -352,10 +352,15 @@ fn answer_type(arg: &str, state: &mut DataState) -> SetupReply {
         ["I"] | ["L", "8"] => TransferType::Image,
         [] => return setup_reply("refused_syntax", "501 TYPE needs an argument".into()),
         _ => {
+            // The argument is the peer's: echoed without its control characters (a lone CR
+            // would end the reply line early) and cut short, as `argument_of` does for a `150`.
             return setup_reply(
                 "refused_unsupported",
-                format!("504 TYPE {arg} is not implemented; use A or I"),
-            )
+                format!(
+                    "504 TYPE {} is not implemented; use A or I",
+                    crate::utils::sanitize::token(arg, 32)
+                ),
+            );
         }
     };
     state.transfer_type = chosen;

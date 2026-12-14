@@ -326,6 +326,12 @@ async fn setup_verbs_are_answered_by_the_server() {
     assert_eq!(s.send("TYPE A N").await, "200 Type set to A");
     assert!(s.send("TYPE E").await.starts_with("504 "));
     assert!(s.send("TYPE").await.starts_with("501 "));
+    // An unknown type is echoed without its control characters: a CR in the argument would
+    // otherwise end the reply line early, and an escape sequence reach the client's terminal.
+    assert_eq!(
+        s.send("TYPE X\rY\x1b[2J").await,
+        "504 TYPE XY is not implemented; use A or I"
+    );
     assert_eq!(s.send("MODE S").await, "200 Mode set to S");
     assert!(s.send("MODE B").await.starts_with("504 "));
     assert_eq!(s.send("STRU F").await, "200 Structure set to F");
