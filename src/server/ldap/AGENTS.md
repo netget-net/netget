@@ -5,8 +5,13 @@ this server frames with:
 
 | client | what it is | file | what only it covers |
 |---|---|---|---|
-| `ldap3` 0.11 | a Rust LDAP client (independent of `ldap3_proto` despite the name — different project, different authors) | `tests/server/ldap/e2e_test.rs` | add, modify, delete |
-| OpenLDAP `ldapsearch` | C, from the project that wrote the RFC | `tests/server/ldap/real_client_test.rs` | the rendered LDIF, every value of a multi-valued `SET OF`, the long-form BER length, the bind `diagnosticMessage`, `noSuchObject` as an exit status |
+| `ldap3` 0.11 | a Rust LDAP client with its own BER codec (`lber`; independent of `ldap3_proto` despite the name — different project, different authors) | `tests/server/ldap/e2e_test.rs` | the Rust side of bind, search, add, modify, delete, unbind |
+| OpenLDAP `ldapsearch`, `ldapadd`, `ldapmodify`, `ldapdelete`, `ldapcompare`, `ldapmodrdn`, `ldapwhoami` | C (`libldap`/`liblber`), from the project that wrote the RFC | `tests/server/ldap/real_client_test.rs`, `openldap_write_test.rs` | the rendered LDIF, every value of a multi-valued `SET OF`, the long-form BER length, the bind `diagnosticMessage`, `noSuchObject` as an exit status, a multi-valued add, a three-change modify, and the three refusals read off the tools' exit statuses and output |
+
+Both clients send every verb the server implements — bind, search, add, modify, delete, unbind —
+and each write is acknowledged only when the event carries exactly what the client sent, so a
+success is an assertion about the request decoder as well as the reply. Every OpenLDAP session
+crosses a recording relay and Wireshark's LDAP dissector reads it.
 
 Neither is `#[ignore]`d and neither skips when something is missing: the `ldapsearch` test
 **fails**, naming the install command, on a machine without the binary. One client can agree
@@ -15,9 +20,9 @@ breaking the encoder twice (truncating the attribute `SET OF` to its first value
 `encode_ber_length` to the short form) and watching what `ldapsearch` printed change, to one
 `objectClass` line and then to no LDIF at all.
 
-Not Stable: filters and scope are parsed but not evaluated, and no third-party client has been
+The rating covers the surface implemented: simple bind, search, add, modify, delete, unbind,
+and the refusals below. Filters and scope are parsed but not evaluated, and no client has been
 taken through SASL or StartTLS because neither exists here.
-(This line said `Experimental` while the code said `Beta`; the code was right.)
 **Privilege**: `PrivilegeRequirement::PrivilegedPort(389)` — 389 is below 1024 and is where
 every LDAP client looks by default, so the preflight check in `server_startup.rs` fires rather
 than letting the bind fail with a bare EPERM.
@@ -51,7 +56,8 @@ Two things make the distinction structural rather than a matter of reading bytes
 
 `self.authenticated` is state the model is *shown*, not a gate NetGet enforces: the model
 decides what a bound-or-not session may do. Nothing in `actions.rs` can synthesise a successful
-BindResponse; only `ldap_bind_response` with an explicit `result_code` of 0 produces one.
+BindResponse; only `ldap_bind_response` with `success: true` produces one (`success` defaults to false, which
+encodes invalidCredentials).
 
 ## Connection tracking
 
@@ -101,7 +107,9 @@ An idle close writes nothing: the peer is being dropped for silence rather than 
 close is what every LDAP client already reads as an idle timeout. The reason lives in the log,
 tagged `decision=fail_closed_idle_timeout`.
 
-`tests/server/ldap/connection_bounds_test.rs` drives all three from the wire, including that the
+`tests/server/ldap/connection_bounds_test.rs` drives the first-message bound, the idle bound
+(through `idle_timeout_secs: 3`, a bound session closed with nothing written) and the cap from
+the wire, and checks that the idle bound outlasts the first, including that the
 Notice of Disconnection arrives byte for byte on the connection past the cap and that releasing
 one admitted connection frees exactly one slot. Replacing the `tokio::time::timeout` around the
 read with a bare read makes the first test hang for its whole assertion window and fail. Those
@@ -145,11 +153,19 @@ Also bounded now:
 - **Filter nesting** — `MAX_FILTER_DEPTH` (32). `render_filter` recurses over client-supplied
   structure, so an unbounded renderer overflows the stack on a deliberately deep filter. A
   search needs no bind, so this is reachable from the first message. The pure decoders —
-  `ldap_message_len`, `decode_ldap_message`, `parse_search_request` — are public so
+  `ldap_message_len`, `decode_ldap_message`, `parse_search_request`, `parse_bind_request`,
+  `parse_add_request`, `parse_modify_request`, `parse_delete_request` — are public so
   `fuzz/fuzz_targets/ldap_filter.rs` drives the session's own path; with the check disabled its
   60 000-level `depth_bomb` seed (~280 KB, under `MAX_LDAP_MESSAGE`) kills it with `SIGSEGV`.
 - **Integer width** — `ber_integer` rejects INTEGERs wider than 8 bytes and sign-extends
   properly, rather than shifting an arbitrary number of bytes into an `i32`.
+
+Encoding is held to X.690 as well (`tests/server/ldap/ber_encoding_test.rs`):
+`encode_ber_integer` writes the minimal two's-complement form (it wrote four octets for any value
+from 128 up and for every negative), resultCode is an ENUMERATED through `encode_ber_enumerated`
+(codes from 128 up went out as negative numbers), and `encode_ber_length` writes the long form
+in as many octets as the length needs, up to eight (it stopped at three, so a length from 16 MiB
+up lost its top byte). Both copies — `mod.rs` and `actions.rs` — were fixed.
 
 Verified by fuzzing a running server (2026-08-05): truncated headers, lengths pointing past the
 buffer, a 4 GiB long-form length, empty DNs, truncated attribute lists, a 200-deep nested
@@ -176,7 +192,17 @@ in both directions:
 | AddRequest | 0x68 | `ldap_add` | AddResponse 0x69 |
 | DelRequest | 0x4A | `ldap_delete` | DelResponse 0x6B |
 | UnbindRequest | 0x42 | `ldap_unbind` | none (RFC 4511 forbids one) |
-| anything else | — | — | protocolError under the matching response tag, or ExtendedResponse 0x78 |
+| AbandonRequest | 0x50 | — | none (RFC 4511 §4.11 forbids one); it used to be answered |
+| ModifyDNRequest | 0x6C | — | ModifyDNResponse 0x6D, `unwillingToPerform` (53) |
+| CompareRequest | 0x6E | — | CompareResponse 0x6F, `unwillingToPerform` (53) |
+| ExtendedRequest | 0x77 | — | ExtendedResponse 0x78, `protocolError` (2) — WhoAmI and StartTLS land here |
+| anything else, or bytes that are not an LDAPMessage | — | — | the Notice of Disconnection with `protocolError` (2), then the connection closes; logged `decision=fail_closed_protocol_error` |
+
+Compare and modifyDN used to be answered with an ExtendedResponse on the operation's messageID,
+and a framing error closed the socket with nothing written; `ldapcompare` and `ldapmodrdn` now
+read `unwillingToPerform (53)` and `ldapwhoami` reads `Protocol error (2)`
+(`openldap_write_test.rs`, `protocol_error_test.rs`). The refusals are logged
+`decision=fail_closed_unsupported_operation`.
 
 **Add, modify and delete were dead.** The three actions `ldap_add_response`,
 `ldap_modify_response` and `ldap_delete_response` were declared, had working executors and were
@@ -227,8 +253,9 @@ intent, and the assert no longer fires.
 
 All three event response examples were `{"type": "placeholder", "event_id": "..."}`. The
 response example is rendered verbatim into the prompt, so the model was being shown an action
-named `placeholder` as the way to answer. They are now real responses, with a failure case as
-an alternative example on each.
+named `placeholder` as the way to answer. They are now real responses; bind, add, modify and
+delete carry a failure case as an alternative example (search's alternative is an empty result,
+and unbind has none, because nothing answers it).
 
 Search now reports `scope`, `filter` (rendered back to RFC 4515 text such as
 `(&(objectClass=person)(cn=j*))`) and the requested `attributes`. None of them is enforced —
@@ -262,7 +289,7 @@ insufficientAccessRights, 53 unwillingToPerform, 68 entryAlreadyExists.
 Every operation has a default response, so a model failure never leaves the peer waiting for
 its own timeout: bind defaults to invalidCredentials, search to an empty but successful result
 set, and add/modify/delete to unwillingToPerform. A model that returns `close_connection` with
-no response closes the connection; one that returns nothing gets the default plus a WARN.
+no response closes the connection; one that returns nothing gets the default plus an ERROR (`decision=fail_closed_no_action`).
 
 **A model *failure* is answered differently from a model *silence*.** The defaults above all
 describe an outcome the directory chose, and the search default is a **success** — resultCode 0
@@ -285,8 +312,9 @@ an LLM call whose result is discarded.
 ## Not implemented
 
 SASL (the mechanism is reported so it can be refused), StartTLS, LDAPS, referrals, controls,
-extended operations, compare, modifyDN, abandon, schema validation, and paged results. Search
-scope, filter and requested-attribute list are decoded and reported but never evaluated.
+schema validation, and paged results. Extended operations, compare and modifyDN are refused as
+above; abandon is accepted and not answered. Search scope, filter and requested-attribute list
+are decoded and reported but never evaluated.
 
 Note there are two copies of the BER *encoders* — `actions.rs` builds responses, `mod.rs`
 builds defaults and errors. They agree today; if you change one, change both.
@@ -294,7 +322,7 @@ builds defaults and errors. They agree today; if you change one, change both.
 ## Manual verification
 
 ```bash
-./cargo-isolated.sh run --release --no-default-features --features ldap
+./cargo-isolated.sh run --release
 # start on 13890 with static handlers for ldap_bind / ldap_search / ldap_add / ldap_modify /
 # ldap_delete, then:
 
@@ -313,9 +341,16 @@ with modify's two changes decoded (`2 changes` in the log).
 ## Testing
 
 `tests/server/ldap/e2e_test.rs` — 7 tests via the `ldap3` crate (bind success/failure, search,
-filtered search, add, modify, delete). All pass. Note the add/modify/delete tests define no
-mock for their own event and assert nothing about the result code, which is how those
-operations could be entirely unimplemented while the tests stayed green.
+filtered search, add, modify, delete). The add, modify and delete tests answer success only when
+the event carries exactly the entry, change or DN the client sent, and assert result code 0;
+before that they printed the result code and asserted nothing, which is how those operations
+could be entirely unimplemented while the tests stayed green.
+
+`openldap_write_test.rs` — `ldapadd`, `ldapmodify`, `ldapdelete`, then `ldapcompare`,
+`ldapmodrdn` and `ldapwhoami`, through the recording relay and the pcap oracle.
+`protocol_error_test.rs` — abandon, the three refused operations, five kinds of non-LDAP bytes,
+and `MAX_LDAP_MESSAGE` on both sides, from a raw socket. `ber_encoding_test.rs` — the encoders
+byte for byte and `MAX_FILTER_DEPTH` on both sides, with a 60 000-level bomb timed.
 
 `tests/server/ldap/real_client_test.rs` — the second client. One `ldapsearch` binary, two
 sessions against one server: a bind + search whose LDIF is parsed back into entries and
