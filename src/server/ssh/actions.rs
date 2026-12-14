@@ -74,6 +74,7 @@ impl Protocol for SshProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("ssh -p {port} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null user@{host}")
             // Beta, on the exact bar the Experimental comment here used to set: "promote
             // when a real SSH client (openssh's ssh/sftp, or ssh2) completes auth and a
             // channel exchange in a test that is neither #[ignore]d nor skipped when the

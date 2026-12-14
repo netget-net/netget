@@ -56,6 +56,7 @@ impl Protocol for OAuth2Protocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl -u client:secret -d grant_type=client_credentials http://{addr}/token")
             .state(DevelopmentState::Experimental)
             .implementation(
                 "Manual RFC 6749/7662/7009 endpoints over hyper HTTP/1.1. Simulator: tokens are \

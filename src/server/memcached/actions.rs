@@ -470,6 +470,7 @@ impl Protocol for MemcachedProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("memstat --servers={addr}")
             .state(DevelopmentState::Beta)
             // 11211 is above 1023; PrivilegedPort here would be dead code.
             .privilege_requirement(PrivilegeRequirement::None)

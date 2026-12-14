@@ -412,6 +412,7 @@ impl crate::llm::actions::protocol_trait::Protocol for S3Protocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("AWS_ACCESS_KEY_ID=netget AWS_SECRET_ACCESS_KEY=netget aws --endpoint-url http://{addr} --region us-east-1 s3 ls")
             .state(DevelopmentState::Beta)
             .implementation("hyper v1.5 HTTP with manual S3 REST API")
             .llm_control("All S3 operations (GetObject, PutObject, ListBuckets)")

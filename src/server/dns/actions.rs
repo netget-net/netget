@@ -140,6 +140,7 @@ impl Protocol for DnsProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("dig @{host} -p {port} example.com")
             .connectionless()
             // Answers on failure: SERVFAIL echoing the query id, never silence.
             .answers_on_failure()

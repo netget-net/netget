@@ -154,6 +154,7 @@ impl Protocol for OpenIdProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/.well-known/openid-configuration")
             .state(DevelopmentState::Experimental)
             .implementation(
                 "Hyper HTTP/1.1 server that routes the five OIDC endpoints to the model. \

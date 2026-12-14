@@ -144,6 +144,7 @@ impl Protocol for KubernetesProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("kubectl --kubeconfig=/dev/null --server=http://{addr} get pods")
             // Beta, on evidence rather than on vibes: `tests/server/kubernetes/e2e_test.rs`
             // drives the **real kubectl binary** through version / get pods / get nodes /
             // get pod -o json / a 404 NotFound / delete, and `require_kubectl()` **fails**
@@ -304,6 +305,22 @@ impl Protocol for KubernetesProtocol {
 }
 
 impl Server for KubernetesProtocol {
+    /// `tls_enabled` serves HTTPS with the shared self-signed certificate.
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_bool, metadata::ConnectHint};
+        if param_bool(startup_params, "tls_enabled") == Some(true) {
+            ConnectHint::Command(
+                "kubectl --kubeconfig=/dev/null --server=https://{addr} \
+                 --insecure-skip-tls-verify get pods",
+            )
+        } else {
+            self.metadata().connect_hint
+        }
+    }
+
     fn spawn(
         &self,
         ctx: crate::protocol::SpawnContext,

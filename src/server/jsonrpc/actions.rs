@@ -55,6 +55,7 @@ impl Protocol for JsonRpcProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint(r#"curl -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","method":"ping","id":1}' http://{addr}/"#)
             .state(DevelopmentState::Experimental)
             .implementation("Manual JSON-RPC 2.0 over HTTP POST (hyper 1)")
             .llm_control("Every method call: result value or error code/message/data")

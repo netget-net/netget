@@ -195,6 +195,7 @@ impl Protocol for NetconfProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint("ssh -p {port} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -s admin@{host} netconf")
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(830))
             .well_known_port(830)

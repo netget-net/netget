@@ -207,6 +207,7 @@ impl Protocol for FingerProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint(r#"printf 'alice\r\n' | nc {host} {port}"#)
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(79))
             .well_known_port(79)

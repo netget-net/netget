@@ -143,6 +143,7 @@ impl Protocol for AnthropicProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/v1/models")
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("HTTP/1.1 via hyper: POST /v1/messages (JSON, or server-sent events with message_start, ping, content_block_start/delta/stop with text_delta and input_json_delta, message_delta, message_stop), POST /v1/messages/count_tokens, GET /v1/models and /v1/models/{id}; Anthropic's request validation and error envelope, msg_/toolu_/req_ ids")

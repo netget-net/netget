@@ -550,6 +550,7 @@ impl Protocol for YarnProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/ws/v1/cluster/apps")
             .state(DevelopmentState::Experimental)
             .well_known_port(8088)
             .implementation("hyper v1 HTTP/1.1 server, manual YARN RM REST envelopes")

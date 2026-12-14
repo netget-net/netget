@@ -101,6 +101,7 @@ impl Protocol for PostgresqlProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("psql -h {host} -p {port} -U postgres")
             // Stable, 13 November 2026, against the six conditions in the root AGENTS.md; the
             // table is at the foot of src/server/postgresql/AGENTS.md. The rating covers the
             // surface implemented: no authentication or TLS; the simple and extended query

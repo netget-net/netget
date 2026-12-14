@@ -447,6 +447,21 @@ pub trait Server: Protocol {
         let result = self.execute_action(action);
         Box::pin(async move { result })
     }
+
+    /// The command that reaches an instance started with these startup parameters.
+    ///
+    /// The default is the metadata's declaration
+    /// ([`crate::protocol::metadata::ProtocolMetadataV2::connect_hint`]), which describes the
+    /// default configuration. Override it only where a startup parameter changes what a
+    /// client must say — `tls_enabled` turning `curl http://` into `curl -k https://` — and
+    /// keep the metadata declaring the default, which is what the ratchet reads.
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        let _ = startup_params;
+        self.metadata().connect_hint
+    }
 }
 
 /// Report event types that leave the model without a protocol vocabulary to answer them.

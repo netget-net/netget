@@ -115,6 +115,7 @@ impl Protocol for WhoisProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("whois -h {host} -p {port} example.com")
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(43))
             .well_known_port(43)

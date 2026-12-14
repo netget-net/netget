@@ -98,6 +98,7 @@ impl Protocol for BeanstalkdProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("telnet {host} {port}")
             .state(DevelopmentState::Beta)
             .well_known_port(11300)
             // 11300 is unprivileged, and so is every port a test picks.

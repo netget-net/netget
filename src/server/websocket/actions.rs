@@ -792,6 +792,7 @@ impl Protocol for WebSocketProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("websocat ws://{addr}/")
             .state(DevelopmentState::Stable)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation(
@@ -935,6 +936,19 @@ impl Protocol for WebSocketProtocol {
 }
 
 impl Server for WebSocketProtocol {
+    /// With a `path` other than `/` every other path is refused, and a template cannot name
+    /// the operator's path, so nothing is offered rather than a URL that 404s.
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_str, metadata::ConnectHint};
+        match param_str(startup_params, "path") {
+            Some(path) if path != "/" => ConnectHint::Undeclared,
+            _ => self.metadata().connect_hint,
+        }
+    }
+
     fn spawn(
         &self,
         ctx: crate::protocol::SpawnContext,

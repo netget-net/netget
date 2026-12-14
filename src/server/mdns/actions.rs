@@ -100,6 +100,7 @@ impl Protocol for MdnsProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .no_connect_hint("it announces on the multicast group 224.0.0.251:5353 rather than a socket of its own; browse it with dns-sd -B or avahi-browse, which take no address")
             .connectionless()
             // Deliberately silent: mDNS has no error frame, and the only thing a responder can say
             // is an announcement that a name maps to an address, multicast to the link and cached by

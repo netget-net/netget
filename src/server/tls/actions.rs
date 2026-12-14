@@ -122,6 +122,7 @@ impl Protocol for TlsProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("openssl s_client -connect {addr}")
             .state(DevelopmentState::Experimental)
             .implementation("TLS transport layer using tokio-rustls; self-signed certificate by default, or cert_path/key_path")
             // Not a record size — rustls bounds those at 2^14 by the spec. This is what one

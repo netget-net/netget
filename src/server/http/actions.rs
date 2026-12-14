@@ -58,6 +58,7 @@ impl Protocol for HttpProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/")
             .state(DevelopmentState::Beta)
             // Default HTTP port is privileged; the preflight check only fires
             // when the requested port is actually < 1024.
@@ -179,6 +180,19 @@ print(json.dumps({"actions": actions}))"#;
 
 // Implement Server trait (server-specific functionality)
 impl Server for HttpProtocol {
+    /// `tls_enabled` serves HTTPS with a self-signed certificate and no ALPN (so HTTP/1.1).
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_bool, metadata::ConnectHint};
+        if param_bool(startup_params, "tls_enabled") == Some(true) {
+            ConnectHint::Command("curl -k https://{addr}/")
+        } else {
+            self.metadata().connect_hint
+        }
+    }
+
     fn spawn(
         &self,
         ctx: crate::protocol::SpawnContext,

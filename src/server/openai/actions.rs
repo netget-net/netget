@@ -141,6 +141,7 @@ impl Protocol for OpenAiProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/v1/models")
             .state(DevelopmentState::Beta)
             .implementation("hyper with OpenAI-compatible HTTP endpoints")
             .llm_control("Event/action system - LLM generates OpenAI responses")

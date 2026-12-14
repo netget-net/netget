@@ -204,6 +204,7 @@ impl Protocol for ClickhouseProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint("clickhouse client --host {host} --port {port}")
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(9000)

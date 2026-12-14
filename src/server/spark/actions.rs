@@ -350,6 +350,7 @@ impl Protocol for SparkProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/api/v1/applications")
             .state(DevelopmentState::Experimental)
             .well_known_port(4040)
             .implementation("hyper v1 HTTP/1.1 server, manual Spark monitoring REST arrays")

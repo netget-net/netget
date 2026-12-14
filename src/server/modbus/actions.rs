@@ -129,6 +129,7 @@ impl Protocol for ModbusProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("mbpoll -m tcp -a 1 -r 1 -c 10 -1 -p {port} {host}")
             // STABLE against the six conditions in the root CLAUDE.md, re-derived from source on
             // 26 September 2026. Read `.e2e_testing` and `.notes`, and "Maturity: the six
             // conditions" in src/server/modbus/CLAUDE.md, before quoting it: the rating covers

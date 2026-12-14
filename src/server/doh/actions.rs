@@ -122,6 +122,7 @@ impl Protocol for DohProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("kdig @{host} -p {port} +https example.com")
             .state(DevelopmentState::Stable)
             // DoH is normally served on TCP/443, which is a privileged port.
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(443))

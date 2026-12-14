@@ -62,6 +62,7 @@ impl Protocol for CalDavProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint("curl -u alice:secret -X PROPFIND -H 'Depth: 0' http://{addr}/")
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("hyper HTTP/1.1; RFC 6764 well-known redirect, principals and calendar homes, PROPFIND (allprop, propname, named props), MKCALENDAR, PROPPATCH, calendar-query (comp-filter, time-range, prop-filter, text-match) and calendar-multiget evaluated by Rust over handler data; iCalendar validated on PUT")

@@ -194,6 +194,7 @@ impl Protocol for DockerProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("docker -H tcp://{addr} ps")
             // Beta on evidence: tests/server/docker/real_client_test.rs drives the real docker
             // CLI (a Go client decoding into the Engine's own types) through version, ps -a,
             // images, inspect, network ls, volume ls and info, asserting it prints exactly the

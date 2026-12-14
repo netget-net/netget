@@ -496,6 +496,13 @@ pub fn metadata(service: Service) -> crate::protocol::metadata::ProtocolMetadata
     } else {
         builder
     };
+    // Time's answer is four binary bytes, which nc prints as noise; the others are text over
+    // TCP, which the default transport (`both`) serves.
+    let builder = if service == Service::Time {
+        builder
+    } else {
+        builder.connect_hint("nc {host} {port}")
+    };
     // Each service answers one connection or datagram and has no conversation to remember.
     builder
         .history(crate::protocol::metadata::HistoryMode::Off)
@@ -594,6 +601,18 @@ macro_rules! inetd_protocol {
             }
         }
         impl Server for $ty {
+            /// The hint is a TCP client; a UDP-only service has nothing listening for it.
+            fn connect_hint(
+                &self,
+                startup_params: Option<&serde_json::Value>,
+            ) -> crate::protocol::metadata::ConnectHint {
+                use crate::protocol::{connect_hint::param_str, metadata::ConnectHint};
+                match param_str(startup_params, "transport") {
+                    Some("udp") => ConnectHint::Undeclared,
+                    _ => self.metadata().connect_hint,
+                }
+            }
+
             fn spawn(
                 &self,
                 ctx: SpawnContext,

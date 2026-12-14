@@ -453,6 +453,24 @@ impl ConversationOverrides {
     }
 }
 
+/// How an operator reaches a running server with a real client — see
+/// [`ProtocolMetadataV2::connect_hint`] and [`crate::protocol::connect_hint`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectHint {
+    /// Nobody has said yet. `tests/connect_hint_declaration_test.rs` lists the servers still
+    /// here, and that list may only shrink.
+    Undeclared,
+    /// A command line a person can paste, with `{host}`, `{port}` and `{addr}` standing for
+    /// the address the server actually bound (`{addr}` is `host:port`, an IPv6 host in
+    /// brackets). Every word of it must be checked against the tool's own `--help` or manual:
+    /// a wrong hint sends the operator after a fault that is not there.
+    Command(&'static str),
+    /// There is no standard client that reaches this server by address, and why — a
+    /// Bluetooth peripheral, a link-layer speaker, a protocol whose only clients are
+    /// applications that embed it.
+    NoStandardClient(&'static str),
+}
+
 /// Enhanced protocol metadata with detailed implementation information
 #[derive(Debug, Clone)]
 pub struct ProtocolMetadataV2 {
@@ -593,6 +611,14 @@ pub struct ProtocolMetadataV2 {
     /// for a protocol that leaves this `false` — there the bytes travel on a path no shared
     /// code sees, and the fault would be accepted and do nothing.
     pub transport_faults: bool,
+
+    /// How an operator reaches this server with a real client once it is running: shown on
+    /// the dashboard card, by MCP `start_server` / `server_status`, by a non-interactive run
+    /// and in `--ready-file`, with the bound address substituted
+    /// ([`crate::protocol::connect_hint::render`]). A server whose command depends on how it
+    /// was started (TLS on or off) also overrides
+    /// [`crate::llm::actions::Server::connect_hint`]; this is the default configuration's.
+    pub connect_hint: ConnectHint,
 }
 
 impl ProtocolMetadataV2 {
@@ -635,6 +661,7 @@ pub struct ProtocolMetadataV2Builder {
     batching: BatchingMode,
     search_terms: &'static [&'static str],
     transport_faults: bool,
+    connect_hint: ConnectHint,
 }
 
 impl Default for ProtocolMetadataV2Builder {
@@ -662,6 +689,7 @@ impl ProtocolMetadataV2Builder {
             batching: BatchingMode::Unsupported,
             search_terms: &[],
             transport_faults: false,
+            connect_hint: ConnectHint::Undeclared,
         }
     }
 
@@ -797,6 +825,20 @@ impl ProtocolMetadataV2Builder {
         self
     }
 
+    /// Declare the command line that reaches this server — see [`ConnectHint::Command`] for
+    /// the placeholders and what the declaration promises.
+    pub const fn connect_hint(mut self, command: &'static str) -> Self {
+        self.connect_hint = ConnectHint::Command(command);
+        self
+    }
+
+    /// Declare that no standard client reaches this server by address, with the reason a
+    /// person reads — see [`ConnectHint::NoStandardClient`].
+    pub const fn no_connect_hint(mut self, reason: &'static str) -> Self {
+        self.connect_hint = ConnectHint::NoStandardClient(reason);
+        self
+    }
+
     pub const fn build(self) -> ProtocolMetadataV2 {
         ProtocolMetadataV2 {
             state: self.state,
@@ -815,6 +857,7 @@ impl ProtocolMetadataV2Builder {
             batching: self.batching,
             search_terms: self.search_terms,
             transport_faults: self.transport_faults,
+            connect_hint: self.connect_hint,
         }
     }
 }

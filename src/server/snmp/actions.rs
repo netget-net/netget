@@ -84,6 +84,7 @@ impl Protocol for SnmpProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("snmpget -v2c -c public {addr} 1.3.6.1.2.1.1.1.0")
             .connectionless()
             // Answers on failure: a Response PDU with error-status genErr for the request's own id.
             .answers_on_failure()

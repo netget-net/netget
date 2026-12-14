@@ -318,6 +318,7 @@ impl Protocol for XmlRpcProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint(r#"python3 -c "import xmlrpc.client as x; print(x.ServerProxy('http://{addr}/').system.listMethods())""#)
             .state(DevelopmentState::Experimental)
             .implementation("Hand-written XML-RPC codec over HTTP POST (quick-xml, hyper 1)")
             .llm_control("Every method call: a typed return value or a fault code/string")

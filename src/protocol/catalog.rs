@@ -1031,5 +1031,8 @@ fn every_metadata_field_is_considered(metadata: &ProtocolMetadataV2) {
         // Not shown: whether a rule's transport faults can act on the server is a testing
         // detail, said by `get_protocol_docs` where rules are written.
         transport_faults: _,
+        // Not shown yet: the command is a template for a running server's bound address
+        // (`protocol::connect_hint`); a page would have to render it for the default port.
+        connect_hint: _,
     } = metadata;
 }

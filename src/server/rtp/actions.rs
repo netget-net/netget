@@ -81,6 +81,7 @@ impl Protocol for RtpProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
         ProtocolMetadataV2::builder()
+            .no_connect_hint("RTP is a media stream negotiated out of band (SDP over SIP or RTSP); no client command connects to a bare RTP port")
             .connectionless()
             .state(DevelopmentState::Experimental)
             .well_known_udp_port(5004)

@@ -28,6 +28,7 @@ mod answer_schema_registry_test;
 mod audit_ci_coverage_test;
 mod base_stack_test;
 mod client_event_wiring_test;
+mod connect_hint_declaration_test;
 mod connectionless_audit_test;
 mod control_character_sanitizer_ratchet_test;
 mod decision_tag_ratchet_test;

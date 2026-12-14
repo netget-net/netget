@@ -73,6 +73,7 @@ impl Protocol for DhcpProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .no_connect_hint("DHCP clients use the fixed ports 67/68 and need root to bind them; none takes a server address and port")
             .connectionless()
             // Experimental, not Beta. Beta means "works against real clients", and this
             // protocol's own e2e_testing note below states that no real DHCP client can be

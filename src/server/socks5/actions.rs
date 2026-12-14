@@ -57,6 +57,7 @@ impl Protocol for Socks5Protocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl --socks5-hostname {addr} http://example.com/")
             .state(DevelopmentState::Experimental)
             .well_known_port(1080)
             .implementation("Manual SOCKS5 protocol (RFC 1928)")

@@ -84,6 +84,7 @@ impl Protocol for PrometheusProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/metrics")
             // Beta on evidence: tests/server/prometheus/real_client_test.rs drives the
             // Prometheus project's own promtool (parse + lint, with a negative control) and a
             // real prometheus scraping in both negotiated formats and answering PromQL, and

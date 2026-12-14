@@ -186,6 +186,7 @@ impl Protocol for SmtpProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("swaks --server {host} --port {port} --to user@example.com")
             .state(DevelopmentState::Beta)
             .implementation(
                 "Manual line-based parsing with tokio, optional implicit TLS via rustls",
@@ -299,6 +300,21 @@ print(json.dumps({"actions": actions}))"#;
 
 // Implement Server trait (server-specific functionality)
 impl Server for SmtpProtocol {
+    /// `enable_tls` is implicit TLS (SMTPS), not STARTTLS.
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_bool, metadata::ConnectHint};
+        if param_bool(startup_params, "enable_tls") == Some(true) {
+            ConnectHint::Command(
+                "swaks --server {host} --port {port} --tls-on-connect --to user@example.com",
+            )
+        } else {
+            self.metadata().connect_hint
+        }
+    }
+
     fn spawn(
         &self,
         ctx: crate::protocol::SpawnContext,

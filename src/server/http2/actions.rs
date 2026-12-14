@@ -94,6 +94,7 @@ impl Protocol for Http2Protocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl --http2-prior-knowledge http://{addr}/")
             .state(DevelopmentState::Experimental)
             // HTTP/2 normally runs on 443 (TLS); h2c is often 80. The preflight
             // check only fires when the requested port is actually < 1024.
@@ -183,6 +184,23 @@ print(json.dumps({"actions": actions}))"#;
 
 // Implement Server trait (server-specific functionality)
 impl Server for Http2Protocol {
+    /// Under `tls_enabled` the server advertises no ALPN, so curl and browsers fall back to
+    /// HTTP/1.1, which this h2-only server does not speak: only prior-knowledge h2c works.
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_bool, metadata::ConnectHint};
+        if param_bool(startup_params, "tls_enabled") == Some(true) {
+            ConnectHint::NoStandardClient(
+                "over TLS the server advertises no ALPN, so standard clients fall back to \
+                 HTTP/1.1, which this HTTP/2-only server does not speak",
+            )
+        } else {
+            self.metadata().connect_hint
+        }
+    }
+
     fn spawn(
         &self,
         ctx: crate::protocol::SpawnContext,

@@ -112,6 +112,7 @@ impl Protocol for TcpProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("nc {host} {port}")
             .state(DevelopmentState::Beta)
             .implementation("Manual TCP socket handling with tokio")
             .llm_control("Full byte stream control - all sent/received data")

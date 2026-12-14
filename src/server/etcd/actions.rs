@@ -482,6 +482,7 @@ impl Protocol for EtcdProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("etcdctl --endpoints=http://{addr} get --prefix /")
             // Stable, 13 November 2026, against the six conditions in the root AGENTS.md; the
             // table is at the foot of src/server/etcd/AGENTS.md. The rating covers the surface
             // implemented: the five KV methods, unary, cleartext, UTF-8 keys and values.

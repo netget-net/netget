@@ -84,6 +84,9 @@ impl Protocol for StompProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint(
+                r#"printf 'CONNECT\naccept-version:1.2\nhost:localhost\n\n\0' | nc {host} {port}"#,
+            )
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(61613)

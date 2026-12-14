@@ -117,6 +117,7 @@ impl Protocol for SmbProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("smbclient //{host}/share -p {port} -U % -N -m SMB2 -c ls")
             // Stable on the six conditions in the root CLAUDE.md, each re-derived against
             // source on 30 September 2026; "Maturity: the six conditions" at the foot of
             // src/server/smb/CLAUDE.md says what each rests on and what the rating does not

@@ -191,6 +191,7 @@ impl Protocol for LmtpProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint("swaks --server {host} --port {port} --protocol LMTP --to user@example.com")
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(24))
             .well_known_port(24)

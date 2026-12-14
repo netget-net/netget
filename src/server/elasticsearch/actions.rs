@@ -459,6 +459,7 @@ impl Protocol for ElasticsearchProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/")
             .state(DevelopmentState::Experimental)
             .well_known_port(9200)
             .implementation("hyper v1.5 HTTP server with manual ES API")

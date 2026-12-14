@@ -404,6 +404,7 @@ impl Protocol for FtpProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl ftp://{addr}/")
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(21))
             .well_known_port(21)
@@ -528,6 +529,26 @@ print(json.dumps({"actions": actions}))"#;
 
 // Implement Server trait (server-specific functionality)
 impl Server for FtpProtocol {
+    /// `implicit_tls` is what curl's `ftps://` speaks; `require_tls` is explicit AUTH TLS. Both
+    /// use a self-signed certificate unless `cert_path` is given.
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_bool, metadata::ConnectHint};
+        if param_bool(startup_params, "implicit_tls")
+            .unwrap_or(crate::server::ftp::IMPLICIT_TLS_DEFAULT)
+        {
+            ConnectHint::Command("curl -k ftps://{addr}/")
+        } else if param_bool(startup_params, "require_tls")
+            .unwrap_or(crate::server::ftp::REQUIRE_TLS_DEFAULT)
+        {
+            ConnectHint::Command("curl -k --ssl-reqd ftp://{addr}/")
+        } else {
+            self.metadata().connect_hint
+        }
+    }
+
     fn spawn(
         &self,
         ctx: crate::protocol::SpawnContext,

@@ -53,6 +53,7 @@ impl Protocol for HlsProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/index.m3u8")
             .state(DevelopmentState::Experimental)
             // The request head is all an HLS peer sends that is read; a declared body is
             // refused with 413 unread. Tested in tests/server/hls/inbound_limit_test.rs.

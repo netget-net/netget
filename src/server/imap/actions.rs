@@ -610,6 +610,7 @@ impl Protocol for ImapProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl -u alice:secret imap://{addr}/")
             // Beta: exercised against TWO real, independent clients — async-imap (Rust) and
             // python3's stdlib imaplib — each completing login, SELECT, FETCH, SEARCH and
             // LOGOUT. Not Stable: Stable additionally wants spec compliance and scripting

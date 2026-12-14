@@ -175,6 +175,7 @@ impl Protocol for VaultProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("vault status -address=http://{addr}")
             // Beta on evidence: tests/server/vault/real_client_test.rs drives HashiCorp's own
             // vault CLI through status, kv put/get/list/metadata get, a 404, a 403 and a 405,
             // asserting it prints exactly the handler's values, and hard-fails when the binary

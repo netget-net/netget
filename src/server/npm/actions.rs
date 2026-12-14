@@ -102,6 +102,7 @@ impl Protocol for NpmProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+                .connect_hint("npm view hello-world --registry http://{addr}/")
                 .state(DevelopmentState::Beta)
                 .implementation("hyper HTTP server with NPM registry endpoints")
                 .llm_control("LLM controls package metadata, tarballs, listings, and search results")

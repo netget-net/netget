@@ -120,6 +120,7 @@ impl Protocol for InfluxDbProtocol {
     }
     fn metadata(&self) -> ProtocolMetadataV2 {
         ProtocolMetadataV2::builder().answers_on_failure().state(DevelopmentState::Experimental).well_known_port(8086).max_inbound_bytes(MAX_BODY_BYTES).request_only("InfluxDB writes and queries are HTTP request/response; no unprompted peer messages")
+        .connect_hint("curl -G http://{addr}/query --data-urlencode 'q=SHOW DATABASES'")
         .implementation("Native bounded typed line protocol, HTTP/1.1 v2 write endpoint and gzip via existing flate2; Flux annotated-CSV and InfluxQL v1-JSON renderers (src/server/influxdb/query.rs)")
         .llm_control("Explicit handlers accept/reject/partially accept typed points; unmatched writes collect without model calls unless opted in. Queries reach the influx_query handler (or the model with llm_fallback) and are answered with typed tables, rendered in the client's dialect; with neither, a query fails closed with 503")
         .e2e_testing("Writes: official Python influxdb-client 1.50.0 emitter; MIT line-protocol 2.2.1 decoder-backed HTTP receiver. Flux queries: InfluxData's Python influxdb-client 1.50.0 and JavaScript @influxdata/influxdb-client 1.35.0 parse the annotated CSV (types, nulls, quoting, group keys, multiple tables, errors). InfluxQL: InfluxData's v1 Python client influxdb 5.3.2 and node-influx 5.12.0 (multi-statement results, GROUP BY series, epoch, statement errors, Basic and u/p credentials). Native pair/negative/lifecycle bounds")

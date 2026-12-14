@@ -901,6 +901,7 @@ impl Protocol for MqttProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("mosquitto_sub -h {host} -p {port} -t '#' -v")
             .state(DevelopmentState::Stable)
             .well_known_port(1883)
             .implementation(

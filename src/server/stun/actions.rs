@@ -52,6 +52,7 @@ impl crate::llm::actions::protocol_trait::Protocol for StunProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("stunclient {host} {port}")
             .connectionless()
             // Answers on failure, with the real Binding Success Response. A STUN Binding response
             // asserts one thing - the reflexive transport address - and the server observed that

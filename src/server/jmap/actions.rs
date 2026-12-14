@@ -180,6 +180,7 @@ impl Protocol for JmapProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint("curl -k https://{addr}/jmap/session")
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("hyper HTTP/1.1 (rustls for HTTPS): the session resource, Basic/Bearer authentication, request validation and limits, capability and account checks, Core/echo, result references and creation ids in Rust")
@@ -210,6 +211,19 @@ impl Protocol for JmapProtocol {
 }
 
 impl Server for JmapProtocol {
+    /// HTTPS is the default here; `tls: false` serves plain HTTP.
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_bool, metadata::ConnectHint};
+        if param_bool(startup_params, "tls") == Some(false) {
+            ConnectHint::Command("curl http://{addr}/jmap/session")
+        } else {
+            self.metadata().connect_hint
+        }
+    }
+
     fn spawn(
         &self,
         ctx: SpawnContext,
