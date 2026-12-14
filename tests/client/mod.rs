@@ -244,6 +244,7 @@ pub mod bfd;
 pub mod capnp_rpc;
 pub mod clickhouse;
 pub mod consul;
+pub mod dap;
 pub mod db2;
 pub mod dbus;
 pub mod epp;
@@ -261,6 +262,7 @@ pub mod libp2p;
 pub mod lmtp;
 pub mod lorawan;
 pub mod lpd;
+pub mod lsp;
 #[cfg(unix)]
 pub mod m3ua;
 pub mod matrix;

@@ -1,0 +1,10 @@
+{
+  "name": "netget-dap-peer",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Pinned @vscode/debugadapter-testsupport DebugClient used as an independent DAP peer by NetGet's tests",
+  "license": "MIT",
+  "dependencies": {
+    "@vscode/debugadapter-testsupport": "1.68.0"
+  }
+}
