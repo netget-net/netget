@@ -15,7 +15,10 @@ declare and why.
    the accept-loop `JoinHandle` via `AppState::register_server_task()` (required for
    `stop_server` to actually release the socket)
 2. `src/server/<protocol>/actions.rs` — implement `ProtocolActions`: `metadata()` (state +
-   privilege + `well_known_port` + `history` + `batching`, see "History and batching" in `architecture.md`),
+   privilege + `well_known_port` + `history` + `batching`, see "History and batching" in `architecture.md`,
+   + `.connect_hint("<client> … {host} … {port}")` checked against the client's `--help` and
+   your own routing, or `.no_connect_hint("<why no client reaches it>")` —
+   `tests/connect_hint_declaration_test.rs`),
    `get_startup_parameters()`, async/sync actions, `get_event_types()`, `execute_action()`
 3. `src/server/<protocol>/AGENTS.md` — implementation notes, library choice, limitations
 4. `src/server/mod.rs` — `pub mod`, with a platform gate only if it cannot build everywhere

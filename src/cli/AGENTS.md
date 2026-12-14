@@ -36,6 +36,22 @@ fixture helpers built on it are `crates/netget-fixture` (Rust, depends only on `
 `sdk/python/netget_fixture` (stdlib, plus a pytest plugin); `tests/fixture_helpers_test.rs`
 runs both against this tree's binary and needs `python3` with pytest. Neither is published.
 
+## Observability flags and the connect hint
+
+`--access-log-file <PATH>` (with `--access-log-max-bytes`, `--access-log-keep`) and
+`--metrics-port <PORT>` (with `--metrics-host`, default `127.0.0.1`) are applied by
+`observability::apply` right after the `AppState` is built, in every way of running — the
+dashboard, `--mcp`/`--mcp-http` (`create_shared_state`), a prompt, `--load`, `--server` and
+`--client` — and a file that cannot be opened or a port that cannot be bound fails startup.
+The endpoint answers only `GET`/`HEAD /metrics`, reads a request head of at most
+`MAX_REQUEST_HEAD_BYTES` within `REQUEST_HEAD_TIMEOUT`, and serves `MAX_CONCURRENT_SCRAPES`
+connections at once. `--ready-file` carries `metrics_address`, `access_log_file` and, per
+server, `connect_hint`. When a server reaches `Running`, `server_startup` sends
+`[SERVER] Server #N (<Protocol>) connect with: <command>` where its protocol declares a
+connect hint (`protocol/connect_hint.rs`), so a non-interactive run prints it. User docs:
+`docs/guides/OBSERVABILITY.md`; tests: `tests/metrics_and_access_log_file_test.rs`,
+`tests/connect_hint_declaration_test.rs`.
+
 ## Flags that print and exit
 
 `--docs` prints every compiled protocol's documentation. `--dump-protocol-catalog <DIR>`

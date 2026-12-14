@@ -93,7 +93,7 @@ OllamaClient (3 backends)
 | `start_server` | Start protocol server | `server_startup::start_server_from_action()` |
 | `stop_server` | Stop server by ID (aborts its tasks + cancels its scheduled tasks) | `AppState::remove_server()` |
 | `list_servers` | List running servers | `AppState::get_all_servers()` |
-| `server_status` | Detailed server status, including each connection's id, whether it accepts `send_to_peer`, and its connection memory (what the model keeps about that one peer); its event handlers, activity counters and last 5 events | `AppState::get_server()`, `mcp_stdio::activity` |
+| `server_status` | Detailed server status, including the command that reaches it (its connect hint), each connection's id, whether it accepts `send_to_peer`, and its connection memory (what the model keeps about that one peer); its event handlers, activity counters, `### Metrics` and last 5 events | `AppState::get_server()`, `mcp_stdio::activity` |
 | `start_client` | Connect a protocol client to a remote server | `client_startup::start_client_from_action()` |
 | `stop_client` | Stop a client by ID (aborts its registered tasks) — see below | `AppState::remove_client()` |
 | `list_clients` | List clients | `AppState::get_all_clients()` |
@@ -110,6 +110,7 @@ OllamaClient (3 backends)
 | `update_server_instruction` | Update just a running server's instruction | `AppState::with_server_mut()` |
 | `update_server` | Update a running server in place by id (supply only changed fields) — see below | `cli::management::update_server()` |
 | `update_client` | Update a running client in place by id (supply only changed fields) — see below | `cli::management::update_client()` |
+| `get_metrics` | NetGet's own counters for every instance or one (`server_id` / `client_id`), as Prometheus text — the same text `--metrics-port` serves; see "Metrics" below | `state::metrics::snapshot()` + `render_prometheus()` |
 | `list_access_logs` | Recent request/response entries (newest first); `client_id` / `server_id` for one instance, `since_id` for only newer entries | `AppState::list_access_logs_for()` |
 | `get_access_log` | Full request + response for one entry by id | `AppState::get_access_log()` |
 | `list_local_listeners` | The host's listening TCP / bound UDP sockets with pid and process, this NetGet's servers named (native only) | `mcp_stdio::local_listeners` (`listeners` crate) |
@@ -226,9 +227,14 @@ An agent acts on the tool result alone, so the result carries what the next step
 
 - **The address first.** `start_server`'s first line is `Server #N (<Protocol>) listening on
   <ip>:<port>.` (or `started (no listening socket).`), read from the server's bound
-  `local_addr`; the startup path's own `[SERVER] Starting … / listening on …` lines, which
-  repeated it, are dropped, and the protocol's own log lines follow. `start_client` leads with
-  `Client #N (<Protocol>) connected to <addr>.`
+  `local_addr`; the startup path's own `[SERVER] Starting … / listening on … / connect with …`
+  lines, which repeat it, are dropped, and the protocol's own log lines follow. `start_client`
+  leads with `Client #N (<Protocol>) connected to <addr>.`
+- **How to reach it, second.** Where the protocol declares a connect hint
+  (`ProtocolMetadataV2::connect_hint`, rendered for the bound address by
+  `protocol::connect_hint::for_server`), the second line is ``Connect with: `redis-cli -h
+  127.0.0.1 -p 6380` ``; `server_status` repeats it as `- **Connect with**: …`. A protocol whose
+  command depends on a startup parameter (`tls_enabled`) overrides `Server::connect_hint`.
 - **A model that will not answer, said at once.** When some event of the new instance can
   reach the model (`EventHandlerConfig::may_reach_model`: no `*` rule answered by a static,
   script or manual handler, and for a server a non-empty instruction), the tool asks the
@@ -634,10 +640,34 @@ dashboard's per-band request panes use). Client entries come from
 activity counters count it as failed (`app_state::is_failed_event_response`), not as an
 answer with one action.
 
+**`--access-log-file <PATH>`** (applied by `cli::observability::apply`, here and in every other
+way of running) also writes each entry as one JSON line, redacted with
+`utils::redact::redact_sensitive` and size-capped with rotation
+(`state/access_log_file.rs`; user docs in `docs/guides/OBSERVABILITY.md`). It is queued from
+`AppState::record_access_log_inner` outside the ring's lock to a writer thread over a bounded
+channel; a full queue drops and counts the line rather than delaying an answer.
+
 One limitation worth knowing: a **client** entry records the actions that were *produced*,
 not executed, because execution happens later inside the client's own connection loop, which
 does not report back. The `send_to_client` path is honest about outcomes via
 `ClientSendOutcome`.
+
+## Metrics
+
+`state/metrics.rs` keeps what the access log cannot see, per instance, behind its own short
+`std::sync::Mutex` (never `AppState`'s lock): connections accepted
+(`AppState::add_connection_to_server`, a new id only), model calls with their latency and
+failures (around `generate_with_tools_and_retry` in `action_helper::call_llm_inner` and
+`call_llm_for_client_with_earlier`), rule hits by kind (`event_handler_executor`, when a script,
+static or manual rule handled the event), and per server event: the time from
+`call_llm_with_earlier` starting to its outcome, and on failure the `WireFailure` category the
+error classifies as (an injected `fail` fault is not counted). `server_status` /
+`client_status` print it as `### Metrics` (`activity::metrics_section`); `get_metrics` and the
+`--metrics-port` endpoint (`cli/observability.rs`) render it with the access log's
+`AccessActivity` as Prometheus text (`metrics::render_prometheus`). Counters are dropped with
+the instance. Clients get connections, model calls and rule hits; event latency and failure
+categories are kept per server, where a peer is waiting on the answer.
+`tests/metrics_and_access_log_file_test.rs` drives all of it, model-free.
 
 ## Local listeners (`list_local_listeners`)
 

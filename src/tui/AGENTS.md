@@ -32,7 +32,11 @@ card is its summary line (status glyph, id, protocol, address, live peers, a 30-
 sparkline, a **driver badge**), the requests parked for you (each with the time left
 before it fails closed, from its rule's `timeout_secs`), a facts line (status, uptime,
 traffic, rate), the instance's error when it has one (wrapped whole under the facts — it is
-usually why nothing works), the driver (an LLM driver with no model selected says its events
+usually why nothing works), for a running server the command that reaches it (`connect: …`,
+its protocol's connect hint for the bound address, `ServerRow::connect_hint`, wrapped whole so
+it can be pasted) and a line of NetGet's own counters once anything happened
+(`ServerRow::metrics`, `state::metrics::summary_line`: connections, model calls, rule hits by
+kind, failures by category, answer latency), the driver (an LLM driver with no model selected says its events
 fail closed while the endpoint has none to auto-select), then its **buttons as an aligned
 grid** — every cell as wide as the widest label, as many per row as fit — and its
 **sections**: `peers` (each peer with `[ disconnect ]` on its row and, beneath it, **the
