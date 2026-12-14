@@ -75,7 +75,7 @@ pub fn validate_upstream(address: &str, timeout_secs: u64) -> anyhow::Result<()>
              bytes: the real server's host:port, e.g. \"127.0.0.1:6379\""
         );
     }
-    if address.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if address.chars().any(char::is_whitespace) || crate::utils::sanitize::has_controls(address) {
         anyhow::bail!("an upstream 'address' may not contain whitespace");
     }
     let target = UpstreamTarget::new(address, timeout_secs);
