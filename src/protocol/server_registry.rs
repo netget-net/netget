@@ -474,6 +474,8 @@ impl ServerRegistry {
             crate::server::openflow::actions::OpenFlowProtocol::new(),
         ));
         #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::pppoe::actions::PppoeProtocol::new()));
+        #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
             crate::server::profinet::actions::ProfinetProtocol::new(),
         ));
@@ -1900,6 +1902,7 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
         "the `bluetooth` feature, on Unix",
     ),
     ("POP3", "nothing (every build has it)"),
+    ("PPPoE", "a native build (not the browser)"),
     ("S3", "a native build (not the browser)"),
     ("STUN", "a Unix build (macOS or Linux)"),
     ("WebRTC", "a native build (not the browser)"),

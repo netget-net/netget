@@ -1,6 +1,12 @@
-// franz-go against NetGet's broker: produce one record and wait for its offset, then consume
-// partition 0 from offset 0 until a record arrives. franz-go negotiates the newest version
-// of every API both ends support. Idempotent writes are off (no InitProducerId).
+// franz-go against NetGet's broker. franz-go negotiates the newest version of every API both
+// ends support. Idempotent writes are off (no InitProducerId).
+//
+//	franz-peer <bootstrap> <topic>
+//	    produce one record and wait for its offset, then consume partition 0 from offset 0
+//	    until a record arrives.
+//	franz-peer <bootstrap> <topic> group <group>
+//	    a consumer-group member: join, poll one record, commit the next offset (printing the
+//	    broker's per-partition answer), read the commit back with OffsetFetch, then leave.
 package main
 
 import (
@@ -10,12 +16,17 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
 func main() {
 	bootstrap, topic := os.Args[1], os.Args[2]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	if len(os.Args) > 4 && os.Args[3] == "group" {
+		group(ctx, bootstrap, topic, os.Args[4])
+		return
+	}
 
 	producer, err := kgo.NewClient(
 		kgo.SeedBrokers(bootstrap),
@@ -52,6 +63,71 @@ func main() {
 		}
 		for _, rec := range fetches.Records() {
 			fmt.Printf("CONSUMED offset=%d key=%s value=%s\n", rec.Offset, rec.Key, rec.Value)
+			return
+		}
+	}
+	fmt.Fprintln(os.Stderr, "no record consumed:", ctx.Err())
+	os.Exit(3)
+}
+
+func group(ctx context.Context, bootstrap, topic, groupID string) {
+	cl, err := kgo.NewClient(
+		kgo.SeedBrokers(bootstrap),
+		kgo.ConsumerGroup(groupID),
+		kgo.ConsumeTopics(topic),
+		kgo.DisableAutoCommit(),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
+	)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "group consumer:", err)
+		os.Exit(2)
+	}
+	// Close leaves the group (LeaveGroup) before closing the connections.
+	defer cl.Close()
+	for ctx.Err() == nil {
+		fetches := cl.PollFetches(ctx)
+		for _, e := range fetches.Errors() {
+			fmt.Fprintln(os.Stderr, "fetch error:", e.Topic, e.Partition, e.Err)
+		}
+		for _, rec := range fetches.Records() {
+			fmt.Printf("CONSUMED offset=%d key=%s value=%s\n", rec.Offset, rec.Key, rec.Value)
+			next := rec.Offset + 1
+			var commitErr error
+			cl.CommitOffsetsSync(ctx, map[string]map[int32]kgo.EpochOffset{
+				topic: {rec.Partition: {Epoch: -1, Offset: next}},
+			}, func(_ *kgo.Client, _ *kmsg.OffsetCommitRequest, resp *kmsg.OffsetCommitResponse, err error) {
+				if err != nil {
+					commitErr = err
+					return
+				}
+				for _, t := range resp.Topics {
+					for _, p := range t.Partitions {
+						fmt.Printf("COMMIT_RESPONSE topic=%s partition=%d error_code=%d\n", t.Topic, p.Partition, p.ErrorCode)
+					}
+				}
+			})
+			if commitErr != nil {
+				fmt.Fprintln(os.Stderr, "commit:", commitErr)
+				os.Exit(2)
+			}
+			fmt.Printf("COMMITTED offset=%d\n", next)
+
+			req := kmsg.NewPtrOffsetFetchRequest()
+			req.Group = groupID
+			t := kmsg.NewOffsetFetchRequestTopic()
+			t.Topic = topic
+			t.Partitions = []int32{rec.Partition}
+			req.Topics = append(req.Topics, t)
+			resp, err := req.RequestWith(ctx, cl)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "offset fetch:", err)
+				os.Exit(2)
+			}
+			for _, t := range resp.Topics {
+				for _, p := range t.Partitions {
+					fmt.Printf("FETCHED_COMMITTED offset=%d error_code=%d\n", p.Offset, p.ErrorCode)
+				}
+			}
 			return
 		}
 	}

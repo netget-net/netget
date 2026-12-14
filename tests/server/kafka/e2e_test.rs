@@ -224,11 +224,25 @@ async fn test_kafka_api_versions_and_metadata() -> E2EResult<()> {
         advertised.contains(&(ApiKey::OffsetCommit as i16, 0, 9)),
         "OffsetCommit range missing from {advertised:?}"
     );
+    for (key, max) in [
+        (ApiKey::ListOffsets, 8),
+        (ApiKey::OffsetFetch, 9),
+        (ApiKey::FindCoordinator, 5),
+        (ApiKey::JoinGroup, 9),
+        (ApiKey::Heartbeat, 4),
+        (ApiKey::LeaveGroup, 5),
+        (ApiKey::SyncGroup, 5),
+    ] {
+        assert!(
+            advertised.contains(&(key as i16, 0, max)),
+            "{key:?} range missing from {advertised:?}"
+        );
+    }
     assert!(
         !advertised
             .iter()
-            .any(|(k, _, _)| *k == ApiKey::ListOffsets as i16),
-        "ListOffsets is not implemented and must not be advertised: {advertised:?}"
+            .any(|(k, _, _)| *k == ApiKey::DescribeGroups as i16),
+        "DescribeGroups is not implemented and must not be advertised: {advertised:?}"
     );
 
     // ---- 2. ApiVersions at a version the broker does not implement --------------
@@ -337,11 +351,11 @@ async fn test_kafka_api_versions_and_metadata() -> E2EResult<()> {
         let mut stream = connect(port).await?;
         let mut buf = Vec::new();
         RequestHeader::default()
-            .with_request_api_key(ApiKey::ListOffsets as i16)
+            .with_request_api_key(ApiKey::DescribeGroups as i16)
             .with_request_api_version(1)
             .with_correlation_id(1005)
             .with_client_id(Some(StrBytes::from_string("netget-e2e".to_string())))
-            .encode(&mut buf, ApiKey::ListOffsets.request_header_version(1))
+            .encode(&mut buf, ApiKey::DescribeGroups.request_header_version(1))
             .expect("header encodes");
         buf.extend_from_slice(&[0, 0, 0, 0]);
         send_frame(&mut stream, &buf).await?;

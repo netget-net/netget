@@ -270,8 +270,35 @@ pub static OFFSET_COMMIT_REQUEST_EVENT: Lazy<EventType> = Lazy::new(|| {
         Parameter {
             name: "offset".to_string(),
             type_hint: "number".to_string(),
-            description: "Offset the consumer wants to commit".to_string(),
+            description: "Offset the consumer wants to commit: the next record it will read, \
+                          so a later kafka_offset_fetch_request for this group and partition \
+                          should answer it"
+                .to_string(),
             required: true,
+        },
+        Parameter {
+            name: "metadata".to_string(),
+            type_hint: "string".to_string(),
+            description: "The client's metadata string for this commit (usually empty)"
+                .to_string(),
+            required: false,
+        },
+        Parameter {
+            name: "member_id".to_string(),
+            type_hint: "string".to_string(),
+            description: "The committing group member, empty for a consumer that assigns its \
+                          own partitions. The broker has already checked it is the group's live \
+                          member at the current generation"
+                .to_string(),
+            required: false,
+        },
+        Parameter {
+            name: "generation_id".to_string(),
+            type_hint: "number".to_string(),
+            description: "The group generation the commit was made in, -1 for a consumer that \
+                          assigns its own partitions"
+                .to_string(),
+            required: false,
         },
         Parameter {
             name: "client_id".to_string(),
@@ -293,6 +320,324 @@ pub static OFFSET_COMMIT_REQUEST_EVENT: Lazy<EventType> = Lazy::new(|| {
             .with_trace("Kafka offset commit: {json_pretty(.)}"),
     )
 });
+
+fn string_param(name: &str, description: &str, required: bool) -> Parameter {
+    Parameter {
+        name: name.to_string(),
+        type_hint: "string".to_string(),
+        description: description.to_string(),
+        required,
+    }
+}
+
+fn typed_param(name: &str, type_hint: &str, description: &str, required: bool) -> Parameter {
+    Parameter {
+        name: name.to_string(),
+        type_hint: type_hint.to_string(),
+        description: description.to_string(),
+        required,
+    }
+}
+
+/// Event: a consumer asks to join a group.
+///
+/// Raised once per JoinGroup that passes the broker's own membership checks (group id length,
+/// session timeout range, one live member per group). The broker hands out member ids and
+/// generations itself; the model decides only whether this member may join.
+pub static JOIN_GROUP_REQUEST_EVENT: Lazy<EventType> = Lazy::new(|| {
+    EventType::new(
+        "kafka_join_group_request",
+        "Triggered when a consumer asks to join a consumer group. Every group has at most one \
+         member: a second consumer is refused GROUP_MAX_SIZE_REACHED by the broker before this \
+         event is raised",
+        json!({"type": "join_group_response"}),
+    )
+    .with_actions(vec![join_group_response_action(), error_response_action()])
+    .with_parameters(vec![
+        string_param("group_id", "Consumer group the member wants to join", true),
+        string_param(
+            "member_id",
+            "Member id the broker assigned to this consumer",
+            true,
+        ),
+        typed_param(
+            "rejoin",
+            "boolean",
+            "True when this member already belongs to the group and is rejoining it",
+            true,
+        ),
+        string_param(
+            "protocol_type",
+            "Group protocol type, \"consumer\" for a consumer group",
+            true,
+        ),
+        typed_param(
+            "protocols",
+            "array",
+            "Partition assignors the member offered, most preferred first; the broker picks \
+             the first",
+            true,
+        ),
+        typed_param(
+            "subscribed_topics",
+            "array",
+            "Topics the consumer subscribes to (at most 64 listed), null when the protocol \
+             metadata is not a consumer subscription",
+            false,
+        ),
+        typed_param(
+            "subscribed_topic_count",
+            "number",
+            "How many topics the subscription names",
+            false,
+        ),
+        typed_param(
+            "session_timeout_ms",
+            "number",
+            "How long the member may go without a heartbeat before it leaves the group",
+            true,
+        ),
+        string_param(
+            "group_instance_id",
+            "Static member id, if the client set one (treated as a dynamic member)",
+            false,
+        ),
+        string_param(
+            "client_id",
+            "client_id from the request header (empty if absent)",
+            false,
+        ),
+        typed_param(
+            "api_version",
+            "number",
+            "JoinGroup API version the client negotiated",
+            false,
+        ),
+    ])
+    .with_log_template(
+        LogTemplate::new()
+            .with_info("Kafka join group {group_id}")
+            .with_debug("Kafka join group={group_id} member={member_id} rejoin={rejoin}")
+            .with_trace("Kafka join group: {json_pretty(.)}"),
+    )
+});
+
+/// Event: a consumer asks which offsets its group has committed.
+///
+/// Raised once per group in an OffsetFetch request. The broker stores no offsets: the answer
+/// is whatever the model (or a handler) recorded from `kafka_offset_commit_request`.
+pub static OFFSET_FETCH_REQUEST_EVENT: Lazy<EventType> = Lazy::new(|| {
+    EventType::new(
+        "kafka_offset_fetch_request",
+        "Triggered when a consumer asks for the offsets its group has committed",
+        json!({
+            "type": "offset_fetch_response",
+            "offsets": [{"topic": "orders", "partition": 0, "offset": 42}]
+        }),
+    )
+    .with_actions(vec![
+        offset_fetch_response_action(),
+        error_response_action(),
+    ])
+    .with_parameters(vec![
+        string_param(
+            "group_id",
+            "Consumer group whose commits are asked for",
+            true,
+        ),
+        typed_param(
+            "partitions",
+            "array",
+            "The [{topic, partition}] asked about (at most 64). Empty when all_topics is true",
+            true,
+        ),
+        typed_param(
+            "all_topics",
+            "boolean",
+            "True when the consumer asked for every partition the group has committed",
+            true,
+        ),
+        string_param(
+            "client_id",
+            "client_id from the request header (empty if absent)",
+            false,
+        ),
+        typed_param(
+            "api_version",
+            "number",
+            "OffsetFetch API version the client negotiated",
+            false,
+        ),
+    ])
+    .with_log_template(
+        LogTemplate::new()
+            .with_info("Kafka offset fetch {group_id}")
+            .with_debug("Kafka offset fetch group={group_id}, partitions={partitions}")
+            .with_trace("Kafka offset fetch: {json_pretty(.)}"),
+    )
+});
+
+/// Event: a client asks where a partition's log starts or ends, or which offset a time maps to.
+///
+/// Raised once per (topic, partition) of a ListOffsets request. A consumer with no committed
+/// offset asks this to apply `auto.offset.reset`.
+pub static LIST_OFFSETS_REQUEST_EVENT: Lazy<EventType> = Lazy::new(|| {
+    EventType::new(
+        "kafka_list_offsets_request",
+        "Triggered when a client asks for a partition's earliest or latest offset, or the \
+         offset of a timestamp",
+        json!({
+            "type": "list_offsets_response",
+            "topic": "orders",
+            "partition": 0,
+            "offset": 0
+        }),
+    )
+    .with_actions(vec![
+        list_offsets_response_action(),
+        error_response_action(),
+    ])
+    .with_parameters(vec![
+        string_param(
+            "topic",
+            "The topic whose log position the client asks for",
+            true,
+        ),
+        typed_param("partition", "number", "Partition number", true),
+        string_param(
+            "position",
+            "\"earliest\" (first offset), \"latest\" (the offset the next record will get), \
+             \"max_timestamp\", \"earliest_local\", or \"at_time\" (the first offset whose \
+             record timestamp is at or after `timestamp`)",
+            true,
+        ),
+        typed_param(
+            "timestamp",
+            "number",
+            "The raw request timestamp: -2 earliest, -1 latest, otherwise milliseconds",
+            true,
+        ),
+        string_param(
+            "isolation_level",
+            "\"read_uncommitted\" or \"read_committed\"",
+            false,
+        ),
+        string_param(
+            "client_id",
+            "client_id from the request header (empty if absent)",
+            false,
+        ),
+        typed_param(
+            "api_version",
+            "number",
+            "ListOffsets API version the client negotiated",
+            false,
+        ),
+    ])
+    .with_log_template(
+        LogTemplate::new()
+            .with_info("Kafka list offsets {topic}")
+            .with_debug(
+                "Kafka list offsets topic={topic}, partition={partition}, position={position}",
+            )
+            .with_trace("Kafka list offsets: {json_pretty(.)}"),
+    )
+});
+
+fn join_group_response_action() -> ActionDefinition {
+    ActionDefinition {
+        name: "join_group_response".to_string(),
+        description: "Admit the member to the group. The broker makes it the group's leader, \
+                      so it assigns itself the partitions of every topic it subscribes to; \
+                      refuse with error_response instead (e.g. 30 = GROUP_AUTHORIZATION_FAILED)"
+            .to_string(),
+        parameters: vec![],
+        example: json!({"type": "join_group_response"}),
+        log_template: Some(
+            LogTemplate::new()
+                .with_info("-> Kafka join group admitted")
+                .with_debug("Kafka join_group_response"),
+        ),
+    }
+}
+
+fn offset_fetch_response_action() -> ActionDefinition {
+    ActionDefinition {
+        name: "offset_fetch_response".to_string(),
+        description: "Tell the consumer which offsets its group has committed. A partition \
+                      it asked about that you leave out has no committed offset (-1), and the \
+                      consumer then applies its auto.offset.reset policy"
+            .to_string(),
+        parameters: vec![Parameter {
+            name: "offsets".to_string(),
+            type_hint: "array".to_string(),
+            description: "[{topic, partition, offset, metadata}]: the last offset committed for \
+                          each partition (the next record the group will read); offset -1 means \
+                          none committed"
+                .to_string(),
+            required: true,
+        }],
+        example: json!({
+            "type": "offset_fetch_response",
+            "offsets": [{"topic": "orders", "partition": 0, "offset": 42}]
+        }),
+        log_template: Some(
+            LogTemplate::new()
+                .with_info("-> Kafka offset fetch {offsets_len} offsets")
+                .with_debug("Kafka offset_fetch_response: {offsets_len} offsets"),
+        ),
+    }
+}
+
+fn list_offsets_response_action() -> ActionDefinition {
+    ActionDefinition {
+        name: "list_offsets_response".to_string(),
+        description: "Answer a ListOffsets request with the offset at the asked position"
+            .to_string(),
+        parameters: vec![
+            Parameter {
+                name: "topic".to_string(),
+                type_hint: "string".to_string(),
+                description: "Topic name (echo the topic from the event)".to_string(),
+                required: true,
+            },
+            Parameter {
+                name: "partition".to_string(),
+                type_hint: "number".to_string(),
+                description: "Partition number (echo the partition from the event)".to_string(),
+                required: true,
+            },
+            Parameter {
+                name: "offset".to_string(),
+                type_hint: "number".to_string(),
+                description: "The offset: for \"earliest\" the first offset, for \"latest\" one \
+                              past the last record; -1 for an \"at_time\" no record reaches"
+                    .to_string(),
+                required: true,
+            },
+            Parameter {
+                name: "timestamp".to_string(),
+                type_hint: "number".to_string(),
+                description: "Timestamp of the record at that offset, -1 (default) if none"
+                    .to_string(),
+                required: false,
+            },
+        ],
+        example: json!({
+            "type": "list_offsets_response",
+            "topic": "orders",
+            "partition": 0,
+            "offset": 0
+        }),
+        log_template: Some(
+            LogTemplate::new()
+                .with_info("-> Kafka list offsets {offset}")
+                .with_debug(
+                    "Kafka list_offsets_response: topic={topic}, partition={partition}, offset={offset}",
+                ),
+        ),
+    }
+}
 
 /// Kafka protocol implementation
 pub struct KafkaProtocol;
@@ -564,6 +909,29 @@ impl Protocol for KafkaProtocol {
                 example: json!("localhost"),
                 default: None,
             },
+            ParameterDefinition {
+                name: "first_byte_timeout_secs".to_string(),
+                type_hint: "number".to_string(),
+                description: "Seconds a connected client may send nothing before its first \
+                              whole request arrives; then the connection is closed. Every \
+                              Kafka client opens with ApiVersions at once"
+                    .to_string(),
+                required: false,
+                example: json!(30),
+                default: Some(json!(super::FIRST_REQUEST_READ_TIMEOUT.as_secs())),
+            },
+            ParameterDefinition {
+                name: "idle_timeout_secs".to_string(),
+                type_hint: "number".to_string(),
+                description: "Seconds a client may go between requests (or stall part-way \
+                              through one) before the connection is closed: Kafka's own \
+                              connections.max.idle.ms. A request waiting on the model or a \
+                              person never counts as idle"
+                    .to_string(),
+                required: false,
+                example: json!(600),
+                default: Some(json!(super::IDLE_BETWEEN_REQUESTS_TIMEOUT.as_secs())),
+            },
         ]
     }
 
@@ -582,6 +950,9 @@ impl Protocol for KafkaProtocol {
             fetch_response_action(),
             metadata_response_action(),
             offset_commit_response_action(),
+            join_group_response_action(),
+            offset_fetch_response_action(),
+            list_offsets_response_action(),
             error_response_action(),
         ]
     }
@@ -594,6 +965,9 @@ impl Protocol for KafkaProtocol {
             FETCH_REQUEST_EVENT.clone(),
             METADATA_REQUEST_EVENT.clone(),
             OFFSET_COMMIT_REQUEST_EVENT.clone(),
+            JOIN_GROUP_REQUEST_EVENT.clone(),
+            OFFSET_FETCH_REQUEST_EVENT.clone(),
+            LIST_OFFSETS_REQUEST_EVENT.clone(),
         ]
     }
     fn stack_name(&self) -> &'static str {
@@ -606,55 +980,74 @@ impl Protocol for KafkaProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
-            // Beta since September 2026: librdkafka -- a separate C implementation, not the
-            // kafka-protocol crate this server frames with -- completes a produce and a fetch
-            // against it, and so do Apache Kafka's Java client and franz-go. Not Stable: the
-            // other five conditions have not been worked through, and consumer groups do not
-            // work at all (see notes).
-            .state(DevelopmentState::Beta)
+            // Stable since 13 December 2026, measured against the six conditions in the root
+            // AGENTS.md; src/server/kafka/AGENTS.md ("Maturity: the six conditions") has the
+            // evidence for each. The rating covers the surface this broker implements, which
+            // is a subset of Kafka: no transactions, no idempotent producers, no groups of
+            // more than one member.
+            .state(DevelopmentState::Stable)
             .well_known_port(9092)
             .implementation(
                 "kafka-protocol v0.14 wire format. Implements ApiVersions v0-3 (answered by Rust), \
-                 Metadata v0-12, Produce v0-11, Fetch v0-16, OffsetCommit v0-9: the newest \
-                 versions the crate knows, flexible (tagged-field) ones included. Topic ids \
-                 (Metadata v10+, Fetch v13+) are derived from the topic name, since nothing is \
-                 stored to keep an assigned one",
+                 Metadata v0-12, Produce v0-11, Fetch v0-16, ListOffsets v0-8, OffsetCommit v0-9, \
+                 OffsetFetch v0-9, and consumer groups: FindCoordinator v0-5, JoinGroup v0-9, \
+                 SyncGroup v0-5, Heartbeat v0-4, LeaveGroup v0-5 (src/server/kafka/groups.rs). \
+                 These are the newest versions the crate knows, flexible (tagged-field) ones \
+                 included. Topic ids (Metadata v10+, Fetch v13+) are derived from the topic name, \
+                 since nothing is stored to keep an assigned one",
             )
             .llm_control(
-                "Metadata, Produce, Fetch and OffsetCommit responses. The model chooses which \
-                 topics and partitions exist, whether a produce is accepted and at what offset, \
-                 and exactly which records a fetch returns",
+                "Metadata, Produce, Fetch, ListOffsets, OffsetCommit, OffsetFetch and JoinGroup \
+                 admission. The model chooses which topics and partitions exist, whether a \
+                 produce is accepted and at what offset, exactly which records a fetch returns, \
+                 where a partition's log starts and ends, which offsets a group has committed \
+                 (from the commits it was told about), and who may join a group",
             )
             .e2e_testing(
                 "Three independent clients, none built on the kafka-protocol crate this server \
-                 frames with. kcat 1.7 on librdkafka (tests/server/kafka/real_client_test.rs): \
-                 ApiVersions -> Metadata -> Produce and a second run that Fetches and prints the \
-                 key and value back, so librdkafka accepted the batch this server encoded; it \
-                 negotiates Metadata v12, Produce v7 and Fetch v11. Apache Kafka's own Java \
-                 client 3.9.1 and franz-go 1.18.1 (tests/server/kafka/flexible_versions_test.rs) \
-                 each produce and then consume at the newest versions, Metadata v12, Produce \
-                 v11 and Fetch v16 by topic id, and print a record whose value names the Fetch \
-                 version it was served at. None is #[ignore]d; all fail rather than skip. Also \
-                 mocked E2E against kafka-protocol's own client-side codecs, with the tshark \
-                 oracle. UNPROVEN: consumer groups (the APIs do not exist here), compression, \
-                 transactions, TLS/SASL, multi-broker metadata, any Fetch that must resolve an \
-                 offset (ListOffsets is not implemented), and OffsetCommit v8+ from a \
-                 third-party client, which would need a coordinator first. FUZZ: fuzz/fuzz_targets/kafka_request.rs drives kafka-protocol's request decoders and decode_record_batches (CRC fixed up so the decompressors are reached), with a gzip inflation bomb that MAX_INFLATED_PRODUCE_BYTES refuses; MAX_PRODUCE_RECORDS (100 000 per request) bounds the records decoded, compressed or not.",
+                 frames with. kcat on librdkafka (tests/server/kafka/real_client_test.rs) \
+                 produces and then fetches and prints the key and value back. Apache Kafka's own \
+                 Java client 3.9.1 and franz-go 1.18.1 (flexible_versions_test.rs) each produce \
+                 and consume at the newest versions, Metadata v12, Produce v11 and Fetch v16 by \
+                 topic id. All three again as consumer-group members (consumer_group_test.rs): \
+                 FindCoordinator, JoinGroup with MEMBER_ID_REQUIRED, SyncGroup, OffsetFetch, \
+                 ListOffsets, Fetch, OffsetCommit and LeaveGroup, twice in one group — the Java \
+                 client and franz-go read their commit back with OffsetFetch, and every client's \
+                 second process resumes from the offset its first committed; kcat and the Java \
+                 client also hold a group on Heartbeats alone past the session timeout. kcat \
+                 and the Java client produce gzip, snappy, lz4 and zstd batches and acks=0 \
+                 (producer_options_test.rs); the Java client's snappy is snappy-java's stream \
+                 framing, which the broker refused as corrupt until this pass. None is \
+                 #[ignore]d; all fail rather than skip. Also the pcap oracle over every API, \
+                 pre-flexible and flexible (e2e_test.rs, group_protocol_test.rs), and every \
+                 declared bound on both sides, each checked by removing it \
+                 (request_bounds_test.rs, group_bounds_test.rs, connection_bounds_test.rs, \
+                 event_description_bound_test.rs, metadata_topic_bound_test.rs, \
+                 inflation_bound_test.rs, topic_id_cache_test.rs). UNPROVEN: groups of more \
+                 than one member (refused GROUP_MAX_SIZE_REACHED), transactions, TLS/SASL, \
+                 multi-broker metadata. FUZZ: \
+                 fuzz/fuzz_targets/kafka_request.rs drives every request decoder the broker uses, \
+                 decode_record_batches (CRC fixed up so the decompressors are reached) and the \
+                 JoinGroup subscription decoder, with a legacy nesting bomb and a gzip inflation \
+                 bomb in its corpus.",
             )
             .notes(
-                "Supports exactly five API keys: ApiVersions (18) v0-3, Metadata (3) v0-12, \
-                 Produce (0) v0-11, Fetch (1) v0-16, OffsetCommit (8) v0-9. Topic ids are a \
-                 hash of the name (stable across restarts); one this broker never reported gets \
-                 UNKNOWN_TOPIC_ID (100), and the most recent 4096 are remembered for resolving \
-                 Fetch v13+ and Metadata v12 by-id requests. Any other API key — ListOffsets, \
-                 FindCoordinator, JoinGroup, SyncGroup, Heartbeat, OffsetFetch, the admin APIs \
-                 — is not advertised and closes the connection with a logged error if sent, so \
-                 consumer groups do not work: a consumer must assign partitions manually and \
-                 fetch from an explicit offset. The broker stores nothing, so a Fetch returns \
-                 only what the model supplies for that request and a committed offset is \
-                 acknowledged but not remembered. When the model returns no usable action the \
-                 client gets UNKNOWN_SERVER_ERROR (-1) in the correct response type, never a \
-                 fabricated success.",
+                "Supports twelve API keys: ApiVersions (18), Metadata (3), Produce (0), Fetch (1), \
+                 ListOffsets (2), OffsetCommit (8), OffsetFetch (9), FindCoordinator (10), \
+                 JoinGroup (11), Heartbeat (12), LeaveGroup (13), SyncGroup (14). Every consumer \
+                 group has at most one member: a second is refused GROUP_MAX_SIZE_REACHED (81), \
+                 as Kafka does with group.max.size=1, so one consumer per group id. Topic ids are \
+                 a hash of the name (stable across restarts); one this broker never reported gets \
+                 UNKNOWN_TOPIC_ID (100). Any other API key — the admin APIs, InitProducerId and \
+                 transactions, DescribeGroups, OffsetForLeaderEpoch, KIP-848 — is not advertised \
+                 and closes the connection with a logged error if sent. The broker stores no \
+                 records and no offsets: a Fetch returns only what the model supplies for that \
+                 request, and an OffsetFetch only the offsets the model names (it is told every \
+                 commit). Rust keeps only group membership (member id, generation, last \
+                 heartbeat; at most 1024 groups). A Fetch is answered at once, never held for \
+                 max_wait_ms. When the model returns no usable action the client gets \
+                 UNKNOWN_SERVER_ERROR (-1) in the correct response type, never a fabricated \
+                 success.",
             )
             .max_inbound_bytes(crate::server::kafka::MAX_REQUEST_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Last(crate::protocol::metadata::SESSION_HISTORY_ENTRIES))
@@ -662,8 +1055,8 @@ impl Protocol for KafkaProtocol {
             .build()
     }
     fn description(&self) -> &'static str {
-        "Apache Kafka broker: ApiVersions, Metadata, Produce, Fetch and OffsetCommit, with the \
-         LLM deciding topics, offsets and record contents"
+        "Apache Kafka broker: Metadata, Produce, Fetch, ListOffsets, offset commits and \
+         single-member consumer groups, with the LLM deciding topics, offsets and record contents"
     }
     fn example_prompt(&self) -> &'static str {
         "Start a Kafka broker on port 9092 with a topic 'orders' with one partition; accept \
@@ -756,6 +1149,9 @@ impl Server for KafkaProtocol {
             | "fetch_response"
             | "metadata_response"
             | "offset_commit_response"
+            | "join_group_response"
+            | "offset_fetch_response"
+            | "list_offsets_response"
             | "error_response" => Ok(ActionResult::Custom {
                 name: action_type.to_string(),
                 data: action,
