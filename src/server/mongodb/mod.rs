@@ -33,6 +33,23 @@ pub const MAX_MESSAGE_SIZE: i32 = 48 * 1024 * 1024;
 /// MongoDB wire protocol opcode for OP_MSG (MongoDB 3.6+).
 const OP_MSG: i32 = 2013;
 
+/// The legacy query opcode. MongoDB 5.1 removed it for everything but the connection
+/// handshake, and that exception is the one every driver uses: without a declared server API
+/// version the official drivers (Node, Python, Go, Java, …) open each connection with
+/// `isMaster` sent as an OP_QUERY on `admin.$cmd`, and only switch to OP_MSG once the reply has
+/// advertised a wire version that has it.
+const OP_QUERY: i32 = 2004;
+
+/// The opcode of the answer to an OP_QUERY.
+const OP_REPLY: i32 = 1;
+
+/// OP_REPLY `responseFlags` bit 1: the query failed and the one document returned is its error.
+const OP_REPLY_QUERY_FAILURE: i32 = 2;
+
+/// MongoDB `UnsupportedOpQueryCommand`, what a 5.1+ server answers an OP_QUERY that is not the
+/// handshake with.
+const MONGODB_UNSUPPORTED_OP_QUERY_COMMAND: i32 = 352;
+
 /// How long the rest of a message may take to arrive once its 16-byte header has.
 ///
 /// [`MAX_MESSAGE_SIZE`] bounds one buffer; this bounds how long a peer may hold it. Without
@@ -525,8 +542,56 @@ impl MongodbHandler {
             // open: subsequent header reads get the long, pooled-connection bound.
             answered_one = true;
 
-            // Parse command based on opCode. Only OP_MSG is implemented; anything else would
-            // leave the client waiting forever for a reply it can parse, so close instead.
+            // The legacy handshake. Answered here, in Rust, like the OP_MSG `hello` below, and
+            // the connection carries on: the driver's next message is OP_MSG.
+            if op_code == OP_QUERY {
+                let (flags, reply) = match parse_op_query(&body) {
+                    Ok(ParsedOpQuery::Handshake { command }) => {
+                        debug!(
+                            "MongoDB legacy handshake ({}) from {}",
+                            crate::utils::sanitize::token(&command, 64),
+                            self.remote_addr
+                        );
+                        (0, hello_response(self.connection_id.as_u32()))
+                    }
+                    Ok(ParsedOpQuery::Unsupported { command }) => {
+                        Log::to(&self.status_tx).warn(format!(
+                            "MongoDB connection {} sent '{}' as an OP_QUERY, which only the \
+                             handshake may use; answered UnsupportedOpQueryCommand \
+                             decision=fail_closed_unsupported_opcode",
+                            self.connection_id,
+                            crate::utils::sanitize::token(&command, 64)
+                        ));
+                        (OP_REPLY_QUERY_FAILURE, unsupported_op_query_doc(&command))
+                    }
+                    Ok(ParsedOpQuery::TooDeep) => {
+                        Log::to(&self.status_tx).warn(format!(
+                            "MongoDB connection {} decision=fail_closed_bson_too_deep: OP_QUERY \
+                             document nests deeper than {} levels; refused without decoding",
+                            self.connection_id, MAX_BSON_DEPTH
+                        ));
+                        (
+                            OP_REPLY_QUERY_FAILURE,
+                            mongodb_error_doc(MONGODB_OVERFLOW, BSON_TOO_DEEP_ERRMSG),
+                        )
+                    }
+                    Err(e) => {
+                        Log::to(&self.status_tx).error(format!(
+                            "MongoDB: malformed OP_QUERY from {}: {}",
+                            self.remote_addr, e
+                        ));
+                        disconnect_reason = "malformed_op_msg";
+                        break;
+                    }
+                };
+                let response_bytes = encode_op_reply(request_id, flags, &reply)?;
+                self.write_response(write_half, &response_bytes).await?;
+                continue;
+            }
+
+            // Parse command based on opCode. OP_MSG is implemented, and OP_QUERY above for the
+            // handshake; anything else would leave the client waiting forever for a reply it
+            // can parse, so close instead.
             if op_code != OP_MSG {
                 Log::to(&self.status_tx).error(format!(
                     "MongoDB: unsupported opCode {} from {} (only OP_MSG {} is implemented), \
@@ -535,6 +600,19 @@ impl MongodbHandler {
                 ));
                 disconnect_reason = "unsupported_opcode";
                 break;
+            }
+
+            // `moreToCome` on a request: the client will not read a reply (an unacknowledged
+            // write, `w: 0`). The command is still handled — the model still sees the write —
+            // but nothing is written back, because a reply nobody reads is read instead as the
+            // answer to the client's *next* command. It is a required bit, so before this was
+            // implemented the whole message was refused and the connection closed.
+            let reply_wanted = !op_msg_more_to_come(&body);
+            if !reply_wanted {
+                debug!(
+                    "MongoDB connection {}: moreToCome set, no reply will be written",
+                    self.connection_id
+                );
             }
 
             let command_doc = match self.parse_op_msg(&body) {
@@ -550,7 +628,9 @@ impl MongodbHandler {
                     ));
                     let doc = mongodb_error_doc(MONGODB_OVERFLOW, BSON_TOO_DEEP_ERRMSG);
                     let response_bytes = self.encode_op_msg_response(request_id, doc)?;
-                    self.write_response(write_half, &response_bytes).await?;
+                    if reply_wanted {
+                        self.write_response(write_half, &response_bytes).await?;
+                    }
                     continue;
                 }
                 Err(e) => {
@@ -597,7 +677,9 @@ impl MongodbHandler {
                     request_id,
                     hello_response(self.connection_id.as_u32()),
                 )?;
-                self.write_response(write_half, &response_bytes).await?;
+                if reply_wanted {
+                    self.write_response(write_half, &response_bytes).await?;
+                }
                 continue;
             }
 
@@ -671,7 +753,9 @@ impl MongodbHandler {
                     ));
                     let doc = mongodb_error_doc(code, message);
                     let response_bytes = self.encode_op_msg_response(request_id, doc)?;
-                    self.write_response(write_half, &response_bytes).await?;
+                    if reply_wanted {
+                        self.write_response(write_half, &response_bytes).await?;
+                    }
                     continue;
                 }
             };
@@ -719,7 +803,9 @@ impl MongodbHandler {
                             };
                             let response_bytes =
                                 self.encode_op_msg_response(request_id, response_doc)?;
-                            self.write_response(write_half, &response_bytes).await?;
+                            if reply_wanted {
+                                self.write_response(write_half, &response_bytes).await?;
+                            }
                             responded = true;
                         } else {
                             warn!(
@@ -754,7 +840,9 @@ impl MongodbHandler {
                     ),
                 );
                 let response_bytes = self.encode_op_msg_response(request_id, doc)?;
-                self.write_response(write_half, &response_bytes).await?;
+                if reply_wanted {
+                    self.write_response(write_half, &response_bytes).await?;
+                }
             }
 
             if close_requested {
@@ -896,9 +984,21 @@ const BSON_TOO_DEEP_ERRMSG: &str = "BSONObj exceeded maximum nested object depth
 /// OP_MSG `flagBits` bit 0: a CRC-32C of the message follows the last section.
 const OP_MSG_CHECKSUM_PRESENT: u32 = 1;
 
+/// OP_MSG `flagBits` bit 1: the sender will not wait for a reply. Handled by `run_session`,
+/// which writes none.
+const OP_MSG_MORE_TO_COME: u32 = 2;
+
 /// OP_MSG `flagBits` bits 0-15 are *required*: a receiver must refuse a message carrying one it
-/// does not understand. Bit 0 is the only one defined, and it is handled.
-const OP_MSG_UNKNOWN_REQUIRED_FLAGS: u32 = 0xFFFE;
+/// does not understand. Bits 0 (checksumPresent) and 1 (moreToCome) are the ones defined, and
+/// both are handled.
+const OP_MSG_UNKNOWN_REQUIRED_FLAGS: u32 = 0xFFFC;
+
+/// Whether an OP_MSG body's `flagBits` carry `moreToCome`.
+fn op_msg_more_to_come(body: &[u8]) -> bool {
+    body.get(..4)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) & OP_MSG_MORE_TO_COME != 0)
+        .unwrap_or(false)
+}
 
 /// Decode an OP_MSG body — `flagBits`, then sections — into one command document.
 ///
@@ -923,7 +1023,9 @@ const OP_MSG_UNKNOWN_REQUIRED_FLAGS: u32 = 0xFFFE;
 ///
 /// A checksum, when present, is stripped and not verified: NetGet does not implement CRC-32C,
 /// and drivers set the bit only when asked to.
-fn parse_op_msg_sections(body: &[u8]) -> Result<ParsedOpMsg> {
+///
+/// Public so `fuzz/fuzz_targets/mongodb_wire.rs` drives the session's own decoder.
+pub fn parse_op_msg_sections(body: &[u8]) -> Result<ParsedOpMsg> {
     if body.len() < 5 {
         return Err(anyhow::anyhow!("OP_MSG body too short"));
     }
@@ -1044,11 +1146,108 @@ fn parse_op_msg_sections(body: &[u8]) -> Result<ParsedOpMsg> {
 }
 
 /// What an OP_MSG held.
-enum ParsedOpMsg {
+#[derive(Debug, PartialEq)]
+pub enum ParsedOpMsg {
     /// A decoded command document.
     Command(Document),
     /// Nested past [`crate::utils::bson_depth::MAX_BSON_DEPTH`]; never decoded.
     TooDeep { limit: usize },
+}
+
+/// What an OP_QUERY held, as far as this server answers one.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ParsedOpQuery {
+    /// `hello` / `isMaster` on a `<db>.$cmd` namespace: the handshake, answered like OP_MSG's.
+    Handshake { command: String },
+    /// Anything else, answered `UnsupportedOpQueryCommand` as MongoDB 5.1+ does.
+    Unsupported { command: String },
+    /// The query document nests past [`MAX_BSON_DEPTH`]; never decoded.
+    TooDeep,
+}
+
+/// Decode an OP_QUERY body far enough to tell the handshake from everything else.
+///
+/// ```text
+/// int32 flags · cstring fullCollectionName · int32 numberToSkip · int32 numberToReturn
+/// · document query · [document returnFieldsSelector]
+/// ```
+///
+/// The query document goes through [`scan_bson_document`] before `bson` sees it, as an OP_MSG
+/// body does. Drivers that wrap the command (`{$query: {isMaster: 1}, $readPreference: …}`)
+/// are unwrapped one level. Public so `fuzz/fuzz_targets/mongodb_wire.rs` drives it.
+pub fn parse_op_query(body: &[u8]) -> Result<ParsedOpQuery> {
+    let rest = body
+        .get(4..)
+        .context("OP_QUERY truncated before its collection name")?;
+    let nul = rest
+        .iter()
+        .position(|&b| b == 0)
+        .context("OP_QUERY collection name is not terminated")?;
+    let collection =
+        std::str::from_utf8(&rest[..nul]).context("OP_QUERY collection name is not UTF-8")?;
+    let rest = rest
+        .get(nul + 1 + 8..)
+        .context("OP_QUERY truncated before its query document")?;
+    let query = match scan_bson_document(rest) {
+        BsonScan::Complete { consumed } => Document::from_reader(&rest[..consumed])?,
+        BsonScan::TooDeep { .. } => return Ok(ParsedOpQuery::TooDeep),
+        BsonScan::Malformed => {
+            return Err(anyhow::anyhow!("OP_QUERY query is not a BSON document"))
+        }
+    };
+    let command_doc = match query.get("$query").or_else(|| query.get("query")) {
+        Some(Bson::Document(inner)) => inner.clone(),
+        _ => query,
+    };
+    let command = command_doc
+        .keys()
+        .next()
+        .cloned()
+        .unwrap_or_else(|| "unknown".to_string());
+    let handshake = collection.ends_with(".$cmd")
+        && (command.eq_ignore_ascii_case("hello") || command.eq_ignore_ascii_case("ismaster"));
+    Ok(if handshake {
+        ParsedOpQuery::Handshake { command }
+    } else {
+        ParsedOpQuery::Unsupported { command }
+    })
+}
+
+/// Encode an OP_REPLY carrying one document.
+///
+/// ```text
+/// header · int32 responseFlags · int64 cursorID · int32 startingFrom · int32 numberReturned
+/// · documents
+/// ```
+fn encode_op_reply(request_id: i32, response_flags: i32, doc: &Document) -> Result<Vec<u8>> {
+    let mut doc_bytes = Vec::new();
+    doc.to_writer(&mut doc_bytes)?;
+    let message_length = (16 + 4 + 8 + 4 + 4 + doc_bytes.len()) as i32;
+    let mut message = Vec::with_capacity(message_length as usize);
+    message.extend_from_slice(&message_length.to_le_bytes());
+    message.extend_from_slice(&0i32.to_le_bytes()); // requestID
+    message.extend_from_slice(&request_id.to_le_bytes()); // responseTo
+    message.extend_from_slice(&OP_REPLY.to_le_bytes());
+    message.extend_from_slice(&response_flags.to_le_bytes());
+    message.extend_from_slice(&0i64.to_le_bytes()); // cursorID: no cursor
+    message.extend_from_slice(&0i32.to_le_bytes()); // startingFrom
+    message.extend_from_slice(&1i32.to_le_bytes()); // numberReturned
+    message.extend_from_slice(&doc_bytes);
+    Ok(message)
+}
+
+/// MongoDB 5.1+'s answer to an OP_QUERY that is not the handshake. The command name is the
+/// peer's, but it is the first key of a BSON document the peer sent, and MongoDB echoes it the
+/// same way; nothing else from the request is.
+fn unsupported_op_query_doc(command: &str) -> Document {
+    let command = crate::utils::sanitize::token(command, 64);
+    doc! {
+        "$err": format!(
+            "Unsupported OP_QUERY command: {command}. The client driver may require an upgrade."
+        ),
+        "code": MONGODB_UNSUPPORTED_OP_QUERY_COMMAND,
+        "ok": 0,
+    }
 }
 
 /// Build a MongoDB command-failure document.

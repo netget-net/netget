@@ -9,10 +9,10 @@
 //! with `ok: 1` is a result, and for `find` an empty result means "no documents matched" - a
 //! statement about the data that nothing here is in a position to make.
 //!
-//! The code is `InternalError` (1) whether or not the backend was merely saturated. MongoDB's
-//! driver-retryable codes all describe replica-set failover (ShutdownInProgress,
-//! PrimarySteppedDown, NotWritablePrimary) and claiming one would send the driver hunting for
-//! a new primary that does not exist, so the overload distinction stays in the log.
+//! The code is `InternalError` (1) for an unavailable backend and `TemporarilyUnavailable`
+//! (365) for a saturated one. MongoDB's driver-retryable codes all describe replica-set
+//! failover (ShutdownInProgress, PrimarySteppedDown, NotWritablePrimary), and claiming one
+//! would send the driver hunting for a new primary that does not exist.
 
 use crate::server::helpers::{start_netget_server, E2EResult, NetGetConfig};
 use std::time::Duration;

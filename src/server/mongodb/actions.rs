@@ -190,9 +190,6 @@ impl Protocol for MongodbProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
-            // Beta: exercised against a real, independent client — the official mongodb Rust driver —
-            // covering handshake plus CRUD commands. Not Stable: Stable additionally wants spec
-            // compliance and scripting support reviewed, which has not been done here.
             .state(DevelopmentState::Beta)
             .well_known_port(27017)
             .implementation(
@@ -201,29 +198,31 @@ impl Protocol for MongodbProtocol {
             )
             .llm_control("Query responses (documents, counts, errors)")
             .e2e_testing(
-                "TWO independent clients, neither #[ignore]d and neither able to skip. \
-                 (1) the official mongodb Rust driver, covering handshake plus CRUD commands, \
-                 including insert_many/update_one/delete_one whose arrays it sends as OP_MSG \
-                 kind-1 document sequences (document_sequence_test.rs asserts they reach the \
-                 event). \
-                 (2) mongosh 2.11 -- MongoDB's own shell on the Node.js driver -- in \
-                 tests/server/mongodb/real_client_test.rs::test_mongodb_find_against_mongosh, \
-                 which FAILS rather than skips when mongosh is absent: it completes the \
-                 handshake and a find on testdb.users, and the two documents the Node driver \
-                 decoded out of the cursor batch are asserted field by field. NOTE the shell \
-                 is run with `--apiVersion 1`, which is load-bearing: without it the Node \
-                 driver opens with the legacy OP_QUERY handshake, which this server answers by \
-                 closing the connection. UNPROVEN: authentication (none is implemented), \
-                 OP_COMPRESSED, OP_MSG checksum verification (the checksum is stripped), \
-                 getMore/killCursors (every cursor id is 0, i.e. single batch), transactions, \
-                 change streams, and replica-set or sharded topology discovery.",
+                "TWO clients independent of the bson crate the server encodes with, neither \
+                 #[ignore]d and neither able to skip. (1) mongosh -- MongoDB's own shell on the \
+                 Node.js driver and js-bson -- in tests/server/mongodb/real_client_test.rs: a \
+                 find with --apiVersion 1 (OP_MSG handshake), and with no server API declared \
+                 (the legacy OP_QUERY handshake) insertOne, updateOne, deleteOne and find, each \
+                 write acknowledged only when the event carries what the shell sent. (2) pymongo \
+                 with its own C BSON codec, in pymongo_client_test.rs: OP_MSG handshake, ping, \
+                 find, insert_one, insert_many as a kind-1 document sequence, update_one, \
+                 delete_one, an OperationFailure, and a w:0 (moreToCome) insert followed by a \
+                 find on the same pooled connection. Both run through a recording relay that \
+                 Wireshark's MongoDB dissector reads. The official Rust driver (e2e_test.rs, \
+                 document_sequence_test.rs) is a third client but shares the bson crate. \
+                 UNPROVEN: authentication (none is implemented), OP_COMPRESSED, OP_MSG checksum \
+                 verification (the checksum is stripped), getMore/killCursors (every cursor id \
+                 is 0, i.e. single batch), transactions, change streams, and replica-set or \
+                 sharded topology discovery.",
             )
             .notes(
-                "No authentication, no compression, no storage. Only OP_MSG (2013) is \
-                 implemented - a legacy OP_QUERY handshake is rejected. `hello`/`isMaster` \
-                 are answered in Rust with a fixed wire-version range and never reach the \
-                 handler; every other command does, including ping, buildInfo and \
-                 endSessions",
+                "No authentication, no compression, no storage. OP_MSG (2013) is implemented, \
+                 including document sequences and moreToCome (an unacknowledged write is handled \
+                 and not answered); OP_QUERY (2004) is answered only for the legacy \
+                 hello/isMaster handshake, any other OP_QUERY gets UnsupportedOpQueryCommand \
+                 (352) as MongoDB 5.1+ answers it. `hello`/`isMaster` are answered in Rust with \
+                 a fixed wire-version range and never reach the handler; every other command \
+                 does, including ping, buildInfo and endSessions",
             )
             .max_inbound_bytes(crate::server::mongodb::MAX_MESSAGE_SIZE as usize)
             .history(crate::protocol::metadata::HistoryMode::Last(

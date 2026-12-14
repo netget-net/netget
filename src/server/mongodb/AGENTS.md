@@ -6,12 +6,16 @@ encoding/decoding. **There is no storage** — no collections, no documents, no
 in-memory map. The LLM answers every command except the `hello`/`isMaster`
 handshake, which the server answers itself.
 
-**State**: `Beta`, and `metadata()` agrees — this line used to say `Experimental`
-while the code claimed `Beta`, so neither was checkable. The evidence is
-`tests/server/mongodb/e2e_test.rs`: five cases driven by the **official `mongodb`
-Rust driver**, not `#[ignore]`d and with no skip-when-missing gate, covering the
-handshake plus find/insert/update/delete/error. Not Stable — spec compliance and
-scripting support have not been reviewed.
+**Clients**: two independent of the `bson` crate this server encodes with —
+**mongosh** (the Node.js driver and `js-bson`, `real_client_test.rs`) and
+**pymongo** (Python with its own C BSON codec, `pymongo_client_test.rs`). Each
+completes a handshake, find, insert, update and delete — mongosh's without a
+server API declared is the legacy OP_QUERY one, pymongo 4.18's is OP_MSG — and
+pymongo adds `insert_many` as a document sequence, an `OperationFailure` and an
+unacknowledged `w: 0` write; both run through a recording relay that the pcap
+oracle reads, and both fail rather than skip when the client is missing. The
+official Rust `mongodb` driver in `e2e_test.rs` is a third client but not an
+independent one: it is built on the same `bson` crate.
 **Port**: 27017 by default. **Privilege**: `None` (27017 > 1024).
 **Startup parameters**: none. `send_first` was declared and discarded; MongoDB is
 client-first, so it could never have been honoured.
@@ -136,6 +140,17 @@ Advertised: `minWireVersion` 0, `maxWireVersion` 17 (MongoDB 6.0),
 100000, `logicalSessionTimeoutMinutes` 30, `isWritablePrimary`/`ismaster` true.
 No `saslSupportedMechs`, so drivers do not attempt authentication.
 
+**The legacy handshake.** A driver with no server API declared — pymongo, the
+Node driver, every default configuration — opens each connection with `isMaster`
+(or `hello`) as an **OP_QUERY** (2004) on `admin.$cmd`, optionally wrapped in
+`$query`, and expects an **OP_REPLY** (1). `parse_op_query` reads it and the same
+`hello_response()` is sent back as an OP_REPLY; the connection carries on and the
+driver switches to OP_MSG. Any other OP_QUERY is answered as MongoDB 5.1+ answers
+it — OP_REPLY with `QueryFailure`, `{$err: "Unsupported OP_QUERY command: <name>…",
+code: 352}` — and the connection stays open. Before this the server closed the
+connection on OP_QUERY, so mongosh worked only with `--apiVersion 1`, as did any
+driver older than pymongo 4.18 (PYTHON-5713 moved pymongo's handshake to OP_MSG).
+
 Everything else the driver sends (`ping`, `buildInfo`, `getParameter`,
 `endSessions`, …) arrives as an ordinary `mongodb_command` event and must be
 answered by the instruction or a handler.
@@ -160,7 +175,12 @@ Request body for OP_MSG (2013): `flagBits (4) | sections… | [checksum (4)]`.
   field the body also carries is refused, as the wire protocol requires.
 - `flagBits` bits 0-15 are *required*: bit 0 (`checksumPresent`) is understood
   (the trailing CRC-32C is stripped, **not verified** — NetGet implements no
-  CRC-32C), and any other required bit closes the connection.
+  CRC-32C), bit 1 (`moreToCome`) is understood, and any other required bit closes
+  the connection.
+- **`moreToCome`** on a request is an unacknowledged write (`w: 0`): the client
+  will not read a reply. The command is handled — the model still sees the write —
+  and nothing is written back, because a reply nobody reads would be taken as the
+  answer to the client's next command. It used to close the connection.
 
 Every document — the body and each sequence member — goes through the depth scan
 below before `bson` sees it. A sequence member is scanned against
@@ -208,7 +228,7 @@ a fixed 64-slot array, every element sized exactly as `bson`'s own
 `RawIter::get_next_kvp` sizes it, every length checked against the document that
 contains it. `Complete` is decoded (and only the bytes the scan measured, so
 `bson`'s `reader_to_vec` never reserves `Vec::with_capacity` on a declared length
-the message does not back — it would otherwise reserve 2 GiB for a 26-byte
+the message does not back — it would otherwise reserve 2 GiB for a 21-byte
 message); `TooDeep` gets the reply above; `Malformed` closes the connection with
 `reason: malformed_op_msg`, as an undecodable document always has.
 
@@ -225,9 +245,10 @@ refused; no driver-generated command comes near it.
 | Bound | Value | Applies to | Why this number |
 |---|---|---|---|
 | `FIRST_HEADER_READ_TIMEOUT` | 30s | the 16-byte header, before this session has answered anything | MongoDB is client-speaks-first: the server says nothing until an OP_MSG arrives, and every real driver opens with `hello`/`isMaster` inside its own connect path. A peer that has connected and sent no header has started nothing. |
-| `IDLE_BETWEEN_MESSAGES_TIMEOUT` | 600s | the 16-byte header, once a message has been answered | A driver's pooled connection is legitimately idle for minutes between operations; `heartbeatFrequencyMS` defaults to 10 s, so a monitoring connection stays far inside this. Forever is not a legitimate configuration. |
+| `IDLE_BETWEEN_MESSAGES_TIMEOUT` | 600s | the 16-byte header, once a complete message has arrived | A driver's pooled connection is legitimately idle for minutes between operations; `heartbeatFrequencyMS` defaults to 10 s, so a monitoring connection stays far inside this. Forever is not a legitimate configuration. |
 | `BODY_READ_TIMEOUT` | 30s | the announced body, once its header has arrived | The rest of a message whose header arrived is in flight by definition. |
 | `MAX_MESSAGE_SIZE` | 48 MB | the announced `messageLength` | The value this server advertises as `maxMessageSizeBytes`. |
+| `MAX_CONNECTIONS` | 256 | admitted connections | The shared default. The peer over the cap is closed with nothing written (MongoDB defines no unsolicited refusal a driver reads), logged `decision=fail_closed_connection_cap`; `connection_bounds_test.rs::the_connection_past_the_cap_is_closed_without_a_fabricated_reply_and_the_slot_comes_back`. |
 
 **NetGet's own MongoDB client is *lazy*, so it is never the silent peer this bound closes:**
 `MongoClient::with_options` does no I/O at the call site, and the socket the driver's SDAM
@@ -261,9 +282,10 @@ control that stops the pair collapsing back into one number — a peer that
 completes the `hello` handshake and then goes quiet past the 30 s bound and
 is *not* closed.
 
-Anything other than opCode 2013 closes the connection rather than being skipped —
-skipping left the client waiting forever for a reply it could parse. OP_QUERY
-(2004) and OP_COMPRESSED (2012) are rejected this way, as is an OP_MSG that is
+Anything other than OP_MSG (2013) and OP_QUERY (2004, above) closes the
+connection rather than being skipped — skipping left the client waiting forever
+for a reply it could parse. OP_COMPRESSED (2012) is rejected this way, as is an
+OP_MSG that is
 malformed: an unknown section kind, a document sequence whose size disagrees with
 the message, a second kind-0 section, a field supplied both inline and as a
 sequence, or an unknown required flag bit.
@@ -345,12 +367,20 @@ same first/idle pair `mssql`, `db2` and `whois` use.
 
 ## Testing
 
-`tests/server/mongodb/e2e_test.rs`, declared in `tests/server/mod.rs`. Needs both
-`mongodb-server` (the server) and `mongodb` (the client crate used by the test).
-Five cases: find, insert, update, delete, error. All pass.
+`tests/server/mongodb/e2e_test.rs`: the Rust `mongodb` driver, five cases (find,
+insert, update, delete, error). `real_client_test.rs`: mongosh, once with
+`--apiVersion 1` (OP_MSG handshake, find) and once without (OP_QUERY handshake,
+insertOne, updateOne, deleteOne, find), the second through the relay and the
+oracle. `pymongo_client_test.rs`: pymongo's whole session, above.
+`op_query_and_more_to_come_test.rs`: both handshake shapes, the
+`UnsupportedOpQueryCommand` refusal, a `moreToCome` write followed by a `hello`
+whose reply must be the first on the wire, and an unknown required flag bit.
+`message_bounds_test.rs`: a message of exactly `MAX_MESSAGE_SIZE` is answered,
+headers declaring one byte more, 15 and -1 are closed within 10 s with nothing
+written, and a stalled body is cut off at `BODY_READ_TIMEOUT`.
 
-`peer_inject_test.rs` needs only `mongodb-server` — it speaks raw OP_MSG rather
-than driving the client crate, so it is gated on the server feature alone.
+`peer_inject_test.rs` speaks raw OP_MSG: an action injected from the dashboard
+reaches the socket.
 
 `document_sequence_test.rs`: the official driver's `insert_many`, `update_one`
 and `delete_one` send their arrays as kind-1 sequences, and a mock rule accepts
@@ -367,20 +397,16 @@ answer `hello`; a command exactly 64 documents deep is answered and 65 is
 refused; a document declaring `i32::MAX` bytes closes the connection. Without
 the scan the test binary aborts with `stack overflow`.
 `fuzz/fuzz_targets/bson_document.rs` drives the scan and `bson` as a pair, with
-a depth-bomb seed.
+a depth-bomb seed; `fuzz/fuzz_targets/mongodb_wire.rs` drives
+`parse_op_msg_sections` and `parse_op_query`, with a 20 000-level sequence member
+and OP_QUERY query in its corpus.
 
 ```bash
-./cargo-isolated.sh test --no-default-features --features mongodb-server,mongodb \
-    --test server -- --test-threads=100 mongodb
+./cargo-isolated.sh test --test server -- server::mongodb:: --test-threads=100
 ```
 
-Header validation was checked by hand:
-
-```bash
-netget --mcp-http 18899 &
-# start_server protocol=mongodb port=27117 event_handlers=[…]
-# then send 16-byte headers with messageLength 0, i32::MIN, i32::MAX and opCode 2004
-```
+Header validation is pinned by `message_bounds_test.rs` (lengths 15, -1 and
+`MAX_MESSAGE_SIZE + 1`) and `bson_depth_test.rs` (`i32::MAX` inside a document).
 
 ## Example prompts
 

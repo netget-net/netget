@@ -17,10 +17,10 @@
 //!                                    printed, asserted field by field
 //! ```
 //!
-//! `--apiVersion 1` is load-bearing: it makes the Node driver open with OP_MSG
-//! instead of the legacy OP_QUERY handshake, which this server answers by closing the
-//! connection. That limitation is stated in the protocol's `metadata()` rather than
-//! papered over here.
+//! The first test passes `--apiVersion 1`, so the Node driver opens with an OP_MSG
+//! `hello`. The second declares no server API, so the driver opens with the legacy
+//! OP_QUERY handshake every default-configured driver sends, then inserts, updates,
+//! deletes and finds — each through a recording relay the pcap oracle reads.
 //!
 //! This test is **not** `#[ignore]`d and does **not** skip when mongosh is missing —
 //! see `require_mongosh`.
@@ -186,6 +186,148 @@ async fn test_mongodb_find_against_mongosh() -> E2EResult<()> {
         "Bob's age did not survive BSON encoding: {line}"
     );
     println!("[real-client] the Node driver decoded both documents NetGet served");
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    Ok(())
+}
+
+/// mongosh with no server API declared: the Node driver opens every connection with the legacy
+/// OP_QUERY `hello`, as every default-configured driver does, then inserts, updates, deletes and
+/// finds. Each write is acknowledged only when the event carries exactly what the shell sent,
+/// so the counts the shell prints are assertions about the request decoder too. Every
+/// connection crosses a recording relay and Wireshark's MongoDB dissector reads all of it.
+#[tokio::test]
+async fn mongosh_writes_and_reads_after_the_legacy_handshake() -> E2EResult<()> {
+    require_mongosh().await?;
+
+    let refuse = |why: String| {
+        json!([{"type": "error_response", "code": 2, "message": format!("BadValue: {why}")}])
+    };
+    let config = NetGetConfig::new(
+        "Listen on port {AVAILABLE_PORT} via MongoDB. Serve the users collection.",
+    )
+    .with_log_level("debug")
+    .with_mock(move |mock| {
+        mock.on_instruction_containing("via MongoDB")
+            .respond_with_actions(json!([{
+                "type": "open_server",
+                "port": 0,
+                "base_stack": "MongoDB",
+                "instruction": "Serve the users collection"
+            }]))
+            .expect_calls(1)
+            .and()
+            .on_event("mongodb_command")
+            .and_event_data_contains("command", "insert")
+            .respond_with_actions_from_event(move |event| {
+                let doc = &event["document"][0];
+                if doc["name"] != "Carol" || doc["age"] != 41 {
+                    return refuse(format!("unexpected insert {}", event["document"]));
+                }
+                json!([{"type": "insert_response", "inserted_count": 1}])
+            })
+            .expect_calls(1)
+            .and()
+            .on_event("mongodb_command")
+            .and_event_data_contains("command", "update")
+            .respond_with_actions_from_event(move |event| {
+                let u = &event["updates"][0];
+                if u["q"] != json!({"name": "Carol"}) || u["u"] != json!({"$set": {"age": 42}}) {
+                    return refuse(format!("unexpected update {}", event["updates"]));
+                }
+                json!([{"type": "update_response", "matched_count": 1, "modified_count": 1}])
+            })
+            .expect_calls(1)
+            .and()
+            .on_event("mongodb_command")
+            .and_event_data_contains("command", "delete")
+            .respond_with_actions_from_event(move |event| {
+                if event["deletes"][0]["q"] != json!({"name": "Bob"}) {
+                    return refuse(format!("unexpected delete {}", event["deletes"]));
+                }
+                json!([{"type": "delete_response", "deleted_count": 1}])
+            })
+            .expect_calls(1)
+            .and()
+            .on_event("mongodb_command")
+            .and_event_data_contains("command", "find")
+            .and_event_data_contains("collection", "users")
+            .respond_with_actions(json!([{
+                "type": "find_response",
+                "documents": [{"name": "Alice", "age": 30}, {"name": "Carol", "age": 42}]
+            }]))
+            .expect_calls(1)
+            .and()
+            .on_event("mongodb_command")
+            .respond_with_actions(json!([{"type": "find_response", "documents": []}]))
+            .expect_at_least(1)
+            .and()
+    });
+
+    let server = start_netget_server(config).await?;
+    let (relay, streams) = crate::helpers::recording_relay::tcp_relay(
+        format!("127.0.0.1:{}", server.port).parse().unwrap(),
+    )
+    .await;
+    let uri = format!(
+        "mongodb://127.0.0.1:{}/testdb?directConnection=true",
+        relay.port()
+    );
+
+    let script = "const d = db.getSiblingDB('testdb'); \
+                  const i = d.users.insertOne({name: 'Carol', age: 41}); \
+                  const u = d.users.updateOne({name: 'Carol'}, {$set: {age: 42}}); \
+                  const r = d.users.deleteOne({name: 'Bob'}); \
+                  const docs = d.users.find({age: {$gt: 20}}).toArray() \
+                      .map(x => ({name: x.name, age: x.age})); \
+                  print(JSON.stringify({inserted: i.acknowledged, matched: u.matchedCount, \
+                      modified: u.modifiedCount, deleted: r.deletedCount, docs}))";
+    let out = tokio::time::timeout(
+        Duration::from_secs(90),
+        Command::new("mongosh")
+            .args([&uri, "--quiet", "--eval", script])
+            .output(),
+    )
+    .await
+    .map_err(|_| "mongosh did not finish within 90s")?
+    .map_err(|e| format!("failed to run mongosh: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    println!("[mongosh] status={}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
+    assert!(
+        out.status.success(),
+        "mongosh exited {} without a server API declared.\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        out.status
+    );
+    let line = stdout
+        .lines()
+        .find(|l| l.trim_start().starts_with('{'))
+        .ok_or_else(|| format!("mongosh printed no JSON object. stdout:\n{stdout}"))?;
+    let got: serde_json::Value = serde_json::from_str(line.trim())?;
+    assert_eq!(
+        got,
+        json!({"inserted": true, "matched": 1, "modified": 1, "deleted": 1, "docs": [
+            {"name": "Alice", "age": 30}, {"name": "Carol", "age": 42}
+        ]}),
+        "the Node driver's view of the session"
+    );
+
+    let sessions = crate::helpers::recording_relay::recorded(&streams);
+    let op_query = 2004i32.to_le_bytes();
+    assert!(
+        sessions
+            .iter()
+            .any(|s| s.iter().any(|(up, b)| *up && b.len() >= 16 && b[12..16] == op_query)),
+        "without a server API the Node driver was expected to open with OP_QUERY"
+    );
+    for session in &sessions {
+        crate::helpers::recording_relay::replay(
+            crate::helpers::pcap_oracle::PcapOracle::tcp("mongodb"),
+            session,
+        )
+        .assert_clean();
+    }
 
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;
