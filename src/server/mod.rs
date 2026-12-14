@@ -1197,6 +1197,8 @@ pub mod openflow;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pfcp;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod pppoe;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod profinet;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pulsar;
@@ -1280,3 +1282,12 @@ pub mod soulseek_peer;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gnutella;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod gdb;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod adb;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chrome_devtools;

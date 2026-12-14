@@ -14,7 +14,7 @@ use netget::protocol::metadata::PrivilegeRequirement;
 use serde_json::json;
 
 const UDP_CAPABLE: &[&str] = &[
-    "lldp", "stp", "cdp", "eapol", "ndp", "vrrp", "rawip", "profinet", "ethercat",
+    "lldp", "stp", "cdp", "eapol", "ndp", "vrrp", "rawip", "profinet", "ethercat", "pppoe",
 ];
 
 fn key(name: &str) -> String {

@@ -332,6 +332,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "pppoe_frame"
+path = "fuzz_targets/pppoe_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "ethercat_frame"
 path = "fuzz_targets/ethercat_frame.rs"
 test = false

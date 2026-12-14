@@ -43,6 +43,10 @@ const NO_WELL_KNOWN_PORT: &[(&str, &str)] = &[
         "raw UDP carries whatever the operator says it does; there is no protocol to register",
     ),
     (
+        "gdb",
+        "the GDB remote protocol registers no port: gdbserver and QEMU listen wherever they are told (1234 and 2345 are only the numbers their manuals use in examples)",
+    ),
+    (
         "msgpack_rpc",
         "MessagePack-RPC registers no port: each application picks its own (Neovim listens wherever --listen says)",
     ),
@@ -88,6 +92,10 @@ const NO_WELL_KNOWN_PORT: &[(&str, &str)] = &[
     ("lldp", "link layer (EtherType 0x88CC); ports do not exist here"),
     ("ndp", "ICMPv6 message types; NDP has no ports"),
     ("ospf", "IP protocol 89; OSPF has no ports"),
+    (
+        "pppoe",
+        "link layer (EtherTypes 0x8863/0x8864); ports do not exist here",
+    ),
     ("gre", "IP protocol 47; GRE has no ports"),
     ("rawip", "raw IP with an operator-chosen protocol number; no ports"),
     ("stp", "link layer (802.1D BPDUs over LLC); ports do not exist here"),

@@ -8416,8 +8416,11 @@ jobs:
           set -euo pipefail
           for filter in \
             kafka::flexible_versions_test \
+            kafka::consumer_group_test \
+            kafka::producer_options_test \
             kafka::real_client_test \
             kafka::e2e_test \
+            kafka::group_protocol_test \
             client/kafka::real_server_test \
             client/kafka::e2e_test; do
             case "$filter" in
@@ -10546,3 +10549,128 @@ jobs:
           cargo test --locked --no-default-features \
             --test client_credential_logging_test \
             -- --test-threads=32
+
+  gdb-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'gdb-pairs')
+    name: GDB remote stub with GNU gdb and LLDB, and the client with Apple's debugserver
+    # macOS, because that is where this evidence was produced: lldb and debugserver ship with
+    # Xcode, and Homebrew's gdb is built for every target, so both register layouts load.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Install GNU gdb; check lldb and debugserver
+        run: |
+          set -euo pipefail
+          brew install gdb
+          gdb --version | head -1
+          lldb --version
+          test -x /Applications/Xcode.app/Contents/SharedFrameworks/LLDB.framework/Versions/A/Resources/debugserver \
+            || test -x /Library/Developer/CommandLineTools/Library/PrivateFrameworks/LLDB.framework/Versions/A/Resources/debugserver
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            gdb:: \
+            client/gdb::; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
+      - name: Shared declarations
+        run: |
+          cargo test --locked --no-default-features \
+            --test ratchets --test inprocess -- \
+            event_action_declarations_test:: \
+            action_descriptions_test:: \
+            startup_examples_validation_test:: \
+            startup_param_defaults_test:: \
+            startup_param_drift_test:: \
+            executable_examples_test:: \
+            parameter_type_agreement_test:: \
+            well_known_port_declaration_test:: \
+            max_inbound_bytes_bound_plus_one_test:: \
+            real_client_evidence_is_run_test:: \
+            site_protocol_list_test:: \
+            --test-threads=32
+
+  adb-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'adb-pairs')
+    name: ADB device with Android's adb and the Python adb-shell library
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Install Android's adb and the pinned adb-shell in an owned path
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends adb
+          adb version
+          python3 tests/server/adb/install_peers.py "$RUNNER_TEMP/adb-peers" | tee "$RUNNER_TEMP/adb-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/adb-env" >> "$GITHUB_ENV"
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            adb:: \
+            client/adb::; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
+
+  chrome-devtools-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'chrome-devtools-pairs')
+    name: Chrome DevTools endpoint with puppeteer-core, chrome-remote-interface and pychrome, and the client with headless Google Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Install the pinned DevTools clients in an owned path; check Chrome
+        run: |
+          set -euo pipefail
+          python3 tests/server/chrome_devtools/install_peers.py "$RUNNER_TEMP/cdp-peers" | tee "$RUNNER_TEMP/cdp-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/cdp-env" >> "$GITHUB_ENV"
+          echo "NETGET_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          google-chrome --version
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            chrome_devtools:: \
+            client/chrome_devtools::; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done

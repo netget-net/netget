@@ -1,0 +1,8 @@
+{
+  "name": "netget-chrome-devtools-peers",
+  "private": true,
+  "dependencies": {
+    "chrome-remote-interface": "0.34.0",
+    "puppeteer-core": "25.18.1"
+  }
+}

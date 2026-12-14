@@ -106,6 +106,21 @@ impl ClientRegistry {
             crate::client::gnutella::actions::GnutellaClientProtocol::new(),
         ));
 
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::gdb::actions::GdbClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::chrome_devtools::actions::ChromeDevtoolsClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::adb::actions::AdbClientProtocol::new(),
+        ));
+
         self.register(Arc::new(crate::client::dc::DcClientProtocol::new()));
 
         self.register(Arc::new(crate::client::dhcp::DhcpClientProtocol::new()));
@@ -663,6 +678,10 @@ impl ClientRegistry {
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
             crate::client::openflow::actions::OpenFlowClientProtocol::new(),
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::pppoe::actions::PppoeClientProtocol::new(),
         ));
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
@@ -1330,6 +1349,9 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("Soulseek", "a native build (not the browser)"),
     ("Soulseek Peer", "a native build (not the browser)"),
     ("Gnutella", "a native build (not the browser)"),
+    ("GDB", "a native build (not the browser)"),
+    ("Chrome DevTools", "a native build (not the browser)"),
+    ("ADB", "a native build (not the browser)"),
     ("DC", "nothing (every build has it)"),
     ("DHCP", "nothing (every build has it)"),
     ("DNS", "a native build (not the browser)"),
@@ -1474,6 +1496,7 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("SMTP", "a native build (not the browser)"),
     ("FTP", "nothing (every build has it)"),
     ("POP3", "nothing (every build has it)"),
+    ("PPPoE", "a native build (not the browser)"),
     ("SNMP", "nothing (every build has it)"),
     ("SOCKS5", "a native build (not the browser)"),
     ("SocketFile", "a Unix build (macOS or Linux)"),

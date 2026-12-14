@@ -275,6 +275,8 @@ pub mod nis;
 pub mod onvif;
 pub mod openflow;
 pub mod pfcp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod pppoe;
 pub mod profinet;
 pub mod pulsar;
 pub mod radsec;
@@ -333,3 +335,9 @@ pub mod adc_peer;
 pub mod dc_peer;
 
 pub mod gnutella;
+
+pub mod gdb;
+
+pub mod adb;
+
+pub mod chrome_devtools;

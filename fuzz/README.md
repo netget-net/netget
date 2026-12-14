@@ -148,6 +148,7 @@ guard does not panic, which is the easy half.
 | `mysql_session` | `mysql::packet_limit::PacketLimitReader` + `opensrv_mysql`'s whole protocol loop (reassembly, handshake, commands) — **guard pair** | the handshake response, pre-auth |
 | `lldp_frame` | `lldp::codec` 802.1AB TLV walker | link-local broadcast, no handshake |
 | `cdp_frame` | `cdp::codec` TLV walker + checksum | link-local broadcast, no handshake |
+| `pppoe_frame` | `pppoe::codec` (Ethernet, PPPoE header and tags, PPP, control packets, options, PAP, CHAP) and the LCP/IPCP option judges and RFC 1661 automaton in `pppoe::negotiation`/`fsm`; corpus has a length lie at every layer and frames filled to the MRU with options | a broadcast PADI, no handshake |
 | `modbus_adu` | `modbus::codec` MBAP framing + PDU requests, and the encoders answering them (framing round-trip; every accepted read answerable) | first bytes of a TCP connection |
 | `coap_message` | `coap::codec` option walker, encode round-trip | one UDP datagram |
 | `hsrp_message` | `hsrp::codec` v1/v2 dispatch and TLV walk | one UDP datagram |

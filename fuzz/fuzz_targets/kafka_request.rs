@@ -1,7 +1,9 @@
 //! The Kafka broker's request decode path: `kafka-protocol`'s code-generated request header
-//! and body decoders at the version the request names, and, for Produce, NetGet's
-//! `decode_record_batches`, which decodes each partition's record batches through
-//! `kafka-protocol` with an inflation bound of NetGet's own.
+//! and body decoders at the version the request names, for all twelve APIs the broker
+//! implements; for Produce, NetGet's `decode_record_batches`, which decodes each partition's
+//! record batches through `kafka-protocol` with an inflation bound of NetGet's own; and for
+//! JoinGroup, `kafka::groups::subscription_topics`, which decodes each offered protocol's
+//! metadata as a `ConsumerProtocolSubscription` (a second, nested, peer-chosen encoding).
 //!
 //! The input is one request message — what follows the 4-byte size prefix, which the
 //! connection loop has already checked against `MIN_REQUEST_BYTES` and `MAX_REQUEST_BYTES`.
@@ -19,7 +21,12 @@
 //!    except for one `kafka-protocol` defect, below, that the broker cannot reach.
 //! 3. Produce record batches never inflate past `MAX_INFLATED_PRODUCE_BYTES` per request —
 //!    `kafka-protocol`'s own gzip/zstd/lz4 decompressors have no output bound at all — and
-//!    never decode to more than `MAX_PRODUCE_RECORDS` records.
+//!    never decode to more than `MAX_PRODUCE_RECORDS` records or `MAX_PRODUCE_HEADERS` headers.
+//! 4. `produce_request_elements`, which counts a Produce request's topics, partitions and
+//!    tagged fields from the wire before anything decodes it, frames every request the decoder
+//!    accepts and never counts fewer elements than the decoder produced. A request it cannot
+//!    frame is refused, so a miss here would refuse a valid request; an undercount would let
+//!    one past `MAX_PRODUCE_ELEMENTS`.
 //!
 //! A record batch carries a CRC-32C over everything after it, which a mutating fuzzer
 //! essentially never gets right, so every batch also goes through a second time with its CRC
@@ -46,13 +53,14 @@
 
 use libfuzzer_sys::fuzz_target;
 use netget::server::kafka::kafka_protocol::messages::{
-    ApiKey, ApiVersionsRequest, FetchRequest, MetadataRequest, OffsetCommitRequest, ProduceRequest,
-    RequestHeader,
+    ApiKey, ApiVersionsRequest, FetchRequest, FindCoordinatorRequest, HeartbeatRequest,
+    JoinGroupRequest, LeaveGroupRequest, ListOffsetsRequest, MetadataRequest, OffsetCommitRequest,
+    OffsetFetchRequest, ProduceRequest, RequestHeader, SyncGroupRequest,
 };
 use netget::server::kafka::kafka_protocol::protocol::{Decodable, Encodable};
 use netget::server::kafka::{
-    decode_record_batches, supported_versions, ProduceBudget, MAX_INFLATED_PRODUCE_BYTES,
-    MAX_PRODUCE_RECORDS,
+    decode_record_batches, produce_request_elements, supported_versions, ProduceBudget,
+    MAX_INFLATED_PRODUCE_BYTES, MAX_PRODUCE_HEADERS, MAX_PRODUCE_RECORDS,
 };
 
 /// CRC-32C (Castagnoli), bitwise — what a v2 record batch carries.
@@ -131,6 +139,11 @@ fn batches(raw: &[u8]) {
             MAX_PRODUCE_RECORDS - records.len(),
             "the record budget must be charged exactly what was decoded"
         );
+        let headers: usize = records.iter().map(|r| r.headers.len()).sum();
+        assert!(
+            headers <= MAX_PRODUCE_HEADERS - budget.headers,
+            "decoded more headers than the header budget was charged"
+        );
     }
 }
 
@@ -182,7 +195,7 @@ fuzz_target!(|data: &[u8]| {
 
     let mut cursor = std::io::Cursor::new(data);
     let header_version = api_key.request_header_version(api_version);
-    let Ok(_header) = RequestHeader::decode(&mut cursor, header_version) else {
+    let Ok(header) = RequestHeader::decode(&mut cursor, header_version) else {
         return;
     };
     let rest = &data[cursor.position() as usize..];
@@ -200,8 +213,52 @@ fuzz_target!(|data: &[u8]| {
         ApiKey::OffsetCommit => {
             body::<OffsetCommitRequest>(rest, api_version);
         }
+        ApiKey::OffsetFetch => {
+            body::<OffsetFetchRequest>(rest, api_version);
+        }
+        ApiKey::ListOffsets => {
+            body::<ListOffsetsRequest>(rest, api_version);
+        }
+        ApiKey::FindCoordinator => {
+            body::<FindCoordinatorRequest>(rest, api_version);
+        }
+        ApiKey::SyncGroup => {
+            body::<SyncGroupRequest>(rest, api_version);
+        }
+        ApiKey::Heartbeat => {
+            body::<HeartbeatRequest>(rest, api_version);
+        }
+        ApiKey::LeaveGroup => {
+            body::<LeaveGroupRequest>(rest, api_version);
+        }
+        ApiKey::JoinGroup => {
+            if let Some(join) = body::<JoinGroupRequest>(rest, api_version) {
+                for protocol in &join.protocols {
+                    let _ = netget::server::kafka::groups::subscription_topics(&protocol.metadata);
+                }
+            }
+        }
         ApiKey::Produce => {
             if let Some(produce) = body::<ProduceRequest>(rest, api_version) {
+                let walked = produce_request_elements(data, usize::MAX)
+                    .expect("a Produce request the decoder accepts must be framed by the walker");
+                let decoded = header.unknown_tagged_fields.len()
+                    + produce.unknown_tagged_fields.len()
+                    + produce
+                        .topic_data
+                        .iter()
+                        .map(|t| {
+                            1 + t.unknown_tagged_fields.len()
+                                + t.partition_data
+                                    .iter()
+                                    .map(|p| 1 + p.unknown_tagged_fields.len())
+                                    .sum::<usize>()
+                        })
+                        .sum::<usize>();
+                assert!(
+                    walked >= decoded,
+                    "the walker counted {walked} elements where the decoder produced {decoded}"
+                );
                 for topic in &produce.topic_data {
                     for partition in &topic.partition_data {
                         if let Some(raw) = &partition.records {
