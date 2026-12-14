@@ -176,6 +176,8 @@ jobs:
           - cassandra_envelope
           - mysql_session
           - mysql_stmt_execute
+          - kmip_ttlv
+          - scep_message
     env:
       TARGET: ${{ matrix.target }}
     steps:
