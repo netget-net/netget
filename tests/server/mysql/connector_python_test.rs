@@ -2,9 +2,9 @@
 //! that covers the verbs the `mysql` CLI never sends.
 //!
 //! The CLI drives the handshake, COM_QUERY and COM_QUIT (`real_client_test.rs`); `mysql_async`
-//! drives those and the prepared-statement commands. Until this test only `mysql_async` had ever
-//! sent COM_STMT_PREPARE / EXECUTE / CLOSE, COM_INIT_DB or COM_PING here, so those verbs rested on
-//! one client. Connector/Python's `use_pure=True` protocol code is Oracle's own Python, sharing
+//! drives those and the prepared-statement commands. Without this test the prepared-statement
+//! commands rest on `mysql_async` alone, and no third-party client sends COM_INIT_DB or COM_PING
+//! at all. Connector/Python's `use_pure=True` protocol code is Oracle's own Python, sharing
 //! nothing with `mysql_common` (mysql_async's codec) or `opensrv-mysql` (the server's).
 //!
 //! The commands are counted from the bytes that crossed the relay, not assumed from the script,

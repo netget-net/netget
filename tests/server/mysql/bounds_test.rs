@@ -110,8 +110,12 @@ async fn a_peer_silent_after_the_greeting_is_closed_at_first_byte_timeout_secs()
     let mut silent = TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
     let mut answered = client(port).await;
 
-    let closed = time_to_close(&mut silent, bound + Duration::from_secs(30)).await;
-    let elapsed = closed.expect("a peer that never answered the greeting was never closed");
+    // The window ends well inside the 30 s default, so a server that ignored the parameter and
+    // fell back to `HANDSHAKE_RESPONSE_TIMEOUT` fails here rather than passing late.
+    let closed = time_to_close(&mut silent, bound + Duration::from_secs(10)).await;
+    let elapsed = closed.expect(
+        "a peer that never answered the greeting was not closed at first_byte_timeout_secs",
+    );
     assert!(
         elapsed >= bound / 2,
         "closed after {elapsed:?}, before the bound - something else closed it"
