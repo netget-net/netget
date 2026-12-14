@@ -32,8 +32,9 @@ Read before assuming a subsystem is sound:
 23. The 10-second idle sweep is for connectionless protocols only
 24. Per-connection tasks are tracked: what `stop_server` must end
 25. `AppState` lock contention
-26. A declared size bound the event budget cannot carry
-27. A non-interactive run never sweeps connections
+26. A pre-decode walker must frame exactly as the decoder does; a byte cap does not bound what the bytes decode to
+27. A declared size bound the event budget cannot carry
+28. A non-interactive run never sweeps connections
 
 The order is the order they were written in; several refer to the one above or below.
 
@@ -598,7 +599,35 @@ driven traffic never comes near the ceiling: one model call per event is far slo
 the lock. **Prefer `with_server` over `with_server_mut` for reads**, and keep anything a
 protocol does per message off the write lock.
 
-## 26. A declared size bound the event budget cannot carry
+## 26. A pre-decode walker must frame exactly as the decoder does; a byte cap does not bound what the bytes decode to
+
+**A byte cap bounds memory on the wire, not what those bytes decode to.** A decoder that builds
+collections from counts in the frame turns a few bytes per element into a struct, a map entry
+or an allocation each. Kafka (December 2026) had a 100 MiB transport cap and nothing else: a
+flexible Metadata topic is 3 bytes on the wire and ~100 decoded, a tagged field 3 bytes and a
+map entry, a record header 5 bytes and an `IndexMap` entry, so one unauthenticated request
+decoded to gigabytes. **A decoder that builds collections from declared counts needs an element
+bound counted before it decodes** — `MAX_PRODUCE_ELEMENTS` and `MAX_PRODUCE_HEADERS` in
+`src/server/kafka/mod.rs`, with a much smaller byte cap for every API that has no reason to be
+large. This is §7's "a byte cap is not a depth cap" with a different multiplier: depth costs
+stack, count costs heap and time.
+
+**The walker that counts before the decode must frame the bytes exactly as the decoder does.**
+If it reads a field differently, it either refuses requests the decoder accepts (a working
+client is cut off) or — worse — counts fewer elements than the decoder builds, and the bound
+is not a bound. `produce_request_elements` read varints its own way and refused a request
+`kafka-protocol` accepts: a five-byte varint with its continuation bit still set, which the
+codec reads as five bytes and stops. Both walkers now go through `kafka_uvarint`, which copies
+the codec's rule. `src/utils/resp.rs` (§7) had the same obligation for depth.
+
+**The fuzz target is where the agreement is asserted**, not a unit test of hand-picked frames:
+`fuzz/fuzz_targets/kafka_request.rs` asserts the walker frames every request the decoder
+accepts and never counts fewer elements than the decoder produced, and
+`fuzz/fuzz_targets/resp_frame.rs` checks the RESP walker differentially the same way. The
+first 30-minute Kafka run found the varint disagreement above. When you add a pre-decode
+screen, add that assertion to the protocol's target in the same change.
+
+## 27. A declared size bound the event budget cannot carry
 
 **A bound is only real if a payload at the bound can be answered.** Every event, from the
 model, a script or a static rule, must fit the shared JSON budget
@@ -627,7 +656,7 @@ callers. `couchdb` and `maven` declare their own 8 MiB copies. Each one whose ev
 body has this defect until its bound is set the same way. When you test a size bound, send
 the payload that makes the largest event (binary, not ASCII), at exactly the bound.
 
-## 27. A non-interactive run never sweeps connections
+## 28. A non-interactive run never sweeps connections
 
 `AppState::cleanup_closed_connections` and `cleanup_old_connections` are ticked only by the
 dashboard's event loop (`src/tui/event_loop.rs`) and the MCP loop (`src/mcp_stdio/tools.rs`).

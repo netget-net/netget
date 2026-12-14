@@ -35,7 +35,7 @@ pub static IDENT_CLIENT_CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| 
         "ident_connected",
         "Connected to an ident (RFC 1413) server. Answer with send_ident_query naming the \
          port pair to ask about; nothing is sent until you do.",
-        json!({}),
+        json!({"type": "send_ident_query", "server_port": 6193, "client_port": 23}),
     )
     .with_parameters(vec![Parameter {
         name: "remote_addr".to_string(),
@@ -56,7 +56,7 @@ pub static IDENT_CLIENT_RESPONSE_RECEIVED_EVENT: LazyLock<EventType> = LazyLock:
         "The ident server named an account: '<server_port> , <client_port> : USERID : \
          <opsys>[,<charset>] : <userid>'. The port pair has already been checked against the \
          query, so this really is the answer to what was asked.",
-        json!({}),
+        json!({"type": "disconnect"}),
     )
     .with_parameters(vec![
         Parameter {
@@ -107,7 +107,7 @@ pub static IDENT_CLIENT_ERROR_RECEIVED_EVENT: LazyLock<EventType> = LazyLock::ne
          NO-USER means no connection matches the pair, HIDDEN-USER means it matches but the \
          owner declined to be named, INVALID-PORT means a port was rejected, UNKNOWN-ERROR is \
          everything else. This is a normal answer, not a failure.",
-        json!({}),
+        json!({"type": "disconnect"}),
     )
     .with_parameters(vec![
         Parameter {
@@ -149,7 +149,7 @@ pub static IDENT_CLIENT_REPLY_MISMATCH_EVENT: LazyLock<EventType> = LazyLock::ne
         "The server sent something that is not an answer to the query: a different port pair, \
          an unparseable line, an oversized line, or a reply with no query outstanding. It has \
          been rejected rather than parsed loosely.",
-        json!({}),
+        json!({"type": "disconnect"}),
     )
     .with_parameters(vec![
         Parameter {

@@ -418,7 +418,7 @@ impl OllamaClientImpl {
                         }
                     }
                 }
-                "list_models" => match dispatch {
+                "ollama_list_models" => match dispatch {
                     Dispatch::Spawn => {
                         Self::spawn_request(
                             client_id,
@@ -431,7 +431,9 @@ impl OllamaClientImpl {
                             ),
                         )
                         .await;
-                        Ok(Applied::Executed("list_models dispatched".to_string()))
+                        Ok(Applied::Executed(
+                            "ollama_list_models dispatched".to_string(),
+                        ))
                     }
                     Dispatch::Await => {
                         let exchange =
@@ -445,7 +447,7 @@ impl OllamaClientImpl {
                         )
                         .await;
                         Ok(Applied::Executed(format!(
-                            "list_models completed ({})",
+                            "ollama_list_models completed ({})",
                             exchange.summary
                         )))
                     }
@@ -647,7 +649,7 @@ impl OllamaClientImpl {
                 )
                 .await
                 .map(|_| ()),
-                "list_models" => Self::perform_list_models(client_id, app_state, status_tx)
+                "ollama_list_models" => Self::perform_list_models(client_id, app_state, status_tx)
                     .await
                     .map(|_| ()),
                 // `generate_embeddings` was missing from this list while being advertised,

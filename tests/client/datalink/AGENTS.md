@@ -116,7 +116,7 @@ MP_CAPABLE v1 flags `0x01`.
 
 | Test | Privilege | Asserts |
 |---|---|---|
-| `datalink_client_refuses_an_interface_it_cannot_open` | none | `create` returns `Err` naming the device; the client is `ClientStatus::Error`; **no command handle** is registered |
+| `datalink_client_refuses_an_interface_it_cannot_open` | none | `create` returns `Err` naming the device; the client is **removed** (the shared startup path's rule, the same as for a server that fails to start), and the status stream carries a "failed to start" line naming the device |
 | `connect_outcome_on_loopback_matches_capture_privilege` | none | `Ok` **iff** the process can capture; unprivileged, the refusal names `/dev/bpf*` or `CAP_NET_RAW` |
 | `injected_frame_is_transmitted` | capture (`#[ignore]`d) | `Sent { bytes_sent }` from a real acknowledged `sendpacket`; bad hex and unknown verbs still `Rejected`; the injection reaches the access log; `disconnect` stops the capture loop |
 | `probe_tcp_on_loopback_returns_the_syn_ack_and_the_rst` | capture (`#[ignore]`d) | with capture **off**, a `probe_tcp` SYN carrying MP_CAPABLE to a local listener returns `Probed` with one decoded SYN-ACK and whether MP_CAPABLE was echoed; to a closed port, one RST; the connect note names the link type (`NULL` on macOS) and the remote_addr default |

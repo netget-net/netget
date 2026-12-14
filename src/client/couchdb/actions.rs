@@ -5,6 +5,7 @@ use crate::llm::actions::{
     protocol_trait::Protocol,
     ActionDefinition, Parameter,
 };
+use crate::protocol::log_template::LogTemplate;
 use crate::protocol::EventType;
 use crate::state::app_state::AppState;
 use anyhow::Result;
@@ -16,7 +17,7 @@ pub static COUCHDB_CLIENT_CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|
     EventType::new(
         "couchdb_connected",
         "CouchDB client successfully connected to server",
-        json!({"type": "list_databases"}),
+        json!({"type": "couchdb_list_databases"}),
     )
     .with_parameters(vec![
         Parameter {
@@ -153,43 +154,57 @@ impl Protocol for CouchDbClientProtocol {
     fn get_async_actions(&self, _state: &AppState) -> Vec<ActionDefinition> {
         vec![
             ActionDefinition {
-                name: "create_database".to_string(),
+                name: "couchdb_create_database".to_string(),
                 description: "Create a new database".to_string(),
                 parameters: vec![Parameter {
                     name: "database".to_string(),
                     type_hint: "string".to_string(),
-                    description: "Database name".to_string(),
+                    description: "Name of the CouchDB database to create (lowercase, e.g. mydb)"
+                        .to_string(),
                     required: true,
                 }],
                 example: json!({
-                    "type": "create_database",
+                    "type": "couchdb_create_database",
                     "database": "mydb"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("CouchDB client PUT /{database}")
+                        .with_debug("CouchDB client couchdb_create_database: {database}"),
+                ),
             },
             ActionDefinition {
-                name: "delete_database".to_string(),
+                name: "couchdb_delete_database".to_string(),
                 description: "Delete a database".to_string(),
                 parameters: vec![Parameter {
                     name: "database".to_string(),
                     type_hint: "string".to_string(),
-                    description: "Database name".to_string(),
+                    description: "Name of the CouchDB database to delete, with all its documents"
+                        .to_string(),
                     required: true,
                 }],
                 example: json!({
-                    "type": "delete_database",
+                    "type": "couchdb_delete_database",
                     "database": "mydb"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("CouchDB client DELETE /{database}")
+                        .with_debug("CouchDB client couchdb_delete_database: {database}"),
+                ),
             },
             ActionDefinition {
-                name: "list_databases".to_string(),
+                name: "couchdb_list_databases".to_string(),
                 description: "List all databases".to_string(),
                 parameters: vec![],
                 example: json!({
-                    "type": "list_databases"
+                    "type": "couchdb_list_databases"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("CouchDB client GET /_all_dbs")
+                        .with_debug("CouchDB client couchdb_list_databases"),
+                ),
             },
             ActionDefinition {
                 name: "create_document".to_string(),
@@ -545,7 +560,7 @@ impl Protocol for CouchDbClientProtocol {
                         "handler": {
                             "type": "static",
                             "actions": [{
-                                "type": "list_databases"
+                                "type": "couchdb_list_databases"
                             }]
                         }
                     },
@@ -635,9 +650,9 @@ impl Client for CouchDbClientProtocol {
         // run is reported to the model, which then gets a chance to correct it. Returning Ok
         // for everything also stopped the repair loop from ever firing.
         const COUCHDB_CLIENT_ACTIONS: &[&str] = &[
-            "create_database",
-            "delete_database",
-            "list_databases",
+            "couchdb_create_database",
+            "couchdb_delete_database",
+            "couchdb_list_databases",
             "create_document",
             "get_document",
             "update_document",
