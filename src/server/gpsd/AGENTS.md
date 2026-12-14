@@ -1,0 +1,42 @@
+# gpsd server
+
+The gpsd JSON protocol (TCP 2947) as a GPS receiver the handler describes in NMEA 0183.
+
+- `mod.rs`: the accept loop, one session per client. Rust owns the VERSION banner (release
+  3.25, proto 3.15), `?VERSION`, `?DEVICES`, `?DEVICE`, `?WATCH` and `?POLL`, with or without
+  the `;` terminator (gpsd-py3 ends commands with a newline, libgps with `;`). Commands are
+  capped at `MAX_COMMAND_BYTES` (1024); one byte more is answered with `ERROR "Request too
+  long"` and the connection closes.
+- `nmea.rs`: checks each sentence (a missing checksum is computed, a wrong one refuses the
+  whole answer) and derives TPV and SKY from RMC, GGA, GSA, GSV and VTG as gpsd does: mode
+  from GSA or GGA quality, `altMSL` from GGA and `altHAE` with the geoid separation, speed in
+  m/s, satellites from GSV marked used from GSA.
+- `actions.rs`: events `gpsd_watch` (a client turned on JSON or NMEA reports) and `gpsd_poll`,
+  each answered by `gpsd_fix {sentences}` or `gpsd_no_fix`.
+
+## Behaviour worth knowing
+
+- A watch with neither `json` nor `nmea` asks nothing (gpsd-py3 connects that way and then
+  polls). A JSON or NMEA watch asks once; the answer is repeated every
+  `report_interval_secs` without a new model call. A POLL or a new WATCH asks again.
+- Failure: a model error, silence or an unusable answer (bad checksum, unknown sentence, more
+  than 16 sentences) is an `ERROR` object whose message is the `WireFailure` category, never
+  a fix and never the error. The log carries `decision=` (`model_answer`,
+  `model_answer_no_fix`, `model_silent`, `fail_closed_*`).
+- `idle_timeout_secs` closes a client that sends nothing, but a watcher being sent reports is
+  not idle.
+
+## Rating
+
+Experimental, with Beta-grade evidence awaiting a decision: two independent client libraries
+(gpsd-py3 and gpsdclient, see `tests/server/gpsd/AGENTS.md`) complete real sessions in tests
+that fail when absent. `scripts/beta_evidence_table.py --check` cannot see a Python peer run
+from a pinned venv through `peer.py` (it recognises only an inline driver under a literal
+`python3`), so a Beta rating would read as defective there until the script learns that
+pattern. The raw NMEA relay, `?DEVICE` and `?VERSION` are covered only by the hand-written
+wire test. Not Stable: no pcap oracle run and no fuzz target for `nmea.rs`.
+
+## Limitations
+
+One read-only device. `?DEVICE=` configuration and the raw, scaled, timing, split24 and pps
+watch modes are refused or ignored; PPS, TOFF, ATT, GST and RTCM reports are never produced.
