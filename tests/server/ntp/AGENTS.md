@@ -114,19 +114,15 @@ Both halves were mutation-checked — changing `reference_id` in the mock, and r
 
 Findings, not test bugs:
 
-- **One-second resolution.** `NtpProtocol::get_current_ntp_time` builds timestamps from
-  `Duration::as_secs()` and leaves the 32-bit fraction zero, so every reference/receive/transmit
-  timestamp ends in `00000000`. Clients accept it; it costs accuracy, not compatibility. The test
-  checks only the seconds half and says so.
-- **Connections are never reaped.** Each datagram adds a `ConnectionState` to the server instance.
-- **Mode is not enforced.** `client_mode` is reported to the model but a mode 4 or 5 packet is
-  answered as if it were a client query.
+- **Connection rows are reaped only under the dashboard and MCP.** Each datagram adds a
+  `ConnectionState`; `cleanup_old_connections` removes it after ten idle seconds, but the
+  non-interactive `--server` runner never ticks that sweep.
 
 ## Not Covered
 
-Stratum 16 (unsynchronized), NTPv1/v2 requests, extension fields and authentication
-MACs (`bytes_received > 48` is reported to the model but never exercised), the `send_ntp_response`
-raw-hex action, and script-mode handling.
+Stratum 16 (unsynchronized), extension fields and authentication MACs on the wire
+(`bytes_received > 48` is reported to the model; the parser test accepts a 116-byte request, 68 bytes after the header, but no
+wire test sends one), the `send_ntp_response` raw-hex action, and script-mode handling.
 
 ## Expected Runtime
 
@@ -164,3 +160,37 @@ fail-open closed. `llm_failure_test.rs` asserts the same pair from the other dir
 (including the `INIT` kiss code), so neither the wire nor the token can move alone.
 
 See `src/server/ntp/AGENTS.md`, "Failure behaviour".
+
+## `ntplib_client_test.rs` — the second client, and the clock offset
+
+`ntplib_measures_a_zero_offset_against_a_model_that_takes_two_seconds`: 1 startup + 2
+`ntp_request` = 3 LLM calls, each answer delayed two seconds (`after_delay`). ntplib (pure
+Python, `python3 -I tests/server/ntp/ntplib_client.py <port> 3 4`) sends a version-3 and a
+version-4 request through a UDP recording relay and checks mode 4, the version echo, stratum,
+leap indicator, the origin echo, receive ≤ transmit, an offset under 0.5 s, and a non-zero
+fraction. The relay's datagrams (two each way) go through Wireshark's ntp dissector. Fails when
+ntplib is not installed (`python3 -m pip install 'ntplib==0.4.*'`).
+
+Verified by removal, with both defects restored in one run (`received_at` dropped so T2 is read
+after the model, and the fraction zeroed): the v4 offset read 1.0 s and failed, and both
+fraction checks failed. The v3 offset passed in that run, at 0.01 s: with whole-second
+timestamps the truncation can cancel the model's latency, which is why the fraction is checked
+separately and why both versions are measured.
+
+## `request_validation_test.rs` — which datagrams are answered
+
+1 LLM call (startup), 0 per request; the server is static and an `ntp_request` rule with
+`expect_calls(0)` would catch a model call. `the_parser_accepts_client_requests_and_names_every_refusal` covers
+`parse_ntp_request`: versions 1-4 mode 3, version 1 mode 0, 47 bytes, version 0 and 5-7, and every
+other mode. `only_a_client_request_is_answered_on_the_wire` sends each refused datagram followed by
+a valid request carrying a fresh transmit timestamp, and requires the next reply's origin to be
+that valid request's — so a reply to the refused datagram would be read first and fail.
+
+Verified by removal: with the validation bypassed, every refused case is answered and the
+assertion names it.
+
+## `static_default_test.rs` — no policy, no model
+
+`test_ntp_time_response_needs_no_llm`: 1 LLM call (startup). The server has no instruction for
+requests and an `ntp_request` rule with `expect_calls(0)`; the reply must be the mechanical
+stratum-2 answer with the origin echoed, and the pcap oracle must read it clean.

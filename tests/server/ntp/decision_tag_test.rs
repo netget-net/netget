@@ -17,7 +17,7 @@
 //! because either alone is meaningless: the log must carry the tag, and the wire must carry a
 //! packet no client will take time from.
 //!
-//! See `src/server/ntp/CLAUDE.md`, "Failure behaviour".
+//! See `src/server/ntp/AGENTS.md`, "Failure behaviour".
 
 use crate::server::helpers::{start_netget_server, E2EResult, NetGetConfig};
 use std::time::Duration;

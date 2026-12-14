@@ -26,6 +26,12 @@ pub struct NtpProtocol {
     request_origin_timestamp: Option<u64>,
     /// NTP version the client used, echoed back in the reply's first byte.
     request_version: u8,
+    /// When the request arrived, as a 64-bit NTP timestamp taken the moment `recv_from`
+    /// returned. It is the reply's default receive timestamp (T2). Reading the clock when the
+    /// reply is *built* instead — after an LLM round-trip of a second or more — made T2 equal
+    /// to T3, and a client computing its offset as `((T2 - T1) + (T3 - T4)) / 2` then set its
+    /// clock wrong by half the model's latency.
+    request_receive_timestamp: Option<u64>,
 }
 
 impl NtpProtocol {
@@ -33,6 +39,7 @@ impl NtpProtocol {
         Self {
             request_origin_timestamp: None,
             request_version: 4,
+            request_receive_timestamp: None,
         }
     }
 
@@ -46,8 +53,32 @@ impl NtpProtocol {
             } else {
                 4
             },
+            request_receive_timestamp: None,
         }
     }
+
+    /// The same handler, carrying the request's arrival time as the reply's default receive
+    /// timestamp.
+    pub fn received_at(mut self, receive_timestamp: u64) -> Self {
+        self.request_receive_timestamp = Some(receive_timestamp);
+        self
+    }
+}
+
+/// The current time as a 64-bit NTP timestamp: seconds since 1900 in the upper 32 bits and the
+/// fraction of a second in the lower 32.
+///
+/// The fraction is real. It used to be zero, so every timestamp this server wrote had a
+/// resolution of one second while the reply advertised a precision of 2^-20 s; a client
+/// averaging samples against it saw its offset jump by up to a second each time the seconds
+/// ticked over.
+pub fn ntp_timestamp_now() -> u64 {
+    let since_unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let seconds = (since_unix.as_secs() + 2_208_988_800) & 0xFFFF_FFFF;
+    let fraction = (u64::from(since_unix.subsec_nanos()) << 32) / 1_000_000_000;
+    (seconds << 32) | fraction
 }
 
 // Implement Protocol trait (common functionality)
@@ -90,26 +121,24 @@ impl Protocol for NtpProtocol {
             .implementation("Manual 48-byte NTP packet construction")
             .llm_control("Optional: normal time responses are static by default (mechanical), LLM only on opt-in")
             .e2e_testing(
-                "rsntp, a third-party SNTP client, in tests/server/ntp/test.rs -- not \
-                 #[ignore]d and not skip-gated (rsntp is a compiled-in dependency). It must \
-                 SUCCEED: it validates the origin-timestamp echo, the mode and the leap \
-                 indicator, which are the three things a real client rejects a reply over. The \
-                 raw 48-byte path alongside it decodes every field by hand against RFC 5905, \
-                 and llm_failure_test.rs / decision_tag_test.rs assert the Kiss-o'-Death on the \
-                 fail-closed paths, stratum included, so the wire and the log cannot drift \
-                 apart. \
-                 ONE CLIENT, and a second is blocked by the protocol rather than by effort. \
-                 The reference clients are sntp and ntpdate (ntp 4.2.8), both installed on this \
-                 machine, and NEITHER accepts a port: sntp takes a bare hostname-or-IP with no \
-                 -p, ntpdate's usage line has none either, and both reject `127.0.0.1:12345` as \
-                 an unresolvable name. A test binds an ephemeral port, so neither can be aimed \
-                 at it without running the server on 123 as root. This is the same shape as \
-                 dhcp, whose own metadata records that dhclient and ipconfig bind UDP/68, need \
-                 root and cannot target an ephemeral loopback port. \
-                 UNPROVEN: NTPv5, extension fields, authentication (none is implemented), \
-                 broadcast and symmetric modes, and the NTP control protocol.",
+                "TWO independent clients, neither #[ignore]d and neither able to skip. \
+                 (1) rsntp, a Rust SNTP client compiled into the test binary, in \
+                 tests/server/ntp/test.rs: it validates the origin-timestamp echo, the mode and \
+                 the leap indicator, which are the three things a real client rejects a reply \
+                 over. (2) ntplib, a pure-Python client, in ntplib_client_test.rs (fails when \
+                 ntplib is absent): versions 3 and 4 through a UDP relay, against a model that \
+                 takes two seconds, asserting the clock offset ntplib computes is under half a \
+                 second and the timestamps carry a fraction. Wireshark's ntp dissector reads \
+                 both clients' traffic. request_validation_test.rs pins which datagrams are \
+                 answered (version 1-4 mode 3, or version 1 mode 0, at least 48 bytes) and that \
+                 every other one is dropped unanswered; llm_failure_test.rs and \
+                 decision_tag_test.rs assert the Kiss-o'-Death on the fail-closed paths. \
+                 sntp and ntpdate cannot be aimed at an ephemeral port, so they are not used. \
+                 UNPROVEN: NTPv5, extension fields (accepted after the header and ignored), \
+                 authentication (none is implemented), broadcast and symmetric modes, and the \
+                 NTP control protocol.",
             )
-            .notes("Client/server mode only (mode 3 -> mode 4). A normal time response is mechanical (stratum 2, LOCL, current-time timestamps, origin+version echoed from the request), so it is answered STATICALLY with no LLM round-trip by default. The LLM is consulted only when the operator opts in with a server instruction or per-event handler — the way to make the server skew or lie about the time. On LLM failure in opt-in mode the server falls back to the correct static time response. Sub-ms with scripting")
+            .notes("Client/server mode only: a version 1-4 mode-3 request (or a version-1 mode-0 one) of at least 48 bytes gets a mode-4 reply; any other datagram is dropped unanswered, so the server cannot be used to reflect or loop. A normal time response is mechanical (stratum 2, LOCL, origin and version echoed, receive timestamp taken when the request arrived, transmit timestamp when the reply is built), so it is answered STATICALLY with no LLM round-trip by default. The LLM is consulted only when the operator opts in with a server instruction or per-event handler — the way to make the server skew or lie about the time. On LLM failure in opt-in mode the server answers a Kiss-o'-Death (RATE when overloaded, INIT otherwise), never a time it did not decide. Sub-ms with scripting")
             .history(crate::protocol::metadata::HistoryMode::Off)
             .batching(crate::protocol::metadata::BatchingMode::Unsupported)
             .build()
@@ -237,7 +266,13 @@ impl NtpProtocol {
 
         // Timestamps - support "current_time", unix timestamp (seconds), or null
         let reference_timestamp = Self::parse_timestamp(action.get("reference_timestamp"));
-        let receive_timestamp = Self::parse_timestamp(action.get("receive_timestamp"));
+        // Receive: whatever the action asked for, else when this request actually arrived.
+        let receive_timestamp = match action.get("receive_timestamp") {
+            Some(serde_json::Value::String(s)) if s == "current_time" => self
+                .request_receive_timestamp
+                .or_else(|| Self::parse_timestamp(action.get("receive_timestamp"))),
+            other => Self::parse_timestamp(other).or(self.request_receive_timestamp),
+        };
         let transmit_timestamp = Self::parse_timestamp(action.get("transmit_timestamp"));
 
         // Origin timestamp: whatever the action asked for, else the client's own transmit
@@ -292,12 +327,7 @@ impl NtpProtocol {
     }
 
     fn get_current_ntp_time() -> u64 {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        let ntp_seconds = now + 2_208_988_800; // Unix epoch to NTP epoch offset
-        ntp_seconds << 32 // Return 64-bit timestamp: seconds in upper 32 bits, fraction=0 in lower 32 bits
+        ntp_timestamp_now()
     }
 
     /// Decode the raw-packet escape hatch.
@@ -540,7 +570,7 @@ fn send_ntp_time_response_action() -> ActionDefinition {
             Parameter {
                 name: "receive_timestamp".to_string(),
                 type_hint: "string | number".to_string(),
-                description: "When server received request: 'current_time', Unix timestamp, or null. Default: current_time".to_string(),
+                description: "When server received request: 'current_time' (the moment the request arrived, not when the reply is built), Unix timestamp, or null. Default: the arrival time".to_string(),
                 required: false,
             },
             Parameter {
@@ -618,7 +648,7 @@ pub static NTP_REQUEST_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         Parameter {
             name: "client_transmit_timestamp".to_string(),
             type_hint: "number".to_string(),
-            description: "The client's transmit timestamp as the raw 64-bit NTP value (upper 32 bits seconds since 1900, lower 32 bits fraction). send_ntp_time_response copies it into the reply for you, so you do not need to pass it back - it is here only so a handler can inspect or deliberately alter it. Absent if the request was shorter than 48 bytes".to_string(),
+            description: "The client's transmit timestamp as the raw 64-bit NTP value (upper 32 bits seconds since 1900, lower 32 bits fraction). send_ntp_time_response copies it into the reply for you, so you do not need to pass it back - it is here only so a handler can inspect or deliberately alter it. Always present: a request shorter than 48 bytes is dropped before any event is raised".to_string(),
             required: false,
         },
         Parameter {
@@ -636,13 +666,13 @@ pub static NTP_REQUEST_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         Parameter {
             name: "client_mode".to_string(),
             type_hint: "number".to_string(),
-            description: "Mode field of the request: 3 is a normal client query. Other values (1, 2, 5, 6) are symmetric/broadcast/control packets that this server still answers as if they were client queries".to_string(),
+            description: "Mode field of the request: always 3, a client query (or 0 from an NTPv1 client, which predates the mode field). Symmetric, server, broadcast and control packets are dropped before any event is raised".to_string(),
             required: false,
         },
         Parameter {
             name: "bytes_received".to_string(),
             type_hint: "number".to_string(),
-            description: "Size of the received datagram in bytes. A standard request is 48; larger means extension fields or an authentication MAC, which this server ignores".to_string(),
+            description: "Size of the received datagram in bytes: at least 48, since a shorter datagram is dropped unanswered. Larger means extension fields or an authentication MAC, which this server ignores".to_string(),
             required: false,
         },
     ])

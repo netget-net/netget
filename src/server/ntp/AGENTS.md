@@ -10,20 +10,33 @@ A normal time response is **mechanical** — stratum 2, LOCL reference id, curre
 with the origin timestamp and version echoed from the request — so **by default the server answers
 statically with no LLM round-trip.** The model is consulted only when the operator **opts in**: a
 non-empty server instruction, or a per-event handler configured for the request event (gated by
-`should_call_llm` in `mod.rs` = `has_instruction || has_handler`). Opt-in is how you make the
-server skew or lie about the time. Even in opt-in mode, if the LLM call fails the server **falls
-back to the correct static time response** (`send_static_time_response` in `mod.rs`). The
-`Action-Based LLM Control` and `LLM Integration` material below describes that opt-in path; it is
-not invoked on the default path.
+`operator_wants_dynamic` in `mod.rs` = `has_instruction || has_handler`). Opt-in is how you make the
+server skew or lie about the time. In opt-in mode a failed LLM call is answered with a
+**Kiss-o'-Death**, never a time sample ("Failure behaviour" below). The `Action-Based LLM Control`
+and `LLM Integration` material below describes that opt-in path; it is not invoked on the default
+path.
+
+### Which datagrams are answered
+
+`parse_ntp_request` (`mod.rs`) decides before anything is registered or decided: a datagram of at
+least 48 bytes with version 1-4 and mode 3 (client), or version 1 and mode 0 (the RFC 1305
+compatibility case), is a request. Anything else — shorter than the header, version 0 or 5-7, or
+any other mode (symmetric, server, broadcast, control, private) — is dropped with a DEBUG line
+naming the refusal (`decision=dropped_short_datagram`, `dropped_unsupported_version`,
+`dropped_not_a_client_request`) and answered with nothing. Before this the server answered every
+datagram: a one-byte packet got 48 bytes back (amplification for a spoofed source), and a mode-4
+reply from another NetGet NTP server got answered, so two pointed at each other looped.
 
 **Status**: Beta (Core Protocol)
 **RFC**: RFC 5905 (NTPv4), RFC 1305 (NTPv3)
 **Port**: 123 (UDP)
 **Privilege**: declares `PrivilegeRequirement::PrivilegedPort(123)`; any port above 1023 needs none.
-**Test coverage**: `tests/server/ntp/test.rs` (note the file is `test.rs`, not `e2e_test.rs`).
-`rsntp` must **succeed** — it validates the origin-timestamp echo, the mode and the leap
-indicator, which are the three things a real client rejects a reply over — and the raw 48-byte
-path decodes every field by hand against RFC 5905.
+**Test coverage**: two independent clients. `tests/server/ntp/test.rs` (note the file is
+`test.rs`, not `e2e_test.rs`) drives `rsntp`, which must **succeed** — it validates the
+origin-timestamp echo, the mode and the leap indicator, which are the three things a real client
+rejects a reply over — and a raw 48-byte path that decodes every field by hand against RFC 5905.
+`ntplib_client_test.rs` drives `ntplib` (Python) for versions 3 and 4 against a model that takes
+two seconds, and asserts the clock offset ntplib computes. Wireshark's ntp dissector reads both.
 
 This paragraph used to say the raw path "only prints its outcome and never asserts, so the suite
 passes even if the client rejects every reply", and to call the whole file a smoke test. That was
@@ -76,8 +89,8 @@ belongs to one datagram, concurrent requests cannot pick up each other's timesta
 
 Two things this deliberately does *not* do:
 
-- It does not fall back to the current time when the request carried no usable timestamp (a request
-  shorter than 48 bytes). Those bytes stay zero — a visible mismatch beats a fabricated one.
+- It does not answer a request too short to carry a transmit timestamp: a datagram under 48
+  bytes is dropped by `parse_ntp_request`, so there is never an origin to fabricate.
 - It does not modify the action list after `call_llm` returns. An earlier version tried to inject
   `origin_timestamp` into `execution_result.raw_actions` after the call, but `call_llm` has already
   executed the actions and built the packet by then, so that code never affected a single byte on
@@ -120,7 +133,7 @@ LLM can override any field if instructed (e.g., "act as stratum 1 server").
 
 - **DEBUG**: Request summary ("NTP received 48 bytes from 127.0.0.1")
 - **TRACE**: Full hex dump of NTP packets (both request and response)
-- Both go to netget.log and TUI Status panel
+- Both go to netget.log only; INFO and above also reach the dashboard
 
 ### 6. Connection Tracking
 
@@ -129,7 +142,10 @@ Each NTP request creates a "connection" entry:
 - Connection ID: unique per request
 - Protocol info: `ProtocolConnectionInfo::empty()` — no NTP-specific payload is attached
 - Records the peer address, byte and packet counts
-- Status: Active. Entries are never reaped, so a busy server accumulates one per request
+- Status: Active. NTP is `.connectionless()`, so `AppState::cleanup_old_connections` reaps an
+  entry after ten idle seconds — but only the dashboard's event loop and the MCP server tick that
+  sweep. A non-interactive `--server` run never calls it, so there a busy server accumulates one
+  entry per request
 
 ## LLM Integration
 
@@ -140,12 +156,12 @@ Each NTP request creates a "connection" entry:
 Event parameters:
 
 - `current_time` (number) - server's current time as a Unix timestamp
-- `client_transmit_timestamp` (number, optional) - the client's transmit time as the **raw 64-bit
-  NTP value**; absent when the request was shorter than 48 bytes
+- `client_transmit_timestamp` (number) - the client's transmit time as the **raw 64-bit NTP
+  value**
 - `client_transmit_unix` (number, optional) - the same value in whole Unix seconds, lossy, for
   readability only
 - `client_version` (number) - NTP version of the request, echoed in the reply
-- `client_mode` (number) - mode field of the request (3 = normal client query)
+- `client_mode` (number) - mode field of the request: 3, or 0 for an NTPv1 request
 - `bytes_received` (number) - size of the received datagram; > 48 means extension fields or an
   authentication MAC, which are ignored
 
@@ -166,7 +182,8 @@ Parameters (all optional except where noted):
 - `reference_id` - 4-char identifier: "LOCL", "GPS.", "PPS.", "ATOM", or IP (default: "")
 - `reference_timestamp` - When clock was last set (default: current_time)
 - `origin_timestamp` - leave unset; the server copies the client's transmit time from the request
-- `receive_timestamp` - When server received request (default: current_time)
+- `receive_timestamp` - When server received request (default, and `"current_time"`: the
+  moment the datagram arrived, taken before the model is asked)
 - `transmit_timestamp` - When server sends response (default: current_time)
 
 **Note**: leave `origin_timestamp` unset — the server writes the correct value.
@@ -220,8 +237,9 @@ Don't send any response.
 
 ### Connection Lifecycle
 
-1. **Request Received**: UDP datagram on port 123
-2. **Parse**: Extract client's transmit timestamp (bytes 40-47)
+1. **Request Received**: UDP datagram on port 123; its arrival time is the receive timestamp
+2. **Validate and parse**: `parse_ntp_request` drops anything that is not a client request, and
+   reads the client's transmit timestamp (bytes 40-47)
 3. **Register**: Create ConnectionId and add to ServerInstance
 4. **Process**:
    - **Default (no operator policy)** → build the static time response directly, **no LLM call**
@@ -254,15 +272,14 @@ Fixed 48-byte packet:
 
 ### 1. NTPv1-v4 Only
 
-- Accepts any version in requests and answers in the same version (default 4)
+- Accepts versions 1-4 and answers in the same version; 0 and 5-7 are dropped
 - No NTPv5 support (still in draft)
-- The mode field of the request is reported to the LLM as `client_mode` but not enforced: a mode 4
-  or mode 5 packet is answered as if it were a client query, so pointing two NetGet NTP servers at
-  each other would loop
+- Only a client request (mode 3, or mode 0 at version 1) is answered; see "Which datagrams are
+  answered" above
 
 ### 2. No NTP Extensions
 
-- No extension fields beyond 48-byte basic packet
+- Extension fields and a MAC after the 48-byte header are accepted and ignored
 - No authentication (NTP extensions)
 - No autokey or symmetric key authentication
 
@@ -274,7 +291,7 @@ Fixed 48-byte packet:
 
 ### 4. Simplified Time Handling
 
-- Uses system time (SystemTime::now())
+- Uses system time (`utils::clock::SystemTime`), with the 32-bit fraction filled
 - No clock discipline algorithms
 - No tracking of time offset or drift
 - Just returns current system time with NTP formatting
@@ -285,10 +302,12 @@ Fixed 48-byte packet:
 - No broadcast mode (mode 5)
 - No NTP control messages (ntpq/ntpdc protocol)
 
-### 6. No Kiss-of-Death
+### 6. No rate limiting
 
-- Doesn't send Kiss-of-Death (KoD) packets to rate-limit clients
-- No rate limiting or denial-of-service protection
+- A Kiss-o'-Death is sent only when the model fails ("Failure behaviour"), never to rate-limit a
+  client
+- No per-client rate limiting. A reply the server builds (the time response, the KoD) is 48 bytes,
+  never larger than the request it answers; a model's raw `send_ntp_response` packet may be longer
 
 ## Example Prompts
 
@@ -435,37 +454,23 @@ The error text never reaches the wire: an NTP reply is 48 fixed binary bytes wit
 field, so there is nothing to leak into. `WireFailure::classify` is used only to put
 `category=overloaded` / `category=unavailable` in the log.
 
-Covered by `tests/server/ntp/llm_failure_test.rs` (decodes all 48 bytes by hand) and
+Covered by `tests/server/ntp/llm_failure_test.rs` (decodes LI, version, mode, stratum, kiss code, origin and
+transmit by hand, and runs the pcap oracle) and
 `tests/server/ntp/decision_tag_test.rs` (asserts the tag on the failure path).
 
-## Why there is only one client, and why that is not laziness
+## Two clients
 
-`rsntp` is the third-party peer, and it is a real one: not `#[ignore]`d, not skip-gated, and it
-must **succeed**, validating the origin-timestamp echo, the mode and the leap indicator.
+`rsntp` (Rust, compiled into the test binary, `test.rs`) and `ntplib` (pure Python,
+`ntplib_client_test.rs`, run as `python3 -I tests/server/ntp/ntplib_client.py`) are the two
+independent peers. Neither shares a line with the other or with the server's hand-built packet,
+and neither is `#[ignore]`d or skip-gated: ntplib's test fails when the module is missing.
 
-A second client is blocked by the tooling, not by effort. The reference clients are `sntp` and
-`ntpdate` (ntp 4.2.8, both installed on this machine), and **neither accepts a port**:
+ntplib is the one that measures. It computes the offset `((T2 - T1) + (T3 - T4)) / 2` from the
+four timestamps, which caught two defects every byte-level assertion had passed: the receive
+timestamp T2 was read when the reply was built, after the model answered, so the offset was half
+the model's latency; and every timestamp had a zero fraction. The test makes the model take two
+seconds and requires an offset under half a second and a non-zero fraction.
 
-```
-$ sntp -t 2 '127.0.0.1:12345'
-127.0.0.1:12345 lookup error nodename nor servname provided, or not known
-
-$ ntpdate -q '127.0.0.1:12345'
-Error resolving 127.0.0.1:12345: nodename nor servname provided, or not known (8)
-```
-
-`sntp`'s usage line is `sntp [ -<flag> [<val>] ] [hostname-or-IP ...]` with no `-p`, and
-`ntpdate`'s `[-46bBdqsuv] [-a key#] [-e delay] [-k file] [-p samples] [-o version#] [-t timeo]`
-uses `-p` for the sample count. Both take the bare address and go to port 123.
-
-A test binds an ephemeral port, so aiming either at it means running the server on 123 as root.
-**This is the same shape as `dhcp`**, whose metadata records that dhclient and ipconfig bind
-UDP/68, need root, and cannot target an ephemeral loopback port — and it is why `dhcp` is not
-Beta at all. NTP differs only in having one client that *can* be aimed.
-
-If someone wants to close it: a privileged test that binds 123 would do it, and so would any
-SNTP client that takes a port. Do not close it by pointing a hand-written decoder at the server
-and calling that a second implementation — the project CLAUDE.md names that case explicitly
-(`usb/serial`, `usb/smartcard`, `dhcp`, `torrent_tracker` before aria2c), and it is an
-independent reading of the spec rather than an independent implementation.
-
+The reference C clients cannot be used. `sntp` and `ntpdate` (ntp 4.2.8) **accept no port** —
+both reject `127.0.0.1:12345` as an unresolvable name, and both go to 123 — so aiming either at a
+test's ephemeral port means running the server on 123 as root, the same shape as `dhcp`.

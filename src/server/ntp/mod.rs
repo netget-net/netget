@@ -18,6 +18,78 @@ use crate::server::NtpProtocol;
 use crate::state::app_state::AppState;
 use actions::NTP_REQUEST_EVENT;
 
+/// The NTP header every request must carry: an NTP packet is at least these 48 bytes.
+pub const NTP_HEADER_LEN: usize = 48;
+
+/// The request mode a server answers (RFC 5905 §3: mode 3 is "client").
+const MODE_CLIENT: u8 = 3;
+
+/// What the server read out of one request datagram.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NtpRequest {
+    /// The version the client used, 1-4. The reply is sent in the same one.
+    pub version: u8,
+    /// The request's mode: 3, or 0 from an NTPv1 client.
+    pub mode: u8,
+    /// The client's transmit timestamp (bytes 40-47), which the reply must carry back verbatim
+    /// as its origin timestamp.
+    pub transmit_timestamp: u64,
+}
+
+/// Why a datagram is dropped without a reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NtpRefusal {
+    /// Shorter than the 48-byte header. Answering one is a free amplifier: a one-byte datagram
+    /// with a forged source address drew a 48-byte reply at the victim.
+    TooShort { len: usize },
+    /// Version 0 or 5-7, which no NTP specification defines.
+    UnsupportedVersion { version: u8 },
+    /// Any mode but a client request — symmetric (1, 2), server (4), broadcast (5), control (6)
+    /// or private (7). A server reply answered as a request is how two servers pointed at each
+    /// other ping-pong forever, and a mode 6/7 packet is the classic NTP reflection vector.
+    NotAClientRequest { mode: u8 },
+}
+
+impl NtpRefusal {
+    /// The `decision=` token the drop is logged under.
+    pub fn decision(&self) -> &'static str {
+        match self {
+            NtpRefusal::TooShort { .. } => "dropped_short_datagram",
+            NtpRefusal::UnsupportedVersion { .. } => "dropped_unsupported_version",
+            NtpRefusal::NotAClientRequest { .. } => "dropped_not_a_client_request",
+        }
+    }
+}
+
+/// Decide whether a datagram is an NTP client request this server answers, and read it.
+///
+/// Pure and public so `fuzz/fuzz_targets/ntp_packet.rs` drives the same decision the socket
+/// loop makes. Only the 48-byte header is read; extension fields and a MAC after it are
+/// ignored (nothing here interprets them).
+pub fn parse_ntp_request(datagram: &[u8]) -> Result<NtpRequest, NtpRefusal> {
+    if datagram.len() < NTP_HEADER_LEN {
+        return Err(NtpRefusal::TooShort {
+            len: datagram.len(),
+        });
+    }
+    let version = (datagram[0] >> 3) & 0x07;
+    let mode = datagram[0] & 0x07;
+    if !(1..=4).contains(&version) {
+        return Err(NtpRefusal::UnsupportedVersion { version });
+    }
+    // NTPv1 (RFC 1059) predates the mode field: its requests carry 0 there.
+    if !(mode == MODE_CLIENT || (version == 1 && mode == 0)) {
+        return Err(NtpRefusal::NotAClientRequest { mode });
+    }
+    let mut transmit = [0u8; 8];
+    transmit.copy_from_slice(&datagram[40..48]);
+    Ok(NtpRequest {
+        version,
+        mode,
+        transmit_timestamp: u64::from_be_bytes(transmit),
+    })
+}
+
 /// NTP server that forwards requests to LLM
 pub struct NtpServer;
 
@@ -44,7 +116,28 @@ impl NtpServer {
             loop {
                 match socket.recv_from(&mut buffer).await {
                     Ok((n, peer_addr)) => {
+                        // T2, read before anything else happens to this datagram: the reply's
+                        // receive timestamp is when the request arrived, not when the answer
+                        // was built.
+                        let arrived_at = actions::ntp_timestamp_now();
                         let data = buffer[..n].to_vec();
+
+                        let request = match parse_ntp_request(&data) {
+                            Ok(request) => request,
+                            Err(refusal) => {
+                                // Nothing is registered and nothing is sent. FileOnly: a
+                                // flood of junk must not flood the operator's screen.
+                                Log::new(Some(&status_tx)).debug(format!(
+                                    "NTP datagram from {} ({} bytes) dropped unanswered \
+                                     decision={}: {:?}",
+                                    peer_addr,
+                                    n,
+                                    refusal.decision(),
+                                    refusal
+                                ));
+                                continue;
+                            }
+                        };
                         let connection_id =
                             ConnectionId::new(app_state.get_next_unified_id().await);
 
@@ -98,45 +191,24 @@ impl NtpServer {
                                     .unwrap()
                                     .as_secs();
 
-                                // Version (bits 5-3) and mode (bits 2-0) of the request. The
-                                // reply must come back in the client's own version.
-                                let (client_version, client_mode) = match data.first() {
-                                    Some(b) => ((b >> 3) & 0x07, b & 0x07),
-                                    None => (4, 3),
-                                };
-
-                                // Parse client's transmit timestamp from request (bytes 40-47).
-                                // RFC 5905 requires this to come back verbatim as the reply's
-                                // origin timestamp; the client uses it to match the response to
-                                // its request and rejects anything else.
-                                let (client_transmit_unix, client_transmit_ntp) = if data.len()
-                                    >= 48
-                                {
-                                    let seconds = u32::from_be_bytes([
-                                        data[40], data[41], data[42], data[43],
-                                    ]) as u64;
-                                    let fraction = u32::from_be_bytes([
-                                        data[44], data[45], data[46], data[47],
-                                    ]) as u64;
-                                    let ntp_timestamp = (seconds << 32) | fraction; // Full 64-bit NTP timestamp
-
-                                    // Convert seconds part to Unix timestamp for the LLM prompt
-                                    let unix_ts = if seconds > 2_208_988_800 {
-                                        Some(seconds - 2_208_988_800)
-                                    } else {
-                                        None
-                                    };
-
-                                    (unix_ts, Some(ntp_timestamp))
-                                } else {
-                                    (None, None)
-                                };
+                                // The reply must come back in the client's own version, and
+                                // RFC 5905 requires the client's transmit timestamp to come
+                                // back verbatim as the reply's origin timestamp; the client
+                                // uses it to match the response to its request and rejects
+                                // anything else.
+                                let client_version = request.version;
+                                let client_mode = request.mode;
+                                let client_transmit_ntp = Some(request.transmit_timestamp);
+                                // The seconds part as a Unix timestamp, for the prompt only.
+                                let client_transmit_unix =
+                                    (request.transmit_timestamp >> 32).checked_sub(2_208_988_800);
 
                                 // One protocol instance per request, carrying that request's
-                                // origin timestamp and version, so overlapping requests cannot
-                                // pick up each other's values.
+                                // origin timestamp, version and arrival time, so overlapping
+                                // requests cannot pick up each other's values.
                                 let protocol =
-                                    NtpProtocol::for_request(client_transmit_ntp, client_version);
+                                    NtpProtocol::for_request(client_transmit_ntp, client_version)
+                                        .received_at(arrived_at);
 
                                 // Create NTP request event
                                 let mut event_data = serde_json::json!({
@@ -394,13 +466,6 @@ async fn operator_wants_dynamic(
         .unwrap_or(false)
 }
 
-/// Build and send the mechanical NTP time response with no LLM involvement: stratum 2, LOCL
-/// reference clock, current-time timestamps. The per-request `protocol` echoes the client's
-/// transmit timestamp as the origin and answers in the client's own version.
-///
-/// `decision` is the token this send is recorded under — `static_default` when no model was
-/// consulted, `static_default_llm_error` when one was and it failed — so the two can never be
-/// conflated in the log.
 /// Answer a request the backend could not decide with a Kiss-o'-Death (RFC 5905 §7.4).
 ///
 /// This is NTP's fail-closed reply. A KoD carries stratum 0 and LI 3, so a client discards
