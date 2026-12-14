@@ -2122,6 +2122,77 @@ write("websocket_session", "rsv1_on_continuation",
 write("websocket_session", "unmasked_frame",
       ws_head() + bytes([0x81, 0x05]) + b"hello")
 
+# --- SCEP: pkiMessages, and the nesting scep::message::MAX_DEPTH bounds -------------
+# A PKCSReq exactly as certnanny sscep 0.10.0 sends it (`sscep enroll ... -m req.p7` against a
+# NetGet SCEP server, then `openssl pkcs7 -outform DER`): AES-256 envelope, SHA-256 signature,
+# and a self-signed signer certificate whose serial is 32 octets of sscep's transaction ID,
+# which RustCrypto's RFC 5280 profile refuses (why `message::PeerCertificate` exists).
+import base64
+SSCEP_PKCSREQ = base64.b64decode(
+    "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"
+    "XM0="
+)
+write("scep_message", "sscep_pkcsreq", SSCEP_PKCSREQ)
+
+
+def der_nested(levels, inner=b""):
+    out = inner
+    for _ in range(levels):
+        out = tlv(0x30, out)
+    return out
+
+
+SIGNED_DATA_OID = tlv(0x06, bytes([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02]))
+write("scep_message", "at_depth_limit", der_nested(32))
+write("scep_message", "past_depth_limit", der_nested(33))
+# 20 000 levels (about 80 KB, under libFuzzer's 1 MiB inference cap): bare, and where a
+# requester can put it, as the content of a ContentInfo(SignedData).
+write("scep_message", "depth_bomb", der_nested(20000))
+write("scep_message", "signed_data_depth_bomb",
+      tlv(0x30, SIGNED_DATA_OID + tlv(0xA0, der_nested(20000))))
+# The lying axis: a length past the end, an indefinite length, a five-octet length, and one
+# byte over MAX_MESSAGE_BYTES (64 KiB).
+write("scep_message", "length_past_end", b"\x30\x84\x7f\xff\xff\xff\x02\x01\x00")
+write("scep_message", "indefinite_length", b"\x30\x80\x02\x01\x00\x00\x00")
+write("scep_message", "five_octet_length", b"\x30\x85\x00\x00\x00\x00\x03\x02\x01\x00")
+write("scep_message", "one_over_max", b"\x04\x83\x01\x00\x00" + b"\x00" * (65536 - 4))
+
 total = sum(len(files) for _, _, files in os.walk(CORPUS))
 print("seeded %d corpus files across %d targets" %
       (total, len(os.listdir(CORPUS))))

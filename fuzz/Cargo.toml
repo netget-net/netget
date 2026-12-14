@@ -533,3 +533,10 @@ path = "fuzz_targets/websocket_session.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "scep_message"
+path = "fuzz_targets/scep_message.rs"
+test = false
+doc = false
+bench = false
