@@ -4,8 +4,11 @@ HTTP/1.1 server built on hyper v1.0. Hyper owns the protocol (parsing,
 keep-alive, chunked *request* decoding, connection management); the LLM owns one
 thing only — the response status, headers and text body.
 
-**State**: Beta — human-reviewed, verified against real clients (`curl`,
-`reqwest`). **Privilege**: declares `PrivilegedPort(80)`; the preflight check
+**State**: Beta — human-reviewed, verified against two independent real clients, `curl`
+(libcurl's own parser) and Python's `http.client` (the standard library's), over every verb
+the server implements, TLS and the h2c upgrade (`tests/server/http/verbs_real_client_test.rs`).
+`reqwest` also drives the mocked suite, but it is hyper at both ends and counts for nothing.
+**Privilege**: declares `PrivilegedPort(80)`; the preflight check
 fires only when the requested port is actually below 1024.
 **RFC**: 7230-7235.
 
@@ -42,10 +45,15 @@ There are no async actions: HTTP is purely reactive.
   design: action parameters must not carry encoded bytes.
 - **Non-UTF-8 request bodies are lossy.** The raw bytes are not exposed to the
   model in any form; `body_is_binary` tells it the text is not the real payload.
-- **Request bodies are fully buffered**, bounded by
-  `http_common::MAX_REQUEST_BODY_BYTES` (8 MiB), before the LLM call. A larger body is
-  refused with `413` and costs no LLM call — it is refused rather than truncated,
-  because a truncated body is indistinguishable from a complete one to the model.
+- **Request bodies are fully buffered**, bounded by `http::MAX_BODY_BYTES` (2 MiB), before
+  the LLM call. A larger body is refused with `413` and costs no LLM call — it is refused
+  rather than truncated, because a truncated body is indistinguishable from a complete one to
+  the model. The number is set by the shared JSON budget every event must fit
+  (`MAX_INTERPOLATION_BYTES`, 8 MiB): a non-UTF-8 body reaches the event as U+FFFD at three
+  bytes a byte, so a body over a third of the budget can make an event no call accepts, and
+  the request fails closed `500` instead. A `const` assertion beside the bound fails the build
+  if the two numbers cross. The shared `http_common::MAX_REQUEST_BODY_BYTES` (8 MiB), which
+  other HTTP-family servers still use, is the whole budget and has this defect.
 - `Content-Length` and `Date` are set by hyper; setting them in `headers` is
   ignored or harmful. Header names/values that are not legal HTTP (e.g.
   containing CR/LF) are dropped rather than injected.
@@ -64,9 +72,10 @@ notes below it are the parts that are easy to get wrong.
 | Model's action was refused by the executor, no `default_response` | `500`, body = category | ERROR `decision=fail_closed_bad_action` |
 | Backend saturated | `503` + `Retry-After: 1`, body = category | ERROR `decision=fail_closed_llm_overloaded` |
 | Backend failed | `500`, body = category | ERROR `decision=fail_closed_llm_error` |
-| Body over `MAX_REQUEST_BODY_BYTES` | `413`, no LLM call | `decision=refused_body_too_large` |
+| Body over `MAX_BODY_BYTES` | `413`, no LLM call | `decision=refused_body_too_large` |
 | Refused by `request_filter` | `filtered_response` (default 404), no LLM call | INFO `decision=refused_by_filter` |
-| `h2c` upgrade without `HTTP2-Settings`, or with `http2` off | `400` / `501`, no LLM call | `decision=protocol_error` |
+| `h2c` upgrade without `HTTP2-Settings` | `400`, no LLM call | `decision=protocol_error` |
+| `h2c` upgrade on a request with a body, or headers over one HTTP/2 frame | the upgrade is declined; answered over HTTP/1.1 as any request | INFO `declined` |
 
 - **The peer gets a category, never the error text** (`crate::utils::WireFailure`). Overload
   becomes `503` + `Retry-After` rather than `500` so a client backs off instead of recording a
@@ -128,21 +137,25 @@ and `build_error_response` writes one `Log` ERROR line carrying the tag and the 
   no LLM call.
 - `h2c` upgrade: an `Upgrade: h2c` request with an `HTTP2-Settings` header gets
   `101 Switching Protocols` and the connection is handed to
-  `http2::h2_server::handle_h2_request` (feature-gated on `http2`; without it the
-  server answers `501`). The request filter is carried across the upgrade, and the
-  handshake uses `http2::h2_server::bounded_h2_builder()` and a per-connection
+  `http2::h2_server::handle_h2_request`. The request filter is carried across the upgrade,
+  and the handshake uses `http2::h2_server::bounded_h2_builder()` and a per-connection
   `BodyBudget`, so an upgraded connection advertises and enforces the same stream limit,
   windows, frame and header-list sizes and body budget as a prior-knowledge one.
-- **Known defect: the upgraded request itself is never answered.** RFC 7540 §3.2 makes the
-  request that carried `Upgrade: h2c` stream 1 of the new connection, half-closed from the
-  client, to be answered over HTTP/2. The upgraded socket is handed to a fresh `h2` server
-  handshake that knows nothing of stream 1, so a client that follows the RFC — curl
-  `--http2` against `http://` — has its WINDOW_UPDATE on stream 1 answered with
-  GOAWAY(PROTOCOL_ERROR) and gets no response. Seen with curl 8.22 in
-  `tests/server/http2/stream_bounds_test.rs`, which asserts only the SETTINGS for that reason.
-  Fixing it means answering the HTTP/1.1 request as stream 1; no method on `h2` 0.4's
-  `server::Builder` or `Connection` adopts a stream opened by an upgrade, so it needs either
-  that or a different framing layer.
+- **The upgrade request is answered as stream 1** (RFC 7540 §3.2). `h2` 0.4 has no way to
+  adopt a stream opened by an upgrade, so `h2c_stream_one` re-encodes the HTTP/1.1 request as
+  an HTTP/2 HEADERS frame on stream 1 (END_STREAM | END_HEADERS, every header an HPACK
+  literal without indexing, so no dynamic table state is assumed), and `h2c_with_stream_one`
+  reads the client's preface and first SETTINGS frame off the upgraded socket and hands the
+  `h2` server those bytes followed by the replayed frame. To `h2` the client simply opened
+  stream 1 itself. Hop-by-hop headers (`Connection` and the headers it names, `Upgrade`,
+  `HTTP2-Settings`, `Keep-Alive`, `Proxy-Connection`, `Transfer-Encoding`, `TE` other than
+  `trailers`) are dropped and `Host` becomes `:authority`, as RFC 9113 §8.2.2 requires.
+  A request with a body, or a header block over the 16 384-byte minimum frame size, cannot be
+  replayed in one frame without more machinery, so that upgrade is **declined** and the
+  request answered over HTTP/1.1, which the RFC allows and every client offering h2c handles.
+  `tests/server/http/verbs_real_client_test.rs` has curl `--http2` against `http://` print the
+  HTTP version it completed over and requires `2`; before this, curl's WINDOW_UPDATE on
+  stream 1 drew GOAWAY(PROTOCOL_ERROR) and the request was never answered.
 
 ### Connection state
 
@@ -217,14 +230,30 @@ problems are logged at `error!` and pushed to the status stream as
   `default_response` configured a silent model gets that response, tagged
   `decision=model_silent fallback=default_response`.
 - `tests/server/http/e2e_scheduled_tasks_test.rs` — scheduled-task coverage.
+- `tests/server/http/real_client_test.rs` — `curl` and Python's `http.client` read a GET.
+- `tests/server/http/verbs_real_client_test.rs` — both clients over every verb (GET with a
+  query on a kept-alive connection, HEAD, POST, chunked POST, PUT `204`, DELETE, `404`), TLS
+  with the generated certificate, and the h2c upgrade answered over HTTP/2. Every cleartext
+  session crosses `recording_relay` and is judged by the pcap oracle
+  (`PcapOracle::tcp("http").require_named("http")`). Model-free (a Python script handler).
+- `tests/server/http/body_bound_test.rs` — a non-UTF-8 body of exactly `MAX_BODY_BYTES` reaches
+  the handler whole and in time; one byte more is `413`.
+- `tests/server/http/connection_bounds_test.rs` — the first-byte and idle deadlines and
+  `MAX_CONNECTIONS`, from the wire.
 - `tests/http_request_filter_test.rs` — pure filter unit tests.
+- `fuzz/fuzz_targets/http_request.rs` — the vendored hyper's HTTP/1 server over arbitrary
+  bytes, through `extract_request_data`, `request_event_data` and `h2c_stream_one`, with
+  every frame `h2c_stream_one` builds checked for its length, type, flags and stream. The one
+  recursive parse on the inbound path is `extract_request_data`'s `serde_json` pretty-print of
+  a UTF-8 body for its trace line, bounded only by serde_json's 128-level recursion limit; the
+  corpus carries a 100 000-deep JSON body for it.
 
 ```bash
-./cargo-isolated.sh test --no-default-features --features http \
-    --test server -- server::http::test --test-threads=100
+./cargo-isolated.sh test --test server -- server::http:: --test-threads=100
 ```
 
-**Gaps**: no test covers TLS/HTTPS, the h2c upgrade path, the request filter
+**Gaps**: TLS is checked by both clients but not by the pcap oracle (the oracle reads
+cleartext); no test covers the request filter
 end-to-end through a running server (only the pure unit tests), a non-UTF-8
 request body, a model response with an invalid status/header, or the `503` +
 `Retry-After` branch specifically (the mock's HTTP 500 classifies as `Unavailable`,
@@ -303,7 +332,7 @@ each live beside them in `src/server/http/mod.rs`.
 |---|---|---|
 | `FIRST_BYTE_READ_TIMEOUT` | 30s | HTTP is client-speaks-first, so a peer that has completed the handshake and sent no byte has asked nothing and negotiated nothing — the state carries no protocol yet, which is why this number is the same across netget's HTTP family. Apache's `mod_reqtimeout` gives the request header 20s and nginx's `client_header_timeout` 60s. Enforced with `TcpStream::peek` before the socket reaches hyper, so the request line is still there afterwards. |
 | `IDLE_BETWEEN_REQUESTS_TIMEOUT` | 75s | nginx's `keepalive_timeout` default — the number the deployed web is tuned against, and the right one here because this server's clients are whatever the operator points at it, with no pooling discipline of their own to argue for more. Apache's `KeepAliveTimeout` of 5s is the other end of the range and is tuned for a front-end serving far more connections than this one admits. |
-| `MAX_CONNECTIONS` | 128 | Below the shared `DEFAULT_MAX_CONNECTIONS` of 256 on purpose: each admitted connection may buffer one body of up to 8 MiB, the largest per-connection cost in netget's HTTP family, and the cap is what turns that per-connection bound into a total one. 128 holds the worst case to the same ~1 GiB ceiling the smaller-bodied servers reach at 256. Refusal: **HTTP/1.1 `503 Service Unavailable` with `Retry-After`**, written straight onto the socket — the peer has sent no request line for hyper to answer — and logged `decision=fail_closed_connection_cap`. Fixed bytes, so nothing derived from an error can reach the wire. |
+| `MAX_CONNECTIONS` | 128 | Below the shared `DEFAULT_MAX_CONNECTIONS` of 256 on purpose: each admitted connection may buffer one body of up to `MAX_BODY_BYTES`, or after an `h2c` upgrade the 8 MiB HTTP/2 connection budget, the largest per-connection cost in netget's HTTP family, and the cap is what turns that per-connection bound into a total one. 128 holds the worst case to the same ~1 GiB ceiling the smaller-bodied servers reach at 256. Refusal: **HTTP/1.1 `503 Service Unavailable` with `Retry-After`**, written straight onto the socket — the peer has sent no request line for hyper to answer — and logged `decision=fail_closed_connection_cap`. Fixed bytes, so nothing derived from an error can reach the wire. |
 
 **NetGet's own HTTP client is *lazy*, so it is never the silent peer this bound closes:**
 `src/client/http/mod.rs` only warms its cached `reqwest::Client` at connect and opens no socket
@@ -337,9 +366,7 @@ and the connection moves to a task that outlives the HTTP/1 one, so the connecti
 upgrade would quietly hand the slot back while the peer was still on it, which is an un-cap
 reachable with one request. The upgraded connection gets its own `ConnectionActivity` and the
 same `IDLE_BETWEEN_REQUESTS_TIMEOUT` watchdog around `h2_conn.accept()`, with each spawned
-request holding the busy guard. This path is untested end to end (see **Gaps** above) beyond
-the SETTINGS curl reads from it, and a real client's request does not complete over it (see the
-known defect above).
+request holding the busy guard. `verbs_real_client_test.rs` completes a curl request over it.
 
 ## Transport faults
 

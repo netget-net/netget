@@ -32,6 +32,8 @@ Read before assuming a subsystem is sound:
 23. The 10-second idle sweep is for connectionless protocols only
 24. Per-connection tasks are tracked: what `stop_server` must end
 25. `AppState` lock contention
+26. A declared size bound the event budget cannot carry
+27. A non-interactive run never sweeps connections
 
 The order is the order they were written in; several refer to the one above or below.
 
@@ -595,3 +597,49 @@ reads it three times. Readers polling back to back cost about half what they did
 driven traffic never comes near the ceiling: one model call per event is far slower than
 the lock. **Prefer `with_server` over `with_server_mut` for reads**, and keep anything a
 protocol does per message off the write lock.
+
+## 26. A declared size bound the event budget cannot carry
+
+**A bound is only real if a payload at the bound can be answered.** Every event, from the
+model, a script or a static rule, must fit the shared JSON budget
+(`scripting::event_handler::MAX_INTERPOLATION_BYTES`, 8 MiB, counted over string bytes plus
+per-node overhead). An event that does not fit fails closed before any handler runs:
+
+- `call_llm` and `event_handler_executor` refuse it with "event exceeds the shared JSON budget";
+- the protocol then answers its failure path, a `500` for HTTP and a FIN for raw TCP.
+
+So a protocol whose declared `max_inbound_bytes` is 8 MiB admits payloads it then refuses at the
+answer, and its `bound + 1` test passes while the bound itself never completes. It is worse
+when the event carries the payload in a form larger than its bytes:
+
+- hex doubles it;
+- `String::from_utf8_lossy` triples a non-UTF-8 byte (U+FFFD is three bytes);
+- the same text in several fields counts several times.
+
+Found in December 2026 by testing the bound itself with a binary payload. `tcp`'s 8 MiB queue
+answered with a FIN, and `http`'s 8 MiB body with a `500`. Both bounds are now set from the
+budget, each with a `const` assertion beside it (`tcp::MAX_QUEUED_BYTES`,
+`http::MAX_BODY_BYTES`).
+
+**Still open.** The shared `http_common::MAX_REQUEST_BODY_BYTES` (8 MiB) is the whole budget.
+It is used by `pypi`, `http2`'s connection budget and the other `extract_request_data`
+callers. `couchdb` and `maven` declare their own 8 MiB copies. Each one whose event carries the
+body has this defect until its bound is set the same way. When you test a size bound, send
+the payload that makes the largest event (binary, not ASCII), at exactly the bound.
+
+## 27. A non-interactive run never sweeps connections
+
+`AppState::cleanup_closed_connections` and `cleanup_old_connections` are ticked only by the
+dashboard's event loop (`src/tui/event_loop.rs`) and the MCP loop (`src/mcp_stdio/tools.rs`).
+`netget --server …` and the other non-interactive runs (`src/cli/non_interactive.rs`) tick
+neither. Two consequences:
+
+- closed rows stay in `AppState` for the life of the process;
+- a connectionless server's per-datagram rows are never evicted.
+
+`udp` bounds its own rows (`udp::MAX_TRACKED_DATAGRAMS`, the oldest removed first) for this
+reason. Every other connectionless or high-churn server still grows one row per peer or
+datagram in a non-interactive run.
+
+**Not yet decided:** whether the non-interactive runner should tick the same sweeps. That is
+shared plumbing, and the answer belongs in `src/cli/`.

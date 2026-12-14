@@ -11,8 +11,8 @@
 //! `tests/helpers/http_bounds.rs`; this file supplies only what is specific to HTTP.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features http \
-//!       --test server -- server::http::connection_bounds_test --test-threads=100
+//!   ./cargo-isolated.sh test --test server -- server::http::connection_bounds_test \
+//!       --test-threads=100
 
 mod http_connection_bounds {
     use crate::helpers::http_bounds::{

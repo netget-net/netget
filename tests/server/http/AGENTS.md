@@ -6,6 +6,25 @@ Tests the HTTP server implementation with comprehensive coverage of HTTP feature
 codes, JSON APIs, and error handling. Validates that the LLM can generate correct HTTP responses for various web
 application scenarios.
 
+## Model-free files: real clients, bounds
+
+These start the server in-process with a script or static handler and use no model call.
+
+| File | What it pins |
+|---|---|
+| `real_client_test.rs` | `curl` and Python's `http.client` read a GET |
+| `verbs_real_client_test.rs` | both clients over every verb the server implements — GET with a query and two requests on one kept-alive connection, HEAD (`Content-Length` and no body, then the connection reused), POST, chunked POST (curl only), PUT `204`, DELETE, `404` — plus TLS with the generated certificate and the h2c upgrade answered as HTTP/2 stream 1 (curl reports `http_version` 2). Every cleartext session goes through `recording_relay` and `PcapOracle::tcp("http").require_named("http")` |
+| `body_bound_test.rs` | a body of exactly `http::MAX_BODY_BYTES` of non-UTF-8 bytes (the largest event a body at the bound makes) reaches the handler whole within 20 s; one byte more is `413` |
+| `connection_bounds_test.rs` | the first-byte and idle deadlines and `MAX_CONNECTIONS`, through `tests/helpers/http_bounds.rs` |
+
+**curl and `http.client` are the independent clients.** `reqwest`, which drives the mocked
+suite below, is hyper — the library the server is built on — so it cannot disagree with the
+server's framing and counts for nothing as evidence. Both real clients are required, and
+`tshark` for the oracle; a missing one fails the test with its install line, never skips.
+
+Each bound and fix these files pin was checked by removing it and watching the test fail: the
+body cap, and the h2c stream-1 replay.
+
 ## Test Strategy
 
 - **Isolated test servers**: Each test spawns a separate NetGet instance with specific instructions
@@ -47,14 +66,10 @@ guideline is acceptable for such a fundamental protocol.
 
 ## Scripting Usage
 
-❌ **Scripting Disabled** - Action-based responses only
-
-**Rationale**: HTTP tests use diverse prompts testing different features. Action-based responses provide flexibility for
-the LLM to interpret varied instructions (routing, headers, status codes, etc.). Scripting would require more complex
-setup for each test scenario.
-
-**Future Consideration**: Scripting could be valuable for high-throughput HTTP tests (e.g., load testing) where the same
-endpoints are hit repeatedly. Current tests focus on functionality breadth, not throughput.
+The mocked suite (`test.rs`, `failure_semantics_test.rs`, `decision_tag_test.rs`) uses
+action-based responses, because what it tests is how the server treats the model's answer.
+The real-client files use a Python script handler, because what they test is the wire, and a
+script answers every verb deterministically with no model call.
 
 ## Client Library
 
@@ -72,7 +87,9 @@ endpoints are hit repeatedly. Current tests focus on functionality breadth, not 
 2. Excellent async/await support with Tokio
 3. Built-in JSON serialization/deserialization
 4. Convenient header and redirect handling
-5. Same underlying hyper library as server (protocol correctness)
+
+It is the same hyper the server runs, which is why it proves nothing about the wire; the
+real-client files above carry that evidence.
 
 ## Expected Runtime
 
@@ -189,7 +206,7 @@ backend failure.
 - `test_http_failure_body_is_a_category_on_post_too` — the same through a body-carrying
   method.
 - `test_http_refuses_an_oversized_request_body` — a body one byte over
-  `http_common::MAX_REQUEST_BODY_BYTES` (8 MiB) is answered **413**, and `expect_calls(1)`
+  `http::MAX_BODY_BYTES` (2 MiB) is answered **413**, and `expect_calls(1)`
   on the startup rule proves it cost **no** LLM call: had the request reached the model,
   the unmatched event would be a second recorded call and `verify_mocks` would fail.
 
@@ -241,14 +258,7 @@ interpret "log to file" differently (e.g., log to stderr, use notify_operator, e
 
 **Future Improvement**: Make logging requirements more explicit in prompt.
 
-### 4. No Connection Cleanup Validation
-
-Tests don't verify that HTTP connections are properly closed. They just stop the server process, which forcibly closes
-all connections.
-
-**Future Improvement**: Add test for Connection: close header handling.
-
-### 5. No Request Body Validation for GET
+### 4. No Request Body Validation for GET
 
 Tests don't verify that GET requests have empty bodies (best practice). LLM might accidentally set a body on GET
 responses.
@@ -298,21 +308,15 @@ Default 10-second timeout per request provides good balance:
 
 ### Test Coverage Gaps
 
-1. **Large request bodies**: covered by `test_http_refuses_an_oversized_request_body` for
-   the *refusal* path only — there is no test of a large body the server accepts
-2. **Chunked encoding**: No tests for chunked transfer encoding
-3. **Keep-alive**: No tests verifying multiple requests on same TCP connection
-4. **Concurrent requests**: No tests for multiple simultaneous clients
-5. **Binary responses**: No tests for image/file downloads
-6. **Query parameters**: No tests for URL query string parsing
-7. **Request headers**: No tests verifying LLM sees all request headers
-8. **WebSocket upgrade**: No tests for Upgrade header (out of scope)
-9. **HTTP/2**: not tested from *this* suite — HTTP/2 is implemented
-   (`src/server/http2/`) and has its own tests in `tests/server/http2/`. The h2c upgrade
-   path in `src/server/http/mod.rs` is what nothing covers.
-10. **HTTPS/TLS**: no tests here. TLS *is* implemented (`tls_enabled` and the rest of
-    `tls_cert_manager`'s startup parameters); it is the coverage that is missing, not the
-    feature.
+1. **Concurrent requests**: only `connection_bounds_test.rs`'s cap; nothing measures many
+   simultaneous model calls
+2. **Binary responses**: No tests for image/file downloads
+3. **Request headers**: No tests verifying the model sees all request headers
+4. **WebSocket upgrade**: No tests for Upgrade header (out of scope)
+5. **h2c with a body**: an upgrade request with a body is declined and answered over
+   HTTP/1.1; no test sends one (curl only offers h2c on bodiless requests)
+6. **TLS on the wire**: both clients complete TLS sessions, but the pcap oracle reads only the
+   cleartext ones
 
 ### Consolidation Opportunity
 
@@ -358,23 +362,6 @@ GET /redirect → 301 Location: /home
 6. **Compression**: Accept-Encoding: gzip, Content-Encoding: gzip
 7. **Authentication**: Basic auth, Bearer tokens
 8. **Cookie handling**: Set-Cookie and Cookie headers
-
-## Comparison with Other Protocol Tests
-
-| Protocol | Tests | LLM Calls | Runtime  | Rationale                                        |
-|----------|-------|-----------|----------|--------------------------------------------------|
-| TCP      | 5     | 5         | ~60s     | Core protocol, raw bytes                         |
-| UDP      | 1     | 1         | ~10s     | Minimal (protocols like DNS tested separately)   |
-| **HTTP** | **10** | **17**   | **2-3m** | **Beta protocol, comprehensive feature testing** |
-| DNS      | 2     | 2         | ~25s     | Scripting enabled, fast                          |
-| SSH      | 3     | ~8-10     | ~2m      | Authentication, shell, commands                  |
-
-HTTP has the highest LLM call count because it's:
-
-1. **Beta status** - Production-ready, needs thorough testing
-2. **Widely used** - Most common protocol for NetGet users
-3. **Feature-rich** - Methods, headers, status codes, routing, JSON, etc.
-4. **Foundation for APIs** - Many use cases depend on HTTP correctness
 
 ## References
 

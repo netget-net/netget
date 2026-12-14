@@ -269,6 +269,72 @@ in its file name but `dns`):
 grep -rln pcap_oracle tests/server/<p>/ ; grep -ln "<p>\|<decoder crate>" fuzz/fuzz_targets/*.rs
 ```
 
+### `http`, `tcp` and `udp`: the transports, and what a third-party client means for them
+
+**December 2026 pass; all three stay Beta.** The conditions are written down and most are now
+true, but the last fixes below are not yet built or run, and neither fuzz target has had its
+30-minute run. `metadata()` and the per-protocol `AGENTS.md` files say what is still open.
+
+**`tcp` and `udp` were exempt from condition 1** in `scripts/beta_evidence_table.py`. The
+argument was that the peer's kernel is the independent implementation, and a third-party client
+"would be testing tokio". The exemption is gone, because the first third-party client pointed
+at `tcp` found a defect that argument said could not exist:
+
+- `printf 'a\nb\n' | nc host port` writes, half-closes when stdin ends and reads to EOF.
+- The server treated the FIN as a hang-up and dropped every read queued behind the answer in
+  flight, so a two-line request got one reply.
+- No test written with tokio had half-closed.
+
+**What the conditions mean for a raw transport.** This is written out in
+`tests/server/{tcp,udp}/AGENTS.md`.
+
+- **Condition 1.** Two clients that share no code with the server or with each other: the
+  OpenBSD-derived `nc` and Nmap's `ncat` (on `nsock`). Each brings its own stream discipline:
+  how it splits writes, when it half-closes, whether it reads to EOF. Neither brings a codec,
+  because the byte stream is the protocol.
+- **Condition 2.** A live loopback capture of the real-client sessions, judged by Wireshark's
+  TCP analysis or UDP dissector (`LiveCapture::assert_clean_from_port`). The payload is opaque
+  to it by definition.
+- **Condition 3.** `fuzz/fuzz_targets/raw_transport.rs` drives everything either server
+  derives from peer bytes: the event renderings, and for `tcp` the `ReadQueue`, checked
+  against a model of the queue as a deque of bytes. Nothing on that path recurses, so the depth
+  bomb in its corpus is a tripwire rather than a probe.
+
+**Condition 4 found the rest.** Each defect was fixed with a test watched failing without the
+fix.
+
+- A reset `tcp` connection stayed `Active` for the life of the server.
+- A peer that stops reading held a `tcp` connection, its task and its cap slot forever. The
+  answering task's busy marking kept the read deadlines away while its `write_all` blocked.
+  The idle bound is now also the write deadline (`decision=fail_closed_peer_not_reading`).
+- `ReadQueue` bounded bytes but not reads. One-byte segments could queue millions of reads,
+  each a model call with batching off. Draining the flat buffer it used cost the square of its
+  size.
+- `udp` added one row per datagram, and nothing removed them in a non-interactive run.
+
+The UDP receive buffer is not a bound, because no IPv4 datagram exceeds it. Only the largest
+datagram's arrival is tested.
+
+**Testing the bound itself found the declared numbers unreachable.** Both `tcp`'s 8 MiB queue
+and `http`'s 8 MiB body were refused at exactly the bound: a FIN for `tcp`, a `500` for
+`http`. Every event must fit the shared JSON budget (`MAX_INTERPOLATION_BYTES`, also 8 MiB),
+and the event carries the payload in a form larger than its bytes:
+
+- `tcp` renders binary data as hex, two characters a byte;
+- `http` turns a non-UTF-8 body into U+FFFD, three bytes a byte.
+
+`tcp` now bounds its queue at 3 MiB and `http` its body at 2 MiB (`http::MAX_BODY_BYTES`). In
+each case a `const` assertion beside the bound fails the build if the bound and the budget
+cross. The tests send binary payloads, so the event at the bound is the largest one possible.
+Every protocol that declares `http_common::MAX_REQUEST_BODY_BYTES` or its own 8 MiB bound and
+carries the payload in its event has the same defect; see `known-systemic-issues.md` §26.
+
+**For `http`, conditions 1 and 2 needed the surface widened, not new clients.** `curl` and
+Python's `http.client` drive every verb, TLS and the h2c upgrade, and the oracle judges every
+cleartext session. `reqwest` is hyper at both ends and was never evidence. Driving h2c with a
+real client showed the known defect was still live: the upgrade request was never answered.
+The request is now replayed to `h2` as a HEADERS frame on stream 1.
+
 ### Single-client candidates, and the three demotions
 
 This line used to name `whois`, `gopher`, `finger`, `dns`, `http`, `tcp`, `ntp` and `redis` as

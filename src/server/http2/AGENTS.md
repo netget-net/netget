@@ -192,7 +192,9 @@ the same stream limit on the h2c upgrade path. All four files are declared in
 ```
 
 **Gaps**: no coverage of server push, of the request filter on the HTTP/2 path, of
-`default_response`, of TLS, or of the h2c upgrade from HTTP/1.1.
+`default_response`, or of TLS. The h2c upgrade from HTTP/1.1 is covered from the `http`
+side (`tests/server/http/verbs_real_client_test.rs`) and by
+`tests/server/http2/stream_bounds_test.rs`.
 
 **On maturity**: HTTP/2 stays **Experimental**, and a push test would not change that.
 Root `AGENTS.md` lists `http2` under "evidence is only a generic HTTP client", and the

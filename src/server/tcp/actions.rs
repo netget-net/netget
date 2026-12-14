@@ -115,7 +115,14 @@ impl Protocol for TcpProtocol {
             .state(DevelopmentState::Beta)
             .implementation("Manual TCP socket handling with tokio")
             .llm_control("Full byte stream control - all sent/received data")
-            .e2e_testing("tokio::net::TcpStream")
+            .e2e_testing(
+                "nc (OpenBSD) and ncat (Nmap, on nsock) in tests/server/tcp/real_client_test.rs, \
+                 FAILING when either is missing: each writes, half-closes on stdin EOF and reads \
+                 to EOF, with text, binary and a line queued behind a slow answer at the FIN; a \
+                 live loopback capture is judged by Wireshark's TCP analysis. The byte stream is \
+                 the protocol, so a client brings its stream discipline, not a codec. tokio \
+                 sockets drive the bounds and lifecycle tests.",
+            )
             .notes("Basis for FTP, SMTP, custom protocols")
             .max_inbound_bytes(crate::server::tcp::MAX_QUEUED_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Last(

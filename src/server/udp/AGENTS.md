@@ -51,15 +51,27 @@ Each datagram is processed independently:
 Each datagram is registered as its own pseudo-connection in `AppState` with the peer as
 `remote_addr`. `ProtocolConnectionInfo` is a generic `serde_json::Value` wrapper - there is no
 `Udp` variant and no `recent_peers` list; this server passes `ProtocolConnectionInfo::empty()`.
-Nothing prunes these entries, so a busy port accumulates one connection record per datagram.
+
+The rows are bounded by `MAX_TRACKED_DATAGRAMS` (1024, `src/server/udp/mod.rs`): the accept
+loop remembers the rows it added, oldest first, and removes the oldest as it adds one past the
+bound. The dashboard and the MCP loop also sweep connectionless rows every 10 seconds, but a
+non-interactive run (`netget --server`) ticks neither, so without the bound it grew one row per
+datagram for as long as it ran — pre-authentication, from a peer that need not even be able to
+receive a reply. A datagram whose row is removed while it is being answered is still answered;
+only a `manual` rule parked on it is withdrawn. `tests/server/udp/bounds_test.rs` sends past
+the bound and checks the count holds and the oldest rows went first.
 
 ### 5. Maximum Datagram Size
 
-Buffer size is 65535 bytes (maximum UDP datagram size including headers):
+The receive buffer is 65535 bytes, which no datagram can exceed: the largest UDP payload IPv4
+carries is 65507 bytes. So this is a buffer size, not a bound a peer can cross, and there is no
+`bound + 1` to test. `tests/server/udp/bounds_test.rs` sends a 65507-byte datagram (raising
+`SO_SNDBUF`, since macOS caps `net.inet.udp.maxdgram` at 9216 by default) and checks it arrives
+whole: `data_length` is 65507.
 
 - IP MTU typically 1500 bytes, so most datagrams are much smaller
-- Large datagrams may be fragmented by network layer
-- LLM receives entire datagram (no partial reads like TCP)
+- Large datagrams are fragmented and reassembled by the network layer
+- The model sees the first 200 bytes (`PREVIEW_BYTES`) plus the full `data_length`
 
 ### 6. Dual Logging
 
@@ -143,7 +155,8 @@ for `"Hello"` and had to reconstruct the payload from decimal byte codes.
 2. **Register**: Create new `ConnectionId` and add to `ServerInstance`
 3. **Process**: Spawn async task to call LLM and generate response
 4. **Send**: Use same socket to send response via `send_to()`
-5. **Track**: Connection remains in UI until pruned
+5. **Track**: Connection remains in UI until the 10-second sweep (dashboard, MCP) or the
+   `MAX_TRACKED_DATAGRAMS` bound removes it
 
 ### Connection Data Structure
 
@@ -183,13 +196,15 @@ UDP is unreliable by nature:
 - Packets may be lost, duplicated, or reordered
 - LLM responses may never reach the client
 
-### 4. No Rate Limiting
+### 4. No Per-Peer Rate Limiting
 
-Server processes every received datagram:
+Server processes every received datagram, one task each:
 
-- No protection against UDP flood attacks
-- No throttling of LLM calls
-- Can be overwhelmed by high packet rates
+- Script and static handlers answer in-process, so a flood costs CPU, not a growing queue
+- Model calls go through the shared limiter (`src/llm/rate_limiter.rs`), which queues at most
+  `DEFAULT_MAX_QUEUED` (128) network requests and fails the rest fast as overloaded; this
+  server answers those with silence and `decision=fail_closed_llm_overloaded`
+- Nothing distinguishes one flooding peer from many honest ones: the limiter is global
 
 ### 5. `send_to_address` — fixed, and worth knowing as the shape of the bug
 
@@ -216,9 +231,6 @@ receives the payload, and the triggering peer does not.
 LLM can send only one response datagram per received datagram. No built-in support for protocols that require multiple
 responses (though the LLM could use `send_to_address` async action for additional sends).
 
-### 7. Peer Tracking Never Pruned
-
-One connection record is created per datagram and nothing removes them, so a busy port grows the AppState connection list without bound.
 
 ## Example Prompts
 
@@ -269,9 +281,8 @@ Respond with JSON: {"status": "ok", "echo": <received_data>}
 
 ### Concurrency
 
-- Unlimited concurrent datagrams (bounded by system resources)
+- One task per datagram; model calls among them are bounded by the shared LLM limiter
 - All datagrams share the same socket
-- Ollama lock serializes LLM API calls across all datagrams
 
 ### Packet Loss
 

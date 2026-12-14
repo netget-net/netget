@@ -79,7 +79,13 @@ impl Protocol for UdpProtocol {
             .state(DevelopmentState::Beta)
             .implementation("Manual UDP socket handling with tokio")
             .llm_control("Full datagram control - all sent/received data")
-            .e2e_testing("std::net::UdpSocket")
+            .e2e_testing(
+                "nc -u (OpenBSD) and ncat -u (Nmap, on nsock) in \
+                 tests/server/udp/real_client_test.rs, FAILING when either is missing: text and \
+                 binary datagrams answered to the address the client chose, every datagram the \
+                 server sent judged by Wireshark on a live loopback capture. tokio and socket2 \
+                 sockets drive the bounds tests.",
+            )
             .notes("Stateless, used by DNS/DHCP/NTP")
             .history(crate::protocol::metadata::HistoryMode::Off)
             .batching(crate::protocol::metadata::BatchingMode::Unsupported)
