@@ -229,6 +229,11 @@ which wraps `run_session`. Test: `tests/server/smtp/peer_inject_test.rs` (zero L
 - **Self-signed certificates** - Auto-generated using rcgen
 - **Customizable certificates** - LLM can specify CN, SAN, validity, organization
 - **Backward compatible** - TLS is optional, defaults to plain SMTP
+- **Handshake deadline** - a connected peer has `TLS_HANDSHAKE_TIMEOUT` (60s, overridable with
+  `tls_handshake_timeout_secs`) to complete its TLS handshake; one that does not is closed with
+  nothing written (`decision=refused_tls_timeout`), as there is no session to reply in. The
+  handshake runs before any SMTP line, so `READ_TIMEOUT` does not cover it
+  (`tests/server/smtp/tls_handshake_test.rs`, both sides)
 
 ### Enabling SMTPS
 
@@ -262,7 +267,7 @@ Use the `open_server` action with TLS options:
   10 MiB, see "Reading a message"), an idle session (`READ_TIMEOUT`, 300s, RFC 5321
   §4.5.3.2, applied to each read rather than to a whole line) and the number of connections
   (`MAX_CONNECTIONS`, 256, refused `421 4.3.2`; on an SMTPS listener refused with a close). The
-  SMTPS handshake has no deadline of its own
+  SMTPS handshake has its own deadline (`TLS_HANDSHAKE_TIMEOUT`, 60s, see "TLS Support")
 - **No relay policy of its own** - every `MAIL FROM` and `RCPT TO` is the handler's decision
 
 ### Reading is bounded, and 8-bit clean

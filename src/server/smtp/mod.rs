@@ -47,6 +47,16 @@ pub const MAX_LINE_BYTES: usize = 64 * 1024;
 #[cfg(not(target_arch = "wasm32"))]
 const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// How long an SMTPS (implicit TLS) peer has to complete its TLS handshake once connected.
+///
+/// The handshake runs before any SMTP line, so [`READ_TIMEOUT`] never sees it: without this a
+/// peer that connects to the TLS port and sends no ClientHello (or half of one) held its
+/// connection slot for as long as it kept the socket open. Sixty seconds is ample for a machine
+/// on any real network and short against a stranger filling [`MAX_CONNECTIONS`]. Overridable
+/// per server with `tls_handshake_timeout_secs`. A peer over it is closed with nothing written:
+/// there is no TLS session to send an SMTP reply in.
+pub const TLS_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Concurrent connections this server admits before it starts refusing.
 ///
 /// [`crate::server::accept_bounded::DEFAULT_MAX_CONNECTIONS`]. This is the bound
@@ -536,6 +546,7 @@ impl SmtpServer {
         status_tx: mpsc::UnboundedSender<String>,
         server_id: crate::state::ServerId,
         tls_config: Option<Arc<rustls::ServerConfig>>,
+        tls_handshake_timeout: std::time::Duration,
     ) -> Result<SocketAddr> {
         let listener =
             crate::server::socket_helpers::create_reusable_tcp_listener(listen_addr).await?;
@@ -606,7 +617,24 @@ impl SmtpServer {
                                 let _permit = permit;
                                 // Optionally perform TLS handshake
                                 if let Some(ref acceptor) = tls_acceptor_clone {
-                                    match acceptor.accept(stream).await {
+                                    let handshake = tokio::time::timeout(
+                                        tls_handshake_timeout,
+                                        acceptor.accept(stream),
+                                    )
+                                    .await;
+                                    let handshake = match handshake {
+                                        Ok(result) => result,
+                                        Err(_) => {
+                                            Log::new(Some(&status_clone)).info(format!(
+                                                "SMTPS connection {} decision=refused_tls_timeout: \
+                                                 no TLS handshake within {}s; closing",
+                                                connection_id,
+                                                tls_handshake_timeout.as_secs()
+                                            ));
+                                            return;
+                                        }
+                                    };
+                                    match handshake {
                                         Ok(tls_stream) => {
                                             Log::new(Some(&status_clone)).debug(format!(
                                                 "TLS handshake completed for connection {}",

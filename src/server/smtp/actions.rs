@@ -183,6 +183,19 @@ impl Protocol for SmtpProtocol {
                     example: json!("IT Department"),
                     default: None,
                 },
+                ParameterDefinition {
+                    name: "tls_handshake_timeout_secs".to_string(),
+                    type_hint: "number".to_string(),
+                    description: "With enable_tls: seconds a connected peer has to complete \
+                                  its TLS handshake before the server closes the connection \
+                                  with nothing written (default: 60)"
+                        .to_string(),
+                    required: false,
+                    example: json!(60),
+                    default: Some(json!(
+                        crate::server::smtp::TLS_HANDSHAKE_TIMEOUT.as_secs()
+                    )),
+                },
             ]
     }
     fn get_async_actions(&self, _state: &AppState) -> Vec<ActionDefinition> {
@@ -378,6 +391,15 @@ impl Server for SmtpProtocol {
                 None
             };
 
+            let tls_handshake_timeout = ctx
+                .startup_params
+                .as_ref()
+                .map(|p| p.get_optional_u64("tls_handshake_timeout_secs"))
+                .transpose()?
+                .flatten()
+                .map(std::time::Duration::from_secs)
+                .unwrap_or(crate::server::smtp::TLS_HANDSHAKE_TIMEOUT);
+
             SmtpServer::spawn_with_llm_actions(
                 ctx.legacy_listen_addr(),
                 ctx.llm_client,
@@ -385,6 +407,7 @@ impl Server for SmtpProtocol {
                 ctx.status_tx,
                 ctx.server_id,
                 tls_config,
+                tls_handshake_timeout,
             )
             .await
         })

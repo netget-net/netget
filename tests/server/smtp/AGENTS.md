@@ -23,6 +23,7 @@ that closes the session, and every later write dies on a broken pipe.
 | `connection_bounds_test.rs` | `MAX_CONNECTIONS`: 256 admitted, the 257th gets the `421 4.3.2` greeting byte for byte, and a slot comes back after a close |
 | `peer_inject_test.rs` | `send_to_peer` writes to a raw socket and `close_connection` sends EOF, with zero model calls |
 | `real_client_test.rs` | smtplib and curl (below) |
+| `tls_handshake_test.rs` | SMTPS's handshake deadline (`tls_handshake_timeout_secs` 3), both sides: a ClientHello 1s in gets a TLS session and the `220` inside it; none is closed at ~3s with nothing written; model-free |
 
 ## `answer_with_test.rs` - one reply per command, and each told its answer
 
@@ -62,4 +63,6 @@ them: the model must receive one message containing that line. Then a message th
 No test drives `MAX_LINE_BYTES` (64 KiB) from either side for SMTP specifically (the shared
 `tests/max_inbound_bytes_bound_plus_one_test.rs` probe covers bound + 1 only), `READ_TIMEOUT`
 (300s, not a startup parameter), `MAX_EVENT_BODY_BYTES` / `MAX_EVENT_HEADERS`, a message of
-exactly `MAX_MESSAGE_BYTES`, the `4.3.2` overload codes, or SMTPS (`enable_tls`) at all.
+exactly `MAX_MESSAGE_BYTES`, or the `4.3.2` overload codes. SMTPS (`enable_tls`) is driven
+only by `tls_handshake_test.rs`'s rustls client: neither real client runs a mail transaction
+over it.
