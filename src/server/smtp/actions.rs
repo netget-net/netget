@@ -15,21 +15,40 @@ use tracing::debug;
 /// SMTP protocol action handler
 pub struct SmtpProtocol;
 
+/// A field that goes into a one-line reply, refused if it holds CR or LF.
+///
+/// A line break inside `message` is response splitting: `"OK\r\n250 2.1.5 Recipient ok"`
+/// puts a second reply on the wire, which the client reads as the answer to its *next* command,
+/// and every reply after it is one step late. An error, not a rewrite: the executor's refusal
+/// is answered 451 like any other answer that produced no reply.
+fn one_line<'a>(field: &str, value: &'a str) -> Result<&'a str> {
+    if value.contains(['\r', '\n']) {
+        anyhow::bail!("'{field}' must be one line: it contains CR or LF");
+    }
+    Ok(value)
+}
+
 impl SmtpProtocol {
     pub fn new() -> Self {
         Self
     }
 
     fn execute_send_smtp_greeting(&self, action: serde_json::Value) -> Result<ActionResult> {
-        let hostname = action
-            .get("hostname")
-            .and_then(|v| v.as_str())
-            .unwrap_or("localhost");
+        let hostname = one_line(
+            "hostname",
+            action
+                .get("hostname")
+                .and_then(|v| v.as_str())
+                .unwrap_or("localhost"),
+        )?;
 
-        let message = action
-            .get("message")
-            .and_then(|v| v.as_str())
-            .unwrap_or("ESMTP Service Ready");
+        let message = one_line(
+            "message",
+            action
+                .get("message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("ESMTP Service Ready"),
+        )?;
 
         let response = format!("220 {} {}\r\n", hostname, message);
 
@@ -38,10 +57,13 @@ impl SmtpProtocol {
     }
 
     fn execute_send_smtp_ok(&self, action: serde_json::Value) -> Result<ActionResult> {
-        let message = action
-            .get("message")
-            .and_then(|v| v.as_str())
-            .unwrap_or("OK");
+        let message = one_line(
+            "message",
+            action
+                .get("message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("OK"),
+        )?;
 
         let response = format!("250 {}\r\n", message);
 
@@ -58,11 +80,19 @@ impl SmtpProtocol {
 
     fn execute_send_smtp_error(&self, action: serde_json::Value) -> Result<ActionResult> {
         let code = action.get("code").and_then(|v| v.as_u64()).unwrap_or(500);
+        // An error is a 4xx or a 5xx (RFC 5321 §4.2.1). A 2xx here would be an acceptance
+        // written by the action that exists to refuse.
+        if !(400..=599).contains(&code) {
+            anyhow::bail!("send_smtp_error 'code' must be 400-599, got {code}");
+        }
 
-        let message = action
-            .get("message")
-            .and_then(|v| v.as_str())
-            .context("Missing 'message' parameter")?;
+        let message = one_line(
+            "message",
+            action
+                .get("message")
+                .and_then(|v| v.as_str())
+                .context("Missing 'message' parameter")?,
+        )?;
 
         let response = format!("{} {}\r\n", code, message);
 
@@ -71,10 +101,13 @@ impl SmtpProtocol {
     }
 
     fn execute_send_smtp_quit(&self, action: serde_json::Value) -> Result<ActionResult> {
-        let hostname = action
-            .get("hostname")
-            .and_then(|v| v.as_str())
-            .unwrap_or("localhost");
+        let hostname = one_line(
+            "hostname",
+            action
+                .get("hostname")
+                .and_then(|v| v.as_str())
+                .unwrap_or("localhost"),
+        )?;
 
         let response = format!("221 {} closing connection\r\n", hostname);
 
@@ -467,7 +500,7 @@ fn send_smtp_error_action() -> ActionDefinition {
             Parameter {
                 name: "code".to_string(),
                 type_hint: "number".to_string(),
-                description: "SMTP error code (e.g., 550, 500) (default: 500)".to_string(),
+                description: "SMTP error code, 400-599 (e.g., 550, 500; default 500); anything else is refused".to_string(),
                 required: false,
             },
             Parameter {
