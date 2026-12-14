@@ -6,7 +6,7 @@
 surface below and nothing more: no transactions, no idempotent producers, no groups of more than
 one member. Three independent clients complete against it: librdkafka (kcat), Apache Kafka's
 own Java client 3.9.1 and franz-go 1.18.1 — see [Testing](#testing). "Maturity: the six
-conditions" at the foot of this file has the evidence for each condition and the one open item.
+conditions" at the foot of this file has the evidence for each condition.
 
 ## Supported surface — this is the whole of it
 
@@ -281,10 +281,10 @@ Kept from the earlier audit and still enforced:
   model; the rest are answered UNKNOWN_SERVER_ERROR (-1) unasked, and a topic name asked twice
   is answered once. Requested topics the answer leaves out are found through a hash set, so
   building the answer is linear in the topics asked for. `metadata_topic_bound_test.rs` holds
-  1024 and 1025, and 200 000 topics in one 2 MB request answered in seconds. Each used to be
-  looked up in the answer built so far, which is quadratic: measured on 18 November 2026 with
-  the bound and the hash set removed, that one request held its connection's worker for about
-  34 minutes of a debug build.
+  1024 and 1025, and 100 000 topics in one request (inside the 1 MiB cap below) answered in
+  seconds. Each used to be looked up in the answer built so far, which is quadratic: measured
+  on 18 November 2026 with the bound and the hash set removed, a request of 200 000 topics held
+  its connection's worker for about 34 minutes of a debug build.
 - TRACE hex dumps capped at `MAX_TRACE_HEX_BYTES` (4 KiB) in both directions (`trace_hex`).
   The dump is built before the log level is consulted, so the cap bounds every frame at every
   level; `request_bounds_test.rs` holds 4 KiB and 4 KiB + 1.
@@ -309,20 +309,50 @@ Added this pass:
 
 There are no `unwrap()`s on parsed bytes anywhere in the module.
 
-**Open: a request decodes to many times its size.** The fork bounds every array by the bytes
-left, one byte per element, but a decoded element is far larger than its wire form: a
-flexible Metadata topic is three bytes on the wire and about a hundred in memory (a
-`MetadataRequestTopic`, then the answer's `MetadataResponseTopic`), so a Metadata request at
-the 100 MiB cap decodes to gigabytes before any NetGet code sees it. Every API with small
-array elements has the same ratio, Produce included: a partition entry with no records is six
-to eight bytes on the wire. (Produce's *records* are bounded, by `MAX_PRODUCE_RECORDS`.)
-`MAX_METADATA_TOPICS` bounds what happens after the decode — the event, the model, the work of
-building the answer — not the decode itself. Two fixes would close it between them, and
-neither is done: a request cap far below `MAX_REQUEST_BYTES` for every API but Produce, checked
-from the API key before the body is read (every other request a real client sends is
-kilobytes), and for Produce a count of array elements taken before decoding. The exposure it
-adds is a factor on a number that is already large: 256 connections may each buffer a
-100 MiB request.
+**A request is held to what it decodes to, not only to its bytes.** The fork bounds every
+array by the bytes left, one byte per element, but a decoded element is far larger than its
+wire form: a flexible Metadata topic is three bytes on the wire and about a hundred decoded, a
+tagged field three bytes and a map entry, a Produce partition with no records six bytes and a
+struct. At the 100 MiB transport cap one unauthenticated request decoded to gigabytes — a byte
+cap bounds memory, not what the bytes become. Three bounds close it, each counted before the
+decoder sees anything:
+
+- **`MAX_REQUEST_BYTES_EXCEPT_PRODUCE` (1 MiB)** for every API but Produce, checked from the
+  API key in the 8-byte fixed header before the body is read or anything is allocated for it
+  (the fixed header is read first, under the same deadline as the rest). Only Produce carries
+  bulk data; every other request a real client sends is kilobytes. Past it the connection is
+  closed, as for a request past `MAX_REQUEST_BYTES`, logged `decision=refused_request_size`.
+  1 MiB decodes to tens of MiB at worst.
+- **`MAX_PRODUCE_ELEMENTS` (8 192)** topics, partitions and tagged fields per Produce request,
+  header included, counted from the wire by `produce_request_elements`, a walker of the
+  Produce v0–11 and request-header v1–2 layouts. A request past it, or one the walker cannot
+  frame, closes the connection, logged `decision=refused_produce_elements`.
+  `fuzz/fuzz_targets/kafka_request.rs` checks the walker against the decoder: it frames every
+  request the decoder accepts and never counts fewer elements than were decoded. That check
+  found the walker refusing a request the decoder accepts: the codec reads an unsigned varint as
+  at most five bytes and stops there even when the fifth says more follow, so both walkers
+  (this one and the record-header one) read varints through `kafka_uvarint`, which does the same.
+- **`MAX_PRODUCE_HEADERS` (100 000)** record headers per Produce request, all batches together,
+  counted from each batch's inflated record bytes inside the bounded decompressor, before the
+  records are decoded. Past it the partition is answered `MESSAGE_TOO_LARGE`, logged
+  `decision=refused_header_bound`. A header with a three-byte key is five bytes on the wire and
+  an `IndexMap` entry of ~80 bytes decoded.
+
+Walking the headers found a decoder defect: Kafka writes a null header value as length -1, and
+so does `kafka-protocol`'s own encoder, but its decoder reads only -2 as null and takes -1 for a
+length, so **every batch carrying a null header value was refused as `CORRUPT_MESSAGE`** — any
+Java producer that sets a header to null. The same walk records each one-byte -1 and rewrites
+it in place to -2 (both are one zigzag byte), so the decoder reads it as null.
+`inflation_bound_test.rs` decodes a null header beside a non-null one, uncompressed and gzip.
+The fork should read -1 as null itself; until it does, the rewrite stays.
+
+`request_bounds_test.rs` holds the first two on both sides with the decode at the bound timed:
+a Metadata request of exactly 1 MiB (~105 000 topics) answered within 10 s, 1 MiB + 1 closed
+after its fixed header, and a 100 MiB ApiVersions closed the same way; 1 topic and 8 191
+partitions answered, 8 193 closed, and at v9 8 192 elements split across header and body
+tagged fields answered, one more closed. `inflation_bound_test.rs` holds the third: 100 000
+headers decode within 10 s uncompressed and gzip, 100 001 are refused, and the bound is shared
+across batches. Each was checked by removing it.
 
 **The bounds that were not NetGet's to enforce live in the decoder, and the decoder is
 vendored for them.** `kafka-protocol` 0.14.1 sized allocations from peer-supplied numbers
@@ -532,8 +562,7 @@ clients can do now:
 1. Groups of more than one member: the rebalance barrier (hold every member's JoinGroup until
    all have rejoined, relay the leader's assignment through SyncGroup). Today a second member
    is refused `GROUP_MAX_SIZE_REACHED`.
-2. The per-API request cap in the open item under "Bounds and DoS surface".
-3. Idempotent and transactional producers (`InitProducerId` and the transaction APIs), not
+2. Idempotent and transactional producers (`InitProducerId` and the transaction APIs), not
    advertised today.
 
 ## References
@@ -583,8 +612,8 @@ for the twelve APIs in the table at the top of this file.
 |---|---|---|
 | 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes** — kcat (librdkafka, C), the Java client and franz-go (Go), none built on `kafka-protocol`. ApiVersions, Metadata, Produce and Fetch by all three (`real_client_test.rs`, `flexible_versions_test.rs`); FindCoordinator, JoinGroup, SyncGroup, OffsetFetch, ListOffsets, OffsetCommit and LeaveGroup by all three as group members, each counted from the broker's side (`consumer_group_test.rs`); Heartbeat by kcat and the Java client, as the only thing keeping a member past its session timeout; compressed batches in all four codecs and `acks=0` by kcat and the Java client (`producer_options_test.rs`) |
 | 2 | the pcap oracle is green over its wire traffic | **yes** — every API, pre-flexible and flexible, through tshark's Kafka dissector (`e2e_test.rs`, `group_protocol_test.rs`); green under tshark 5.0.0 on 13 December 2026 |
-| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes** — `kafka_request` covers all twelve request decoders, `decode_record_batches` and the JoinGroup subscription decoder; its corpus carries the legacy nesting bomb, the gzip inflation bomb and size lies, including the group APIs' and snappy-java framing's. Run 300 s on 7 December 2026 from a dev (unoptimized) instrumented build — the release build does not fit a 90-minute build slot here: 7 161 executions, no crash, peak RSS 511 MB |
-| 4 | every declared bound has a test | **yes** — each on both sides, and each checked by removing it and watching its test fail: the request size (`MIN_REQUEST_BYTES`, `MAX_REQUEST_BYTES`), the two read deadlines and the 256-connection cap, partitions, units, Metadata topics, fetch records and payload, the inflation and record budgets (snappy-java framing included), the event descriptions, topic ids and names, the group bounds (session timeout, group id, groups, event topics, member-id prefix) and the TRACE dump. The 600 s idle default is not waited out; its constant is compared and the same code path is driven at 2 s |
+| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes** — `kafka_request` covers all twelve request decoders, `decode_record_batches` and the JoinGroup subscription decoder; its corpus carries the legacy nesting bomb, the gzip inflation bomb and size lies, including the group APIs' and snappy-java framing's. Run 30 minutes on 13 December 2026 from a dev (unoptimized) instrumented build — a release build of the whole library does not fit a 90-minute build slot here: 39 962 executions, no crash, peak RSS 1.1 GB. The run before it found the Produce element walker refusing a request the decoder accepts, now fixed and seeded |
+| 4 | every declared bound has a test | **yes** — each on both sides, and each checked by removing it and watching its test fail: the request size (`MIN_REQUEST_BYTES`, `MAX_REQUEST_BYTES`, `MAX_REQUEST_BYTES_EXCEPT_PRODUCE`), what a Produce request decodes to (`MAX_PRODUCE_ELEMENTS`, `MAX_PRODUCE_HEADERS`, the decode timed at each), the two read deadlines and the 256-connection cap, partitions, units, Metadata topics, fetch records and payload, the inflation and record budgets (snappy-java framing included), the event descriptions, topic ids and names, the group bounds (session timeout, group id, groups, event topics, member-id prefix) and the TRACE dump. The 600 s idle default is not waited out; its constant is compared and the same code path is driven at 2 s |
 | 5 | both `AGENTS.md` files verified against source in this pass | **yes** — both re-read claim by claim between 21 November and 13 December 2026; corrected were the event count, the failure answers of the group APIs, what `KafkaServer` holds, the claims that ListOffsets, compressed real-client batches and `acks=0` were untested or unimplemented, and the fuzz target's API count |
 | 6 | no `#[ignore]`, no skip-when-missing gate | **yes** — kcat and `NETGET_KAFKA_PEERS` are mandatory in every real-client file |
 
@@ -603,7 +632,10 @@ What the pass found, worth expecting of the next protocol:
   id to be `UNKNOWN_MEMBER_ID` while the group was full; Kafka's coordinator checks the size
   first and answers `GROUP_MAX_SIZE_REACHED`, as the broker did.
 
-**The open item a reviewer should weigh** is under "Bounds and DoS surface": a request decodes
-to many times its size inside the 100 MiB cap. It is not a declared bound, and Apache Kafka's
-own broker decodes a request into objects under the same cap, but it is the largest memory
-exposure left.
+- **A bound's test can find a decoder defect.** Building a record with 100 000 headers using
+  null values failed to decode at all: `kafka-protocol` reads only -2 as a null header value,
+  while Kafka and the crate's own encoder write -1. The broker rewrites the null before decoding.
+- **A byte cap bounds memory, not what the bytes decode to.** At the 100 MiB transport cap
+  one unauthenticated Metadata request decoded to gigabytes, and a Produce request's partition
+  entries, tagged fields and record headers did the same inside its own cap. Three bounds
+  counted before decoding close it (see "Bounds and DoS surface"), each timed at the bound.

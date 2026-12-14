@@ -242,10 +242,20 @@ re-verified — from Stable; `dot`, `doh`, `etcd`, `postgresql`, `websocket`, `m
   operator answer could reach (each is held to 8 MiB of JSON first; it is 4 MiB now), and a
   Metadata request whose undescribed topics were looked up quadratically — 200 000 topics in
   one 2 MB request held a worker for about 34 minutes of a debug build (`MAX_METADATA_TOPICS`,
-  1 024, and a hash set now). Still open, and in `src/server/kafka/AGENTS.md`: a request
-  decodes to many times its wire size inside the 100 MiB cap. The fuzz run that satisfied
+  1 024, and a hash set now). And **a byte cap bounded memory, not what the bytes decode to**:
+  a Metadata request at the 100 MiB transport cap decoded to gigabytes, as did a Produce
+  request's partition entries, tagged fields and record headers. Every API but Produce is now
+  held to 1 MiB from its fixed header before the body is read, and a Produce request to 8 192
+  topics, partitions and tagged fields and 100 000 record headers, counted from the wire before
+  anything decodes it. Writing the header bound's test found a decoder defect too: the crate
+  reads only -2 as a null header value while Kafka writes -1, so any batch with a null header
+  was refused as corrupt; the broker rewrites the null before decoding. The fuzz run that satisfied
   condition 3 was a dev (unoptimized) instrumented build, because a release fuzz build of the
-  whole library does not finish inside a 90-minute build slot on this machine.
+  whole library does not finish inside a 90-minute build slot on this machine: 30 minutes,
+  39 962 executions, clean. The 30-minute run before it found the new Produce element walker
+  refusing a request the decoder accepts — the codec reads a varint as at most five bytes even
+  when the fifth says more follow — so **a walker that counts what a decoder will build has to
+  frame exactly what the decoder frames**, and a fuzz target is where to check it.
 
 `grpc` was in this list as a two-client Beta and is no longer one: its expanded streaming
 scope is Experimental. It gained the oracle (grpcurl's success and error calls) and

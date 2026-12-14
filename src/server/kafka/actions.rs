@@ -498,7 +498,11 @@ pub static LIST_OFFSETS_REQUEST_EVENT: Lazy<EventType> = Lazy::new(|| {
         error_response_action(),
     ])
     .with_parameters(vec![
-        string_param("topic", "Topic name", true),
+        string_param(
+            "topic",
+            "The topic whose log position the client asks for",
+            true,
+        ),
         typed_param("partition", "number", "Partition number", true),
         string_param(
             "position",
@@ -978,10 +982,9 @@ impl Protocol for KafkaProtocol {
         ProtocolMetadataV2::builder()
             // Stable since 13 December 2026, measured against the six conditions in the root
             // AGENTS.md; src/server/kafka/AGENTS.md ("Maturity: the six conditions") has the
-            // evidence for each, and the one open item (a request decodes to many times its
-            // size) a reviewer should weigh. The rating covers the surface this broker
-            // implements, which is a subset of Kafka: no transactions, no idempotent
-            // producers, no groups of more than one member.
+            // evidence for each. The rating covers the surface this broker implements, which
+            // is a subset of Kafka: no transactions, no idempotent producers, no groups of
+            // more than one member.
             .state(DevelopmentState::Stable)
             .well_known_port(9092)
             .implementation(

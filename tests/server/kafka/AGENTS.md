@@ -264,10 +264,15 @@ refused at no cost to the budget, the bound shared across batches, and a header 
 decoded (its CRC is deliberately wrong, so only the screen's own error can pass). The corpus
 also has a seed per group API, size lies on a JoinGroup's protocol and subscription-topic
 counts, and two Produce seeds in snappy-java's stream framing, all written by
-`fuzz/seed_corpus.py`. Run 300 s on 7 December 2026 from a **dev** (unoptimized) instrumented
-build (`cargo fuzz build --dev -s none`; a release build of the whole library does not finish
-inside a 90-minute build slot on this machine), from the 25 seeds: 7 161 executions, no crash,
-443 new units, peak RSS 511 MB. Earlier runs, release builds: 13 November 2026 from 14 seeds,
+`fuzz/seed_corpus.py`, and Produce element bombs (9 000 partitions; 9 000 tagged fields). The
+target also checks `produce_request_elements` against the decoder (it frames every Produce the
+decoder accepts and never undercounts) and the record-header budget. Run 30 minutes on
+13 December 2026 from a **dev** (unoptimized) instrumented build (`cargo fuzz build --dev -s
+none`; a release build of the whole library does not finish inside a 90-minute build slot on
+this machine), from 28 seeds and one crash input: 39 962 executions, no crash, 1 428 new units,
+peak RSS 1.1 GB. The 30-minute run before it found the walker refusing a request the decoder
+accepts (a five-byte varint), now fixed and seeded. Earlier: 300 s on 7 December 2026, dev
+build, 7 161 executions, clean. Earlier runs, release builds: 13 November 2026 from 14 seeds,
 78 434 executions, clean, peak RSS 1.1 GB; 1 November 2026, 5 510 executions, no crash.
 
 ## Consumer groups against real clients (`consumer_group_test.rs`)
@@ -355,10 +360,11 @@ the broker sees it; that is why the payload bound is half of it.
 
 `MAX_METADATA_TOPICS` on both sides: a Metadata v9 request naming 1 024 topics has every one
 described to the handler and answered from it; of 1 025 the handler is told 1 024 and the
-last is answered -1 unasked. Then 200 000 topics in one request (about 2 MB) must all be
-answered within 15 s — the answer used to look each undescribed topic up in the answer built
-so far, which is quadratic: with the bound and the hash set removed the request took about
-34 minutes. Both tests were checked by that removal.
+last is answered -1 unasked. Then 100 000 topics in one request (about 0.8 MB, inside the
+1 MiB cap on requests other than Produce) must all be answered within 15 s — the answer used to
+look each undescribed topic up in the answer built so far, which is quadratic: with the bound
+and the hash set removed, a request of 200 000 topics took about 34 minutes. Both tests were
+checked by that removal.
 
 ## Compressed batches and `acks=0` from real producers (`producer_options_test.rs`)
 
@@ -381,3 +387,18 @@ corrupt, and a raw snappy decoder cannot read the stream form at all.
 
 The Java client's codecs come from Kafka's own `libs/` (snappy-java, lz4-java, zstd-jni), which
 `install_peers.py` already unpacks.
+
+## What a request decodes to (`request_bounds_test.rs`, `inflation_bound_test.rs`)
+
+Three bounds hold a request to what it decodes to, each on both sides with the decode at the
+bound timed. `MAX_REQUEST_BYTES_EXCEPT_PRODUCE`: a Metadata v1 request of exactly 1 MiB
+(~105 000 eight-byte topic names) is decoded and answered within 10 s; of 1 MiB + 1 only the
+size prefix and the 8-byte fixed header are sent and the connection must close, which proves
+the body is never read; a 100 MiB ApiVersions is closed the same way. `MAX_PRODUCE_ELEMENTS`: a
+Produce v3 naming 1 topic and 8 191 partitions is answered (every partition, within 30 s),
+8 193 closes; a Produce v9 with 1 topic, 1 partition and 8 190 tagged fields split 4 000 in the
+header and 4 190 in the body is answered, one more closes. `MAX_PRODUCE_HEADERS`: one record
+carrying 100 000 distinct headers decodes within 10 s, uncompressed and gzip; 100 001 is
+`TooManyHeaders`; two batches of 60 000 are refused at the second. The 100 MiB
+`MAX_REQUEST_BYTES` test is a Produce, the one API allowed that size. Each bound was checked by
+removing it.
