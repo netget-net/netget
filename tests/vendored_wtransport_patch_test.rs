@@ -1,8 +1,7 @@
 //! NetGet's wtransport and wtransport-proto forks (`netget-wtransport`, `netget-wtransport-proto`,
 //! github.com/netget-net/wtransport) are what Cargo builds, and they still carry NetGet's
 //! patches (the fork's NETGET.md).
-#[path = "helpers/fork_source.rs"]
-mod fork_source;
+use crate::helpers::fork_source;
 
 use fork_source::{assert_fork_is_built, read_fork};
 

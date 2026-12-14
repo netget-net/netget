@@ -27,7 +27,7 @@ this exact source file, checks action encoding and performs a loopback echo/stop
 
 ```sh
 ./cargo-isolated.sh test --no-default-features --features tcp \
-  --test test_infrastructure_review_test -- --test-threads=100
+  --test cli -- test_infrastructure_review_test:: --test-threads=100
 ```
 
 An embedding application that depends on both crates can register

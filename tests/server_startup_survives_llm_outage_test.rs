@@ -20,7 +20,7 @@
 //!
 //! ```bash
 //! ./cargo-isolated.sh test --no-default-features --features nfc,usb-smartcard \
-//!     --test server_startup_survives_llm_outage_test -- --test-threads=100
+//!     --test inprocess -- server_startup_survives_llm_outage_test:: --test-threads=100
 //! ```
 
 #![cfg(unix)]

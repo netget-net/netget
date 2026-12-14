@@ -966,7 +966,7 @@ cargo build --no-default-features --features mcp-http,sqlite   # HTTP
 
 # Smoke tests
 ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-    --test mcp_stdio_test -- --test-threads=100
+    --test inprocess -- mcp_stdio_test:: --test-threads=100
 
 # Claude Desktop config (claude_desktop_config.json):
 {

@@ -348,8 +348,8 @@ static handler echoing a client's `query_id` both directly and through
 
 ```bash
 ./cargo-isolated.sh test --no-default-features --features tcp \
-  --test scripting_executor_test --test scripting_manager_test \
-  --test static_handler_interpolation_test -- --test-threads=100
+  --test inprocess -- scripting_executor_test:: scripting_manager_test:: \
+  static_handler_interpolation_test:: --test-threads=100
 ```
 
 The Perl tests need the `JSON` CPAN module (`cpan JSON`); they fail on a stock

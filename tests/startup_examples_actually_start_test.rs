@@ -34,9 +34,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features all-protocols \
-//!       --test startup_examples_actually_start_test -- --test-threads=100 --nocapture
+//!       --test inprocess -- startup_examples_actually_start_test:: --test-threads=100 --nocapture
 
-mod helpers;
+use crate::helpers;
 
 use std::time::Duration;
 

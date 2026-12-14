@@ -9,7 +9,7 @@
 //!
 //! ```bash
 //! ./cargo-isolated.sh test --no-default-features --features sqlite \
-//!   --test database_name_validation_test -- --test-threads=100
+//!   --test inprocess -- database_name_validation_test:: --test-threads=100
 //! ```
 
 #![cfg(feature = "sqlite")]

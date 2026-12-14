@@ -12,8 +12,7 @@
 //!   no reply (answered OK), `COM_STMT_RESET` (not parsed, long data kept). The MySQL
 //!   server's own suite (`tests/server/mysql/`) covers the server built on it.
 
-#[path = "helpers/fork_source.rs"]
-mod fork_source;
+use crate::helpers::fork_source;
 
 use std::fs;
 use std::path::Path;

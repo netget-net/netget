@@ -21,7 +21,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test well_known_port_declaration_test
+//!       --test ratchets -- well_known_port_declaration_test::
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

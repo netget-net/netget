@@ -25,7 +25,7 @@ fn get_netget_binary() -> &'static str {
 /// 3. It's inherently flaky (depends on LLM understanding obscure RFC)
 /// 4. It takes 30+ seconds to run
 ///
-/// To run: cargo test --test integration_toolcall -- --ignored test_htcpcp_tea_accepts_message_teapot
+/// To run: cargo test --test cli -- toolcall:: --ignored test_htcpcp_tea_accepts_message_teapot
 #[tokio::test]
 #[ignore = "Requires real Ollama, tests experimental HTCPCP feature, inherently flaky"]
 async fn test_htcpcp_tea_accepts_message_teapot() {
@@ -102,7 +102,7 @@ async fn test_htcpcp_tea_accepts_message_teapot() {
 /// 3. It's inherently flaky (depends on LLM understanding obscure RFC)
 /// 4. It takes 30+ seconds to run
 ///
-/// To run: cargo test --test integration_toolcall -- --ignored test_htcpcp_coffeepot_rejects_message_teapot
+/// To run: cargo test --test cli -- toolcall:: --ignored test_htcpcp_coffeepot_rejects_message_teapot
 #[tokio::test]
 #[ignore = "Requires real Ollama, tests experimental HTCPCP feature, inherently flaky"]
 async fn test_htcpcp_coffeepot_rejects_message_teapot() {
@@ -180,7 +180,7 @@ async fn test_htcpcp_coffeepot_rejects_message_teapot() {
 /// 3. It's inherently flaky (depends on LLM search and extraction capabilities)
 /// 4. It takes 45+ seconds to run
 ///
-/// To run: cargo test --test integration_toolcall -- --ignored test_llm_search_and_extract_rfc2324_media_type
+/// To run: cargo test --test cli -- toolcall:: --ignored test_llm_search_and_extract_rfc2324_media_type
 #[tokio::test]
 #[ignore = "Requires real Ollama, tests web_search integration, inherently flaky"]
 async fn test_llm_search_and_extract_rfc2324_media_type() {

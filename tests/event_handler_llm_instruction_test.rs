@@ -12,10 +12,10 @@
 //!
 //! ```bash
 //! ./cargo-isolated.sh test --no-default-features --features tcp \
-//!   --test event_handler_llm_instruction_test -- --test-threads=100
+//!   --test cli -- event_handler_llm_instruction_test:: --test-threads=100
 //! ```
 
-mod helpers;
+use crate::helpers;
 
 use crate::helpers::{E2EResult, NetGetConfig};
 use std::time::Duration;

@@ -8,9 +8,9 @@
 //! test measures how long the peer waited.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --test fault_injection_test -- --test-threads=32
+//!   ./cargo-isolated.sh test --test inprocess -- fault_injection_test:: --test-threads=32
 
-mod helpers;
+use crate::helpers;
 
 use std::time::{Duration, Instant};
 

@@ -19,10 +19,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!       --test protocol_catalog_test -- --test-threads=32
+//!       --test cli -- protocol_catalog_test:: --test-threads=32
 
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
+use crate::helpers::child_guard;
 
 use std::collections::BTreeSet;
 use std::io::{Read, Write};

@@ -19,7 +19,11 @@ const MARKER: &str = "NETGET_WINDOWS_PROCESS_FIXTURE_MARKER";
 fn fixture_command(role: &str, marker: &Path) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
     command
-        .args(["process_fixture_worker", "--exact", "--test-threads=1"])
+        .arg(crate::helpers::self_exec::test_path(
+            module_path!(),
+            "process_fixture_worker",
+        ))
+        .args(["--exact", "--test-threads=1"])
         .env(ROLE, role)
         .env(MARKER, marker)
         .stdin(Stdio::piped())

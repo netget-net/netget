@@ -27,7 +27,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test max_inbound_bytes_declaration_test
+//!       --test ratchets -- max_inbound_bytes_declaration_test::
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

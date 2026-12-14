@@ -12,7 +12,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test client_stop_releases_socket_test -- --test-threads=100
+//!       --test inprocess -- client_stop_releases_socket_test:: --test-threads=100
 
 use netget::state::app_state::AppState;
 use netget::state::client::ClientInstance;
