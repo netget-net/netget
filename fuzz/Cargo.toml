@@ -533,3 +533,10 @@ path = "fuzz_targets/websocket_session.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "kmip_ttlv"
+path = "fuzz_targets/kmip_ttlv.rs"
+test = false
+doc = false
+bench = false
