@@ -573,7 +573,10 @@ async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Fail
                 ));
             }
             s.cacerts = certs.clone();
-            let trusted = s.roots.iter().any(|r| *r == certs[0] || pki::issued_by(&certs[0], r));
+            let trusted = s
+                .roots
+                .iter()
+                .any(|r| *r == certs[0] || pki::issued_by(&certs[0], r));
             let mut data = json!({
                 "status": "success",
                 "http_status": 200,

@@ -363,10 +363,7 @@ impl Client for EstClientProtocol {
             _ => bail!("Unknown EST client action"),
         }
         if let Some(l) = string("label")? {
-            ensure!(
-                label_ok(l),
-                "label is 1 to 64 letters, digits, - or _"
-            );
+            ensure!(label_ok(l), "label is 1 to 64 letters, digits, - or _");
         }
         Ok(ClientActionResult::Custom {
             name: v["type"].as_str().unwrap_or_default().into(),

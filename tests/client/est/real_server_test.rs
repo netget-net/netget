@@ -76,7 +76,8 @@ fn answered(server: &RealServer, operation: &str) -> usize {
         .log()
         .lines()
         .filter(|l| {
-            l.contains(&format!("/.well-known/est/{operation}\"")) && l.contains("\"Status\": \"200\"")
+            l.contains(&format!("/.well-known/est/{operation}\""))
+                && l.contains("\"Status\": \"200\"")
         })
         .count()
 }
@@ -159,13 +160,13 @@ async fn enrollment_and_renewal_with_estserver() {
     );
     assert_eq!(
         x509_cert::Certificate::load_pem_chain(
-            std::fs::read_to_string(path("cacerts.pem")).unwrap().as_bytes()
+            std::fs::read_to_string(path("cacerts.pem"))
+                .unwrap()
+                .as_bytes()
         )
         .unwrap(),
-        x509_cert::Certificate::load_pem_chain(
-            std::fs::read_to_string(&ca).unwrap().as_bytes()
-        )
-        .unwrap(),
+        x509_cert::Certificate::load_pem_chain(std::fs::read_to_string(&ca).unwrap().as_bytes())
+            .unwrap(),
         "the CA, read back"
     );
 
@@ -182,10 +183,7 @@ async fn enrollment_and_renewal_with_estserver() {
         has("1.2.840.113549.1.9.14", json!(["1.3.6.1.1.1.1.22"])),
         "{attrs}"
     );
-    assert!(
-        has("1.2.840.10045.2.1", json!(["1.3.132.0.34"])),
-        "{attrs}"
-    );
+    assert!(has("1.2.840.10045.2.1", json!(["1.3.132.0.34"])), "{attrs}");
 
     let issued = &r[2].request;
     assert_eq!(
@@ -310,12 +308,18 @@ async fn enrollment_and_renewal_with_estserver() {
     state.remove_client(cid).await;
     for entry in state.list_access_logs_for(Some(owner), None).await {
         let text = serde_json::to_string(&entry).unwrap();
-        assert!(!text.contains(PASSWORD), "an event carries the secret: {text}");
+        assert!(
+            !text.contains(PASSWORD),
+            "an event carries the secret: {text}"
+        );
     }
     let lines = printed.lock().unwrap().clone();
     assert!(!lines.is_empty());
     for line in &lines {
-        assert!(!line.contains(PASSWORD), "NetGet printed the secret: {line}");
+        assert!(
+            !line.contains(PASSWORD),
+            "NetGet printed the secret: {line}"
+        );
     }
 }
 

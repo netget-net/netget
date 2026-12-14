@@ -118,7 +118,11 @@ async fn cacerts_answer(body: Vec<u8>) -> Value {
     .await
     .unwrap();
     let outcome = state
-        .send_to_client(cid, json!({"type": "est_get_cacerts"}), Duration::from_secs(30))
+        .send_to_client(
+            cid,
+            json!({"type": "est_get_cacerts"}),
+            Duration::from_secs(30),
+        )
         .await
         .unwrap();
     assert!(
