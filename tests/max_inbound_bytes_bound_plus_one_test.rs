@@ -126,7 +126,7 @@ const DECISION_DEADLINE: Duration = Duration::from_secs(20);
 ///
 /// The distinction is real and it is the reason this file cannot be the only bound test. `tcp`
 /// hands each *read* to the model as it arrives and `MAX_QUEUED_BYTES` bounds what piles up
-/// behind an LLM call that is already in flight — so one model call for an 8 MiB message is the
+/// behind an LLM call that is already in flight — so one model call for a bound-sized message is the
 /// design working, not the bound failing. A protocol that frames messages or lines has no such
 /// call to make, because no complete unit ever arrives.
 ///
@@ -410,8 +410,8 @@ async fn probe_protocol(name: &str, bound: usize, stack: &'static str, streaming
     //
     // What decides now is still not TCP's own `MAX_QUEUED_BYTES`: the accumulated prompt
     // passes the mock's 2 MB request limit first, the call fails, and TCP fails closed. That is
-    // a decision every time, which is what this probe asks. The 8 MiB queue bound itself has
-    // no test of its own yet (tests/server/tcp/AGENTS.md, "Queue bound").
+    // a decision every time, which is what this probe asks. The queue bound itself is tested
+    // from both sides in tests/server/tcp/stream_lifecycle_test.rs.
     let answer = if streaming {
         serde_json::json!([{"type": "wait_for_more"}])
     } else {

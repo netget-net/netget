@@ -78,14 +78,31 @@ impl Held {
     }
 }
 
+/// Most separate reads a queue keeps apart. A read that arrives with this many already waiting
+/// is joined onto the newest one instead of becoming one more.
+///
+/// The byte count a server bounds its queue with (`tcp::MAX_QUEUED_BYTES`, 3 MiB) says nothing
+/// about how many reads those bytes came in, and each read was a separate entry: a peer sending
+/// one-byte segments with Nagle off during one long answer — a `manual` rule gives a human 300
+/// seconds — could queue millions of them, each with bookkeeping of its own and, with batching
+/// off, each later answered by a model call of its own. Past this count the boundaries stop
+/// being kept, which bounds both. A peer that sends this many reads while one answer is being
+/// composed is not waiting for answers, so where its reads split is not worth a model call each.
+pub const MAX_QUEUED_READS: usize = 1024;
+
 /// A connection's read state machine and the reads waiting behind its answer.
 #[derive(Debug, Default)]
 pub struct ReadQueue {
     state: ReadState,
-    queued: Vec<u8>,
-    /// Where each queued read ended, oldest first, summing to `queued.len()`. With batching off
+    /// The queued reads, oldest first; at most [`MAX_QUEUED_READS`] of them. With batching off
     /// the next answer takes one read rather than the whole queue.
-    chunks: VecDeque<usize>,
+    ///
+    /// One buffer per read rather than one flat buffer with the read lengths beside it: taking
+    /// the oldest read from the front of a flat buffer moved every byte behind it, so draining
+    /// a full queue one read at a time cost the square of its size.
+    reads: VecDeque<Vec<u8>>,
+    /// Sum of the lengths in `reads`.
+    len: usize,
 }
 
 impl ReadQueue {
@@ -115,7 +132,12 @@ impl ReadQueue {
 
     /// Bytes waiting: queued behind an answer, or held for `wait_for_more`.
     pub fn queued_len(&self) -> usize {
-        self.queued.len()
+        self.len
+    }
+
+    /// How many separate reads are waiting; never more than [`MAX_QUEUED_READS`].
+    pub fn queued_reads(&self) -> usize {
+        self.reads.len()
     }
 
     /// Take one read, in the order the reader got it.
@@ -134,7 +156,7 @@ impl ReadQueue {
             return Admitted::Start(self.take_next(take_all));
         }
         self.push(data);
-        Admitted::Queued(self.queued.len())
+        Admitted::Queued(self.len)
     }
 
     /// The answering task's next payload, or `None` with the connection moved to `Idle` when
@@ -167,21 +189,24 @@ impl ReadQueue {
     /// in one step, so the reader can never find the connection `Accumulating` in between and
     /// start a second answer.
     pub fn hold_for_more(&mut self, fragment: &[u8]) -> Held {
-        let arrived_during_call = !self.queued.is_empty();
-        let mut merged = Vec::with_capacity(fragment.len() + self.queued.len());
+        let arrived_during_call = self.len > 0;
+        let mut merged = Vec::with_capacity(fragment.len() + self.len);
         merged.extend_from_slice(fragment);
-        merged.append(&mut self.queued);
-        self.chunks.clear();
+        for read in self.reads.drain(..) {
+            merged.extend_from_slice(&read);
+        }
+        self.len = 0;
         if arrived_during_call {
             self.state = ReadState::Processing;
             return Held::Resume(merged);
         }
-        if !merged.is_empty() {
-            self.chunks.push_back(merged.len());
-        }
-        self.queued = merged;
         self.state = ReadState::Accumulating;
-        Held::Waiting(self.queued.len())
+        let held = merged.len();
+        if held > 0 {
+            self.len = held;
+            self.reads.push_back(merged);
+        }
+        Held::Waiting(held)
     }
 
     /// Give up on the answer in flight without closing the connection: `Idle`, with anything
@@ -192,23 +217,30 @@ impl ReadQueue {
     }
 
     fn push(&mut self, data: &[u8]) {
-        if !data.is_empty() {
-            self.queued.extend_from_slice(data);
-            self.chunks.push_back(data.len());
+        if data.is_empty() {
+            return;
         }
+        self.len += data.len();
+        if self.reads.len() >= MAX_QUEUED_READS {
+            if let Some(newest) = self.reads.back_mut() {
+                newest.extend_from_slice(data);
+                return;
+            }
+        }
+        self.reads.push_back(data.to_vec());
     }
 
     /// The whole queue when `take_all`, else the oldest read.
     fn take_next(&mut self, take_all: bool) -> Vec<u8> {
-        if take_all || self.chunks.len() <= 1 {
-            self.chunks.clear();
-            return std::mem::take(&mut self.queued);
+        if take_all || self.reads.len() <= 1 {
+            self.len = 0;
+            if self.reads.len() <= 1 {
+                return self.reads.pop_front().unwrap_or_default();
+            }
+            return self.reads.drain(..).flatten().collect();
         }
-        let n = self
-            .chunks
-            .pop_front()
-            .unwrap_or(self.queued.len())
-            .min(self.queued.len());
-        self.queued.drain(..n).collect()
+        let oldest = self.reads.pop_front().unwrap_or_default();
+        self.len -= oldest.len();
+        oldest
     }
 }
