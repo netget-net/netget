@@ -23,6 +23,7 @@ Secure shell server for remote access
 - `port` (number) — listen port. <normalized: resolved against this host's privilege and bound ports>
 - `host` (string) — bind address. Default `"127.0.0.1"`.
 - `event_handlers` (array) — **preferred**. Deterministic, in-process, no LLM call. Each entry is `{"event_pattern": "<event id>" | "*", "handler": {…}}`, matched in order, first match wins; an optional `"match": {"method": "GET", "path": "/a"}` narrows a rule to events whose fields equal those values (keys are field paths like `headers.host`). `handler` is one of `{"type":"script","language":"python"|"javascript","code":"…"}`, `{"type":"static","actions":[…]}`, or `{"type":"llm","instruction":"…"}`. A script receives the event as JSON on stdin (fields under `data['event']`) and must print `{"actions":[…]}` to stdout. Use the event ids and field names listed below.
+- `faults` (on an `event_handlers` rule, optional) — inject faults into the rule's answers, whoever gives them. `delay_ms` / `delay_ms_range: [low, high]` hold the answer; `drop: true` answers with nothing; `fail: true` (or `"overloaded"` / `"unavailable"`) takes this protocol's fail-closed reply. Schedule with `probability` (+ `seed`), `every_nth`, `after_n`, `first_n`. Transport faults (`truncate_bytes`, `reset`, `slow_drip` in bytes per second): **not supported** by this server — a rule carrying one is refused.
 - `instruction` (string) — natural-language fallback. Costs one model call per event; use only when the response genuinely needs reasoning.
 - `startup_params` (object) — this protocol declares none.
 - `initial_memory` (string) — seeds the server's LLM memory before the first event.
@@ -291,7 +292,7 @@ SSH commands and pinned SFTP v3 stat, directory listing and UTF-8 file reads
 
 - `protocol` (string, **required**) — `"ssh"`
 - `remote_addr` (string, **required**) — the server to connect to, `host:port` (e.g. `"127.0.0.1:6379"`).
-- `event_handlers` (array) — same shape as `start_server`; deterministic, no LLM call. Target the client event ids listed below.
+- `event_handlers` (array) — same shape as `start_server`; deterministic, no LLM call. Target the client event ids listed below. A rule's optional `faults` may hold `delay_ms`, `delay_ms_range`, `drop` and `fail` with `probability` / `seed` / `every_nth` / `after_n` / `first_n`; transport faults are a server's.
 - `instruction` (string) — natural-language fallback, one model call per event.
 - `startup_params` (object) — this protocol accepts `username`, `password`, `private_key_path`, `private_key_passphrase`, `auth_method`, `host_key_sha256`, `handshake_timeout_secs`, `operation_timeout_secs`, `idle_timeout_secs`. Schema below.
 - `initial_memory` (string) — seeds the client's LLM memory.
