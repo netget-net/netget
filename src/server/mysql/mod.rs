@@ -51,6 +51,27 @@ const HANDSHAKE_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::fro
 /// and ten minutes is far above any pool's keepalive interval.
 const IDLE_BETWEEN_COMMANDS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// The read deadlines one server applies: the defaults above, or its
+/// `first_byte_timeout_secs` / `idle_timeout_secs` startup parameters.
+#[derive(Debug, Clone, Copy)]
+pub struct MysqlDeadlines {
+    pub handshake: std::time::Duration,
+    pub idle: std::time::Duration,
+}
+
+impl MysqlDeadlines {
+    pub fn from_secs(handshake: Option<u64>, idle: Option<u64>) -> Self {
+        Self {
+            handshake: handshake
+                .map(std::time::Duration::from_secs)
+                .unwrap_or(HANDSHAKE_RESPONSE_TIMEOUT),
+            idle: idle
+                .map(std::time::Duration::from_secs)
+                .unwrap_or(IDLE_BETWEEN_COMMANDS_TIMEOUT),
+        }
+    }
+}
+
 /// Concurrent connections this server admits.
 const MAX_CONNECTIONS: usize = crate::server::accept_bounded::DEFAULT_MAX_CONNECTIONS;
 
@@ -147,6 +168,7 @@ impl MysqlServer {
         status_tx: mpsc::UnboundedSender<String>,
         _send_first: bool,
         server_id: crate::state::ServerId,
+        deadlines: MysqlDeadlines,
     ) -> Result<SocketAddr> {
         let listener = TcpListener::bind(listen_addr).await?;
         let actual_addr = listener.local_addr()?;
@@ -238,8 +260,8 @@ impl MysqlServer {
                             let reader =
                                 crate::server::accept_bounded::IdleTimeoutReader::with_first(
                                     reader,
-                                    HANDSHAKE_RESPONSE_TIMEOUT,
-                                    IDLE_BETWEEN_COMMANDS_TIMEOUT,
+                                    deadlines.handshake,
+                                    deadlines.idle,
                                 );
                             // The packet bound sits *under* opensrv-mysql, for the same reason
                             // the idle bound does: the crate owns the protocol loop, but it

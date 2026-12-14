@@ -1,4 +1,6 @@
+mod bounds_test;
 mod connection_stats_test;
+mod connector_python_test;
 mod llm_failure_test;
 mod one_answer_per_query_test;
 mod packet_limit_test;

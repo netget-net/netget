@@ -47,6 +47,30 @@ impl Protocol for MysqlProtocol {
                     example: serde_json::json!(false),
                     default: None,
                 },
+                crate::llm::actions::ParameterDefinition {
+                    name: "first_byte_timeout_secs".to_string(),
+                    type_hint: "number".to_string(),
+                    description: "Seconds a connected client may take to answer the server's \
+                                  greeting with its handshake response before the server closes \
+                                  the connection."
+                        .to_string(),
+                    required: false,
+                    example: serde_json::json!(30),
+                    default: Some(serde_json::json!(super::HANDSHAKE_RESPONSE_TIMEOUT.as_secs())),
+                },
+                crate::llm::actions::ParameterDefinition {
+                    name: "idle_timeout_secs".to_string(),
+                    type_hint: "number".to_string(),
+                    description: "Seconds a session may go without a command before the server \
+                                  closes it. A query waiting on the model or a human never counts \
+                                  as idle."
+                        .to_string(),
+                    required: false,
+                    example: serde_json::json!(600),
+                    default: Some(serde_json::json!(
+                        super::IDLE_BETWEEN_COMMANDS_TIMEOUT.as_secs()
+                    )),
+                },
             ]
     }
     fn get_async_actions(&self, _state: &AppState) -> Vec<ActionDefinition> {
@@ -228,6 +252,20 @@ impl Server for MysqlProtocol {
                 ));
             }
 
+            // Both read deadlines are the operator's: who is on the other end decides them.
+            let secs = |name: &str| -> anyhow::Result<Option<u64>> {
+                Ok(ctx
+                    .startup_params
+                    .as_ref()
+                    .map(|p| p.get_optional_u64(name))
+                    .transpose()?
+                    .flatten())
+            };
+            let deadlines = super::MysqlDeadlines::from_secs(
+                secs("first_byte_timeout_secs")?,
+                secs("idle_timeout_secs")?,
+            );
+
             MysqlServer::spawn_with_llm_actions(
                 ctx.legacy_listen_addr(),
                 ctx.llm_client,
@@ -235,6 +273,7 @@ impl Server for MysqlProtocol {
                 ctx.status_tx,
                 send_first,
                 ctx.server_id,
+                deadlines,
             )
             .await
         })
