@@ -5,6 +5,7 @@ use crate::llm::actions::{
     protocol_trait::Protocol,
     ActionDefinition, Parameter, ParameterDefinition,
 };
+use crate::protocol::log_template::LogTemplate;
 use crate::protocol::EventType;
 use crate::state::app_state::AppState;
 use anyhow::{Context, Result};
@@ -821,7 +822,11 @@ fn inject_frame_action(in_response: bool) -> ActionDefinition {
             "payload": "netget",
             "payload_encoding": "utf8"
         }),
-        log_template: None,
+        log_template: Some(
+            LogTemplate::new()
+                .with_info("DataLink client inject_frame {src_mac} -> {dst_mac} ethertype={ethertype}")
+                .with_debug("DataLink client inject_frame: {json(.)}"),
+        ),
     }
 }
 
@@ -833,7 +838,11 @@ fn wait_for_more_action() -> ActionDefinition {
         example: json!({
             "type": "wait_for_more"
         }),
-        log_template: None,
+        log_template: Some(
+            LogTemplate::new()
+                .with_info("DataLink client waiting for more frames")
+                .with_debug("DataLink client wait_for_more"),
+        ),
     }
 }
 
@@ -964,7 +973,11 @@ fn send_ipv4_tcp_action() -> ActionDefinition {
                 {"kind": "mp_capable", "version": 1, "flags": 1}
             ]
         }),
-        log_template: None,
+        log_template: Some(
+            LogTemplate::new()
+                .with_info("DataLink client send TCP -> {dst_ip}:{dst_port} flags={flags}")
+                .with_debug("DataLink client send_ipv4_tcp: {json(.)}"),
+        ),
     }
 }
 
@@ -1010,7 +1023,11 @@ fn probe_tcp_action() -> ActionDefinition {
             ],
             "timeout_ms": 1000
         }),
-        log_template: None,
+        log_template: Some(
+            LogTemplate::new()
+                .with_info("DataLink client probe TCP -> {dst_ip}:{dst_port} flags={flags}")
+                .with_debug("DataLink client probe_tcp: {json(.)}"),
+        ),
     }
 }
 
@@ -1104,7 +1121,11 @@ impl Protocol for DataLinkClientProtocol {
                 example: json!({
                     "type": "disconnect"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("DataLink client disconnect")
+                        .with_debug("DataLink client disconnect"),
+                ),
             },
         ]
     }

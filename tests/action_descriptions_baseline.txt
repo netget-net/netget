@@ -493,15 +493,6 @@ log_template/client:CouchDB/query_view
 log_template/client:CouchDB/update_document
 log_template/client:CouchDB/wait_for_more
 log_template/client:CouchDB/watch_changes
-log_template/client:DataLink/datalink_connected/action/inject_frame
-log_template/client:DataLink/datalink_connected/action/wait_for_more
-log_template/client:DataLink/datalink_frame_captured/action/inject_frame
-log_template/client:DataLink/datalink_frame_captured/action/wait_for_more
-log_template/client:DataLink/datalink_frame_injected/action/inject_frame
-log_template/client:DataLink/datalink_frame_injected/action/wait_for_more
-log_template/client:DataLink/disconnect
-log_template/client:DataLink/inject_frame
-log_template/client:DataLink/wait_for_more
 log_template/client:DC/disconnect
 log_template/client:DC/send_dc_chat
 log_template/client:DC/send_dc_filelist
