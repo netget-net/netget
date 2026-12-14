@@ -6,10 +6,11 @@ pub mod actions;
 pub mod nmea;
 
 use crate::llm::action_helper::call_llm;
-use crate::llm::actions::protocol_trait::ActionResult;
+use crate::llm::actions::protocol_trait::{ActionResult, Server};
 use crate::logging::emit::Log;
 use crate::protocol::{Event, SpawnContext};
 use crate::server::connection::ConnectionId;
+use crate::state::client_handles::{ClientCommand, ClientSendOutcome};
 use crate::state::server::{ConnectionState, ConnectionStatus, ProtocolConnectionInfo};
 use crate::utils::WireFailure;
 use anyhow::{ensure, Context, Result};
@@ -19,6 +20,7 @@ use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{TcpListener, TcpStream},
+    sync::mpsc,
     time::MissedTickBehavior,
 };
 
@@ -163,7 +165,12 @@ async fn serve(
     cfg: &Config,
 ) -> Result<()> {
     let (reader, writer) = tokio::io::split(socket);
-    Session {
+    // The dashboard's "message this peer" reaches this connection: an injected gpsd_fix or
+    // gpsd_no_fix replaces the answer a watcher is sent, and is sent to it at once.
+    let peers =
+        crate::server::peer_support::register_peer_channel(&ctx.state, ctx.server_id, id.as_u32())
+            .await;
+    let result = Session {
         ctx,
         id,
         cfg,
@@ -174,8 +181,12 @@ async fn serve(
         fix: None,
         activated: now(),
     }
-    .run(reader)
-    .await
+    .run(reader, peers)
+    .await;
+    ctx.state
+        .remove_peer_handle(ctx.server_id, id.as_u32())
+        .await;
+    result
 }
 
 /// The current time as gpsd writes it.
@@ -582,7 +593,56 @@ impl<W: AsyncWrite + Unpin> Session<'_, W> {
         }
     }
 
-    async fn run<R: AsyncRead + Unpin>(mut self, mut reader: R) -> Result<()> {
+    /// An action injected for this connection: a new answer for its watcher, or a refusal.
+    async fn injected(&mut self, command: ClientCommand) -> Result<()> {
+        let fix = match actions::GpsdProtocol.execute_action(command.action.clone()) {
+            Ok(ActionResult::Custom { name, .. }) if name == "gpsd_no_fix" => Ok(Fix::none()),
+            Ok(ActionResult::Custom { name, data }) if name == "gpsd_fix" => {
+                actions::fix_from_action(&data)
+            }
+            Ok(_) => Err(anyhow::anyhow!(
+                "only gpsd_fix and gpsd_no_fix can be sent to a peer"
+            )),
+            Err(e) => Err(e),
+        };
+        let fix = match fix {
+            Ok(fix) => fix,
+            Err(e) => {
+                crate::client::command_support::reply(
+                    command,
+                    Ok(ClientSendOutcome::Rejected {
+                        error: e.to_string(),
+                    }),
+                );
+                return Ok(());
+            }
+        };
+        self.outcome("injected_fix", "operator_answer");
+        self.fix = Some(fix);
+        let watching = self.watcher && (self.json || self.nmea);
+        let sent = if watching {
+            self.report().await
+        } else {
+            Ok(())
+        };
+        let outcome = match &sent {
+            Ok(()) if watching => Ok(ClientSendOutcome::Executed {
+                detail: "the watcher was sent the new fix".into(),
+            }),
+            Ok(()) => Ok(ClientSendOutcome::Executed {
+                detail: "the fix is kept for this client's watch".into(),
+            }),
+            Err(e) => Err(anyhow::anyhow!(e.to_string())),
+        };
+        crate::client::command_support::reply(command, outcome);
+        sent
+    }
+
+    async fn run<R: AsyncRead + Unpin>(
+        mut self,
+        mut reader: R,
+        mut peers: mpsc::Receiver<ClientCommand>,
+    ) -> Result<()> {
         self.send(&version_object()).await?;
         let mut buf: Vec<u8> = Vec::new();
         let mut chunk = [0u8; 4096];
@@ -604,6 +664,11 @@ impl<W: AsyncWrite + Unpin> Session<'_, W> {
                 }
                 _ = ticker.tick(), if repeat => {
                     self.report().await?;
+                    continue;
+                }
+                Some(command) = peers.recv() => {
+                    self.injected(command).await?;
+                    ticker.reset();
                     continue;
                 }
             };

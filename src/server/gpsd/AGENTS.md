@@ -25,6 +25,9 @@ The gpsd JSON protocol (TCP 2947) as a GPS receiver the handler describes in NME
   `model_answer_no_fix`, `model_silent`, `fail_closed_*`).
 - `idle_timeout_secs` closes a client that sends nothing, but a watcher being sent reports is
   not idle.
+- Each connection registers a peer handle: an injected `gpsd_fix` or `gpsd_no_fix` (the
+  dashboard's "message this peer", or `send_to_peer`) replaces that client's answer and is
+  sent to it at once when it is watching; a malformed one is refused and sends nothing.
 
 ## Rating
 

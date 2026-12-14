@@ -465,6 +465,74 @@ async fn no_usable_answer_is_an_error_object_never_a_fix() {
 }
 
 #[tokio::test]
+async fn an_operator_fix_reaches_the_watcher_and_a_bad_one_is_refused() {
+    use netget::state::client_handles::ClientSendOutcome;
+    let (state, id, addr) = start(
+        vec![
+            json!({"event_pattern":"gpsd_watch","handler":{"type":"static","actions":[{"type":"gpsd_no_fix"}]}}),
+        ],
+        json!({"report_interval_secs": 0}),
+    )
+    .await;
+    let mut client = Client::greeted(addr).await;
+    client.send("?WATCH={\"enable\":true,\"json\":true};").await;
+    client.object("DEVICES").await;
+    client.object("WATCH").await;
+    assert_eq!(client.object("TPV").await["mode"], 1);
+    let connection = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(server) = state.get_server(id).await {
+                for conn in server.connections.keys() {
+                    if state.has_peer_handle(id, conn.as_u32()).await {
+                        return conn.as_u32();
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the connection registers a peer handle");
+    let refused = state
+        .send_to_peer(
+            id,
+            connection,
+            json!({"type": "gpsd_fix", "sentences": ["$GPRMC,bad*00"]}),
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+    assert!(
+        matches!(refused, ClientSendOutcome::Rejected { .. }),
+        "{refused:?}"
+    );
+    let sent = state
+        .send_to_peer(
+            id,
+            connection,
+            json!({"type": "gpsd_fix", "sentences": MUNICH}),
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+    assert!(
+        matches!(sent, ClientSendOutcome::Executed { .. }),
+        "{sent:?}"
+    );
+    // The refused fix sent nothing: the next report is the operator's.
+    assert_munich_tpv(&client.object("TPV").await, "/dev/ttyUSB0");
+    assert_munich_sky(&client.object("SKY").await);
+    drop(client);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while state.has_peer_handle(id, connection).await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the handle goes with the connection");
+}
+
+#[tokio::test]
 async fn an_idle_client_is_closed_but_a_watcher_being_sent_reports_is_not() {
     let (_state, _id, addr) = start(
         munich(),
