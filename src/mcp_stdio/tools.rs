@@ -308,6 +308,15 @@ pub struct StartServerParams {
     /// with history off answers are shared anyway. Needs memoize_ttl_secs.
     #[serde(default)]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers, where the model's endpoint decodes under one (Ollama
+    /// `format`, an OpenAI-compatible `json_schema` response format): the model can then name
+    /// only an offered action, in the {"actions": [...]} envelope, with the required fields
+    /// each action leads with of their declared type. An endpoint that refuses the schema is
+    /// asked without it. Omitted follows the process-wide
+    /// setting (--llm-answer-schema). Hot-applied.
+    #[serde(default)]
+    pub answer_schema: Option<bool>,
     /// Server-scoped scheduled LLM tasks, removed when the server stops. Array of
     /// objects: {"task_id":"...", "recurring":true, "interval_secs":60,
     /// "instruction":"..."} for a repeating task, or {"task_id":"...",
@@ -376,6 +385,15 @@ pub struct StartClientParams {
     /// with history off answers are shared anyway. Needs memoize_ttl_secs.
     #[serde(default)]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers, where the model's endpoint decodes under one (Ollama
+    /// `format`, an OpenAI-compatible `json_schema` response format): the model can then name
+    /// only an offered action, in the {"actions": [...]} envelope, with the required fields
+    /// each action leads with of their declared type. An endpoint that refuses the schema is
+    /// asked without it. Omitted follows the process-wide
+    /// setting (--llm-answer-schema). Hot-applied.
+    #[serde(default)]
+    pub answer_schema: Option<bool>,
     /// Ask the model before re-sending, in answer to a server message, the actions the client
     /// opened its session with — the shape of a model starting its instruction over on every
     /// reply — and drop the repeat unless the instruction and the message share a trigger word.
@@ -566,6 +584,15 @@ pub struct UpdateServerParams {
     /// with history off answers are shared anyway. Needs memoize_ttl_secs.
     #[serde(default)]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers, where the model's endpoint decodes under one (Ollama
+    /// `format`, an OpenAI-compatible `json_schema` response format): the model can then name
+    /// only an offered action, in the {"actions": [...]} envelope, with the required fields
+    /// each action leads with of their declared type. An endpoint that refuses the schema is
+    /// asked without it. Omitted follows the process-wide
+    /// setting (--llm-answer-schema). Hot-applied.
+    #[serde(default)]
+    pub answer_schema: Option<bool>,
     /// Scheduled tasks to add (hot-applied). Same shape as start_server's.
     #[serde(default)]
     pub scheduled_tasks: Option<Vec<serde_json::Value>>,
@@ -626,6 +653,15 @@ pub struct UpdateClientParams {
     /// with history off answers are shared anyway. Needs memoize_ttl_secs.
     #[serde(default)]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers, where the model's endpoint decodes under one (Ollama
+    /// `format`, an OpenAI-compatible `json_schema` response format): the model can then name
+    /// only an offered action, in the {"actions": [...]} envelope, with the required fields
+    /// each action leads with of their declared type. An endpoint that refuses the schema is
+    /// asked without it. Omitted follows the process-wide
+    /// setting (--llm-answer-schema). Hot-applied.
+    #[serde(default)]
+    pub answer_schema: Option<bool>,
     /// Ask the model before re-sending, in answer to a server message, the actions the client
     /// opened its session with — the shape of a model starting its instruction over on every
     /// reply — and drop the repeat unless the instruction and the message share a trigger word.
@@ -1473,6 +1509,12 @@ impl NetGetMcpService {
         if memo.is_some() {
             self.state.app_state.set_server_memo(server_id, memo).await;
         }
+        if params.answer_schema.is_some() {
+            self.state
+                .app_state
+                .set_server_answer_schema(server_id, params.answer_schema)
+                .await;
+        }
 
         // Collect startup status messages. Control sentinels (`__UPDATE_UI__`, a protocol
         // asking the dashboard to repaint) share the stream and are not for the caller, and
@@ -1925,6 +1967,7 @@ impl NetGetMcpService {
             capture,
             memoize_ttl_secs: params.memoize_ttl_secs,
             memoize_across_connections: params.memoize_across_connections,
+            answer_schema: params.answer_schema,
         };
 
         let (status_tx, _status_rx) = mpsc::unbounded_channel();
@@ -1990,6 +2033,7 @@ impl NetGetMcpService {
             capture,
             memoize_ttl_secs: params.memoize_ttl_secs,
             memoize_across_connections: params.memoize_across_connections,
+            answer_schema: params.answer_schema,
             restart_check: params.restart_check,
         };
 
@@ -2384,6 +2428,12 @@ impl NetGetMcpService {
             .unwrap_or_default();
         if memo.is_some() {
             self.state.app_state.set_client_memo(client_id, memo).await;
+        }
+        if params.answer_schema.is_some() {
+            self.state
+                .app_state
+                .set_client_answer_schema(client_id, params.answer_schema)
+                .await;
         }
 
         // A protocol may say what it made of remote_addr (DataLink: a capture filter).

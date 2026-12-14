@@ -220,6 +220,13 @@ pub struct ConversationHandler {
     /// Conversation-local policy retained once credential parameters are offered.
     private_payloads: bool,
 
+    /// Whether this conversation's answers are schema-constrained, and to how many actions;
+    /// see [`Self::with_answer_schema`].
+    answer_shape: Option<crate::llm::answer_schema::AnswerShape>,
+
+    /// The schema of an answer to the actions currently offered, when one is sent.
+    answer_format: Option<serde_json::Value>,
+
     /// Cap on `messages.len()` — see [`DEFAULT_MAX_HISTORY_MESSAGES`]
     max_history_messages: usize,
 
@@ -278,6 +285,8 @@ impl ConversationHandler {
             wire_answer_actions: Vec::new(),
             agent_context: None,
             private_payloads: false,
+            answer_shape: None,
+            answer_format: None,
             max_history_messages: DEFAULT_MAX_HISTORY_MESSAGES,
             max_history_chars: DEFAULT_MAX_HISTORY_CHARS,
             trim_generation: 0,
@@ -298,6 +307,21 @@ impl ConversationHandler {
     /// answer: a collector that records a datagram and says nothing is answering correctly.
     pub fn with_wire_answers(mut self, actions: Vec<String>) -> Self {
         self.wire_answer_actions = actions;
+        self
+    }
+
+    /// Constrain this conversation's answers to the actions it offers, with a JSON Schema the
+    /// backend decodes under (`crate::llm::answer_schema`). `None`, the default, sends none.
+    ///
+    /// For the conversations that answer a network event with the JSON action envelope: a
+    /// server's event, a client's, a batch of either, the client restart check. An operator
+    /// conversation is not one of them: its prompt teaches XML references after the JSON and
+    /// its tools go over the native tool-calling API.
+    pub fn with_answer_schema(
+        mut self,
+        shape: Option<crate::llm::answer_schema::AnswerShape>,
+    ) -> Self {
+        self.answer_shape = shape;
         self
     }
 
@@ -860,6 +884,9 @@ impl ConversationHandler {
         // History can retain a credential after the currently offered actions are narrowed.
         self.private_payloads |= crate::utils::redact::actions_have_credentials(&available_actions);
         self.offered_actions = available_actions.clone();
+        self.answer_format = self.answer_shape.and_then(|shape| {
+            crate::llm::answer_schema::answer_schema(&self.offered_actions, shape)
+        });
 
         for iteration in 1..=self.max_tool_iterations {
             debug!(
@@ -1757,9 +1784,10 @@ impl ConversationHandler {
                     "{}".to_string()
                 }
             } else {
-                // Call generate API with concatenated prompt
-                // We rely on prompt engineering for JSON responses rather than format enforcement,
-                // as some models (e.g., gpt-oss) don't support Ollama's JSON format mode
+                // Call generate API with concatenated prompt. The prompt alone asks for JSON
+                // (some models, e.g. gpt-oss, do not support Ollama's JSON format mode);
+                // where this conversation is schema-constrained, `answer_format` also goes
+                // with the request, and an endpoint that refuses it is asked without it.
                 let generate_response = if self.client.backend_type() == "agent" {
                     self.client
                         .generate_agent_request(
@@ -1801,7 +1829,7 @@ impl ConversationHandler {
                         .generate_offering_with_event(
                             &self.model,
                             &full_prompt,
-                            None,
+                            self.answer_format.clone(),
                             &self.offered_actions,
                             self.bridge_event.as_ref(),
                             self.private_payloads,

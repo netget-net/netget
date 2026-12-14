@@ -35,6 +35,7 @@ mod action_summary_test;
 mod agent_queue_fifo_test;
 mod agent_queue_recovery_test;
 mod answer_reuse_test;
+mod answer_schema_request_test;
 mod app_state_contention_test;
 mod app_state_off_lock_test;
 mod append_to_log_name_test;

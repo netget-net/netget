@@ -111,7 +111,8 @@ pub static WEBRTC_SIGNALING_PEER_DISCONNECTED_EVENT: LazyLock<EventType> = LazyL
         "A registered peer's signaling connection closed. Informational: the socket is          already gone, so there is nothing protocol-specific left to send.",
         json!({
             "type": "append_to_log",
-            "message": "signaling peer peer-a1b2c3 went away"
+            "output_name": "signaling",
+            "content": "signaling peer peer-a1b2c3 went away"
         }),
     )
     .with_parameters(vec![
@@ -143,7 +144,7 @@ pub static WEBRTC_SIGNALING_MESSAGE_RECEIVED_EVENT: LazyLock<EventType> = LazyLo
         "An offer, answer, ICE candidate or relay message passed through the server. It          has already been forwarded (or found undeliverable) by the time this fires, so          this event is for observation and memory only.",
         json!({
             "type": "append_memory",
-            "memory": "peer-a1b2c3 sent an offer to peer-d4e5f6"
+            "value": "peer-a1b2c3 sent an offer to peer-d4e5f6"
         }),
     )
     .with_parameters(vec![

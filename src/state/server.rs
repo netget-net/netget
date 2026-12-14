@@ -342,6 +342,10 @@ pub struct ServerInstance {
     /// Memoisation of the model's answers: off unless the instance turns it on. Cloning the
     /// instance shares the cache. See [`crate::llm::answer_reuse`].
     pub memo: crate::llm::answer_reuse::Memo,
+    /// Whether the model's answers to this server's events are schema-constrained
+    /// ([`crate::llm::answer_schema`]). `None` follows the process-wide setting
+    /// (`--llm-answer-schema`).
+    pub answer_schema: Option<bool>,
 }
 
 /// Longest accepted `append_to_log` output name.
@@ -421,6 +425,7 @@ impl ServerInstance {
             exchange_history: HashMap::new(),
             connection_memory: HashMap::new(),
             memo: Default::default(),
+            answer_schema: None,
         }
     }
 
