@@ -1159,23 +1159,47 @@ impl Pop3Session {
             command, connection_id, decision, failures
         );
         match decision {
-            // Nothing was written and nothing asked to close: the client is still waiting
-            // for a reply it will never get. No `+OK` was produced, so no mailbox was
-            // opened — but the peer is owed an answer it did not receive.
             "model_silent" => {
-                Log::to(status_tx).warn(&summary);
+                Log::to(status_tx).warn(format!("{summary}; answered -ERR"));
             }
             "fail_closed_bad_action" => {
-                Log::to(status_tx).error(&summary);
+                Log::to(status_tx).error(format!("{summary}; answered -ERR"));
             }
             _ => {
                 Log::to(status_tx).info(&summary);
+            }
+        }
+        if matches!(decision, "model_silent" | "fail_closed_bad_action") {
+            // Nothing was written and nothing asked to close: the client is blocked on a reply
+            // (RFC 1939 owes one to every command, and to the connection a greeting). `-ERR`,
+            // never `+OK`: no mailbox was opened. Without a greeting there is no session, so
+            // that one also closes.
+            let mut writer = write_half.lock().await;
+            writer.write_all(UNANSWERED_REPLY).await?;
+            writer.flush().await?;
+            drop(writer);
+            app_state
+                .update_connection_stats(
+                    server_id,
+                    connection_id,
+                    None,
+                    Some(UNANSWERED_REPLY.len() as u64),
+                    None,
+                    Some(1),
+                )
+                .await;
+            if command == "CONNECTION_ESTABLISHED" {
+                control = SessionControl::Close;
             }
         }
 
         Ok(control)
     }
 }
+
+/// What a command (or the greeting) gets when the handler answered it with nothing usable.
+#[cfg(not(target_arch = "wasm32"))]
+const UNANSWERED_REPLY: &[u8] = b"-ERR netget: no response was produced\r\n";
 
 /// The `-ERR` line to write when the LLM backend fails, RFC 2449 extended response code
 /// included so the client can tell "come back later" from "this is broken".

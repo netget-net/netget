@@ -154,16 +154,31 @@ pub fn pop3_message_octets(stuffed: &str) -> u64 {
 
 pub struct Pop3Protocol;
 
+/// A status line's text, refused if it holds CR or LF.
+///
+/// A line break inside `message` is response splitting: `"in\r\n+OK forged"` puts a second
+/// status line on the wire, which the client reads as the answer to its *next* command, and
+/// every reply after it is one step late. An error, not a rewrite: the executor's refusal is
+/// answered `-ERR` like any other answer that produced no reply.
+fn one_line(value: &str) -> Result<&str> {
+    if value.contains(['\r', '\n']) {
+        anyhow::bail!("'message' must be one line: it contains CR or LF");
+    }
+    Ok(value)
+}
+
 impl Pop3Protocol {
     pub fn new() -> Self {
         Self
     }
 
     fn execute_send_pop3_greeting(&self, action: serde_json::Value) -> Result<ActionResult> {
-        let message = action
-            .get("message")
-            .and_then(|v| v.as_str())
-            .unwrap_or("POP3 server ready");
+        let message = one_line(
+            action
+                .get("message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("POP3 server ready"),
+        )?;
 
         let response = format!("+OK {}\r\n", message);
 
@@ -172,7 +187,7 @@ impl Pop3Protocol {
     }
 
     fn execute_send_pop3_ok(&self, action: serde_json::Value) -> Result<ActionResult> {
-        let message = action.get("message").and_then(|v| v.as_str()).unwrap_or("");
+        let message = one_line(action.get("message").and_then(|v| v.as_str()).unwrap_or(""))?;
 
         let response = if message.is_empty() {
             "+OK\r\n".to_string()
@@ -185,10 +200,12 @@ impl Pop3Protocol {
     }
 
     fn execute_send_pop3_err(&self, action: serde_json::Value) -> Result<ActionResult> {
-        let message = action
-            .get("message")
-            .and_then(|v| v.as_str())
-            .context("Missing 'message' parameter")?;
+        let message = one_line(
+            action
+                .get("message")
+                .and_then(|v| v.as_str())
+                .context("Missing 'message' parameter")?,
+        )?;
 
         let response = format!("-ERR {}\r\n", message);
 
