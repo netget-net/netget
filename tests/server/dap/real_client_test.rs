@@ -202,6 +202,7 @@ async fn vscode_debugadapter_testsupport_client() {
     assert_eq!(out["step_stop"]["reason"], "step");
     assert_eq!(out["after_step"]["line"], 4);
     assert_eq!(out["exit_code"], 0);
+    assert_eq!(out["disconnected"], true, "{out}");
     let events: Vec<&str> = out["events"]
         .as_array()
         .unwrap()

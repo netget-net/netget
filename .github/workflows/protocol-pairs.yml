@@ -5241,45 +5241,48 @@ jobs:
       - name: Shared declarations, native startup, privacy and ownership
         run: |
           cargo test --locked --no-default-features \
-            --test event_action_declarations_test \
-            --test advertised_actions_test \
-            --test action_descriptions_test \
-            --test executable_examples_test \
-            --test parameter_type_agreement_test \
-            --test startup_examples_validation_test \
-            --test examples \
-            --test startup_param_defaults_test \
-            --test startup_param_drift_test \
-            --test protocol_startup_examples_test \
-            --test startup_examples_actually_start_test \
-            --test startup_params_result_test \
-            --test startup_constructed_input_test \
-            --test management_test \
-            --test management_form_test \
-            --test dual_protocol_test \
-            --test dashboard_wireshark_test \
-            --test client_event_wiring_test \
-            --test event_emit_sites_test \
-            --test detached_task_drift_test \
-            --test task_registration_cancellation_test \
-            --test server_task_registry_test \
-            --test client_stop_releases_socket_test \
-            --test peer_handle_coverage_ratchet_test \
-            --test request_only_declaration_test \
+            --test ratchets --test inprocess --test cli --test tui -- \
+            event_action_declarations_test:: \
+            advertised_actions_test:: \
+            action_descriptions_test:: \
+            executable_examples_test:: \
+            parameter_type_agreement_test:: \
+            startup_examples_validation_test:: \
+            examples:: \
+            startup_param_defaults_test:: \
+            startup_param_drift_test:: \
+            protocol_startup_examples_test:: \
+            startup_examples_actually_start_test:: \
+            startup_params_result_test:: \
+            startup_constructed_input_test:: \
+            management_test:: \
+            management_form_test:: \
+            dual_protocol_test:: \
+            dashboard_wireshark_test:: \
+            client_event_wiring_test:: \
+            event_emit_sites_test:: \
+            detached_task_drift_test:: \
+            task_registration_cancellation_test:: \
+            server_task_registry_test:: \
+            client_stop_releases_socket_test:: \
+            peer_handle_coverage_ratchet_test:: \
+            request_only_declaration_test:: \
+            client_llm_budget_test:: \
+            secret_redaction_test:: \
+            wire_failure_test:: \
+            site_protocol_list_test:: \
+            well_known_port_declaration_test:: \
+            failure_mode_declaration_test:: \
+            history_batching_declaration_test:: \
+            decision_tag_ratchet_test:: \
+            max_inbound_bytes_declaration_test:: \
+            max_inbound_bytes_bound_plus_one_test:: \
+            test_suite_hygiene_test:: \
+            doc_paths_exist_test:: \
+            real_client_evidence_is_run_test:: \
+            --test-threads=32
+          cargo test --locked --no-default-features \
             --test client_credential_logging_test \
-            --test client_llm_budget_test \
-            --test secret_redaction_test \
-            --test wire_failure_test \
-            --test site_protocol_list_test \
-            --test well_known_port_declaration_test \
-            --test failure_mode_declaration_test \
-            --test history_batching_declaration_test \
-            --test decision_tag_ratchet_test \
-            --test max_inbound_bytes_declaration_test \
-            --test max_inbound_bytes_bound_plus_one_test \
-            --test test_suite_hygiene_test \
-            --test doc_paths_exist_test \
-            --test real_client_evidence_is_run_test \
             -- --test-threads=32
 
   dap-pairs:
@@ -5322,45 +5325,48 @@ jobs:
       - name: Shared declarations, native startup, privacy and ownership
         run: |
           cargo test --locked --no-default-features \
-            --test event_action_declarations_test \
-            --test advertised_actions_test \
-            --test action_descriptions_test \
-            --test executable_examples_test \
-            --test parameter_type_agreement_test \
-            --test startup_examples_validation_test \
-            --test examples \
-            --test startup_param_defaults_test \
-            --test startup_param_drift_test \
-            --test protocol_startup_examples_test \
-            --test startup_examples_actually_start_test \
-            --test startup_params_result_test \
-            --test startup_constructed_input_test \
-            --test management_test \
-            --test management_form_test \
-            --test dual_protocol_test \
-            --test dashboard_wireshark_test \
-            --test client_event_wiring_test \
-            --test event_emit_sites_test \
-            --test detached_task_drift_test \
-            --test task_registration_cancellation_test \
-            --test server_task_registry_test \
-            --test client_stop_releases_socket_test \
-            --test peer_handle_coverage_ratchet_test \
-            --test request_only_declaration_test \
+            --test ratchets --test inprocess --test cli --test tui -- \
+            event_action_declarations_test:: \
+            advertised_actions_test:: \
+            action_descriptions_test:: \
+            executable_examples_test:: \
+            parameter_type_agreement_test:: \
+            startup_examples_validation_test:: \
+            examples:: \
+            startup_param_defaults_test:: \
+            startup_param_drift_test:: \
+            protocol_startup_examples_test:: \
+            startup_examples_actually_start_test:: \
+            startup_params_result_test:: \
+            startup_constructed_input_test:: \
+            management_test:: \
+            management_form_test:: \
+            dual_protocol_test:: \
+            dashboard_wireshark_test:: \
+            client_event_wiring_test:: \
+            event_emit_sites_test:: \
+            detached_task_drift_test:: \
+            task_registration_cancellation_test:: \
+            server_task_registry_test:: \
+            client_stop_releases_socket_test:: \
+            peer_handle_coverage_ratchet_test:: \
+            request_only_declaration_test:: \
+            client_llm_budget_test:: \
+            secret_redaction_test:: \
+            wire_failure_test:: \
+            site_protocol_list_test:: \
+            well_known_port_declaration_test:: \
+            failure_mode_declaration_test:: \
+            history_batching_declaration_test:: \
+            decision_tag_ratchet_test:: \
+            max_inbound_bytes_declaration_test:: \
+            max_inbound_bytes_bound_plus_one_test:: \
+            test_suite_hygiene_test:: \
+            doc_paths_exist_test:: \
+            real_client_evidence_is_run_test:: \
+            --test-threads=32
+          cargo test --locked --no-default-features \
             --test client_credential_logging_test \
-            --test client_llm_budget_test \
-            --test secret_redaction_test \
-            --test wire_failure_test \
-            --test site_protocol_list_test \
-            --test well_known_port_declaration_test \
-            --test failure_mode_declaration_test \
-            --test history_batching_declaration_test \
-            --test decision_tag_ratchet_test \
-            --test max_inbound_bytes_declaration_test \
-            --test max_inbound_bytes_bound_plus_one_test \
-            --test test_suite_hygiene_test \
-            --test doc_paths_exist_test \
-            --test real_client_evidence_is_run_test \
             -- --test-threads=32
 
   zipkin-pairs:

@@ -45,18 +45,28 @@ async function main() {
   const [, exited] = await ended;
   out.exit_code = exited.body.exitCode;
 
-  await dc.disconnectRequest({});
-  await dc.stop();
+  // disconnect is answered and the adapter closes; stop() would send a second one.
+  out.disconnected = (await dc.disconnectRequest({})).success;
+  dc.stopAdapter();
 }
 
+// stdout to a pipe is asynchronous on macOS: exit only once the report is written.
+let reported = false;
+function report(code) {
+  reported = true;
+  process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(code));
+}
+// A request still waiting when nothing else can happen: the peer closed the connection.
+process.on("beforeExit", () => {
+  if (!reported) {
+    out.failed = "the event loop drained before the session finished: the connection closed while a request was waiting";
+    report(1);
+  }
+});
 main().then(
-  () => {
-    console.log(JSON.stringify(out));
-    process.exit(0);
-  },
+  () => report(0),
   (e) => {
     out.failed = String((e && e.stack) || e);
-    console.log(JSON.stringify(out));
-    process.exit(1);
+    report(1);
   },
 );
