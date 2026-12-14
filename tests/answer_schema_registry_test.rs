@@ -109,8 +109,8 @@ fn client_offer(
 /// `ActionResponse::from_str` reads a reply: a single action object (one with a `type`,
 /// whatever other fields it has — OpenFlow's flow_mod carries an `actions` list of its own), an
 /// array of them, `{}` for nothing, or an envelope already. An item named after a tool goes
-/// under `tools`, where the parser moves it: the CouchDB client's `list_databases` action has
-/// the SQLite tool's name, so it is run as that tool and never reaches the client.
+/// under `tools`, where the parser moves it (no protocol action may share a tool's name;
+/// `reserved_action_names_test` holds that).
 fn as_envelope(example: &Value) -> Value {
     let items: Vec<Value> = match example {
         Value::Array(items) => items.clone(),

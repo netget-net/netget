@@ -5,6 +5,7 @@ use crate::llm::actions::{
     protocol_trait::Protocol,
     ActionDefinition, Parameter, ParameterDefinition,
 };
+use crate::protocol::log_template::LogTemplate;
 use crate::protocol::EventType;
 use crate::state::app_state::AppState;
 use anyhow::{Context, Result};
@@ -87,7 +88,7 @@ pub static SMB_CLIENT_FILE_WRITTEN_EVENT: LazyLock<EventType> = LazyLock::new(||
         "smb_file_written",
         "SMB file successfully written to server",
         json!({
-            "type": "read_file",
+            "type": "smb_read_file",
             "path": "smb://server/share/file.txt"
         }),
     )
@@ -195,7 +196,7 @@ impl Protocol for SmbClientProtocol {
                 log_template: None,
             },
             ActionDefinition {
-                name: "read_file".to_string(),
+                name: "smb_read_file".to_string(),
                 description: "Read a file from SMB share".to_string(),
                 parameters: vec![Parameter {
                     name: "path".to_string(),
@@ -204,10 +205,14 @@ impl Protocol for SmbClientProtocol {
                     required: true,
                 }],
                 example: json!({
-                    "type": "read_file",
+                    "type": "smb_read_file",
                     "path": "smb://server/share/readme.txt"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("SMB client read {path}")
+                        .with_debug("SMB client smb_read_file: {path}"),
+                ),
             },
             ActionDefinition {
                 name: "write_file".to_string(),
@@ -311,19 +316,23 @@ impl Protocol for SmbClientProtocol {
                 log_template: None,
             },
             ActionDefinition {
-                name: "read_file".to_string(),
+                name: "smb_read_file".to_string(),
                 description: "Read file in response to previous operation".to_string(),
                 parameters: vec![Parameter {
                     name: "path".to_string(),
                     type_hint: "string".to_string(),
-                    description: "File path".to_string(),
+                    description: "File path (e.g., smb://server/share/file.txt)".to_string(),
                     required: true,
                 }],
                 example: json!({
-                    "type": "read_file",
+                    "type": "smb_read_file",
                     "path": "smb://server/share/file.txt"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("SMB client read {path}")
+                        .with_debug("SMB client smb_read_file: {path}"),
+                ),
             },
             ActionDefinition {
                 name: "wait_for_more".to_string(),
@@ -514,7 +523,7 @@ impl Client for SmbClientProtocol {
                     }),
                 })
             }
-            "read_file" => {
+            "smb_read_file" => {
                 let path = action
                     .get("path")
                     .and_then(|v| v.as_str())

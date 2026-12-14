@@ -5,6 +5,7 @@ use crate::llm::actions::{
     protocol_trait::Protocol,
     ActionDefinition, Parameter, ParameterDefinition,
 };
+use crate::protocol::log_template::LogTemplate;
 use crate::protocol::ConnectContext;
 use crate::protocol::EventType;
 use crate::state::app_state::AppState;
@@ -143,13 +144,17 @@ impl Protocol for OllamaClientProtocol {
                 log_template: None,
             },
             ActionDefinition {
-                name: "list_models".to_string(),
+                name: "ollama_list_models".to_string(),
                 description: "List available models from Ollama".to_string(),
                 parameters: vec![],
                 example: json!({
-                    "type": "list_models"
+                    "type": "ollama_list_models"
                 }),
-                log_template: None,
+                log_template: Some(
+                    LogTemplate::new()
+                        .with_info("Ollama client GET /api/tags")
+                        .with_debug("Ollama client ollama_list_models"),
+                ),
             },
             ActionDefinition {
                 name: "generate_embeddings".to_string(),
@@ -448,8 +453,8 @@ impl Client for OllamaClientProtocol {
                     }),
                 })
             }
-            "list_models" => Ok(ClientActionResult::Custom {
-                name: "list_models".to_string(),
+            "ollama_list_models" => Ok(ClientActionResult::Custom {
+                name: "ollama_list_models".to_string(),
                 data: json!({}),
             }),
             "wait_for_more" => Ok(ClientActionResult::WaitForMore),

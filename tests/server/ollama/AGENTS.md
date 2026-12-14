@@ -18,8 +18,8 @@ model is required. Child processes use isolated temporary directories and random
 - `refusal_status_test.rs`: model-selected HTTP refusal statuses cannot wrap into success,
   accept out-of-range values or turn an error into a 2xx response.
 - `embeddings_test.rs`: explicit vectors, dimensions, validation and the deterministic ramp.
-- `src/server/accept_bounded.rs::response_drain_tests`: the post-response drain ends at its byte budget or
-  deadline, including a peer that leaves its write half open indefinitely.
+- `tests/response_drain_test.rs` (in the `inprocess` group): the post-response drain ends at its byte
+  budget or deadline, including a peer that leaves its write half open indefinitely.
 
 The connection-bound tests construct the server in-process through `ServerForm`, with a dead
 model endpoint and an empty instruction. They do not consume model calls. E2E mock expectations
@@ -28,10 +28,8 @@ are local to each test; there is no fixed suite-wide model-call count.
 ## Running
 
 ```bash
-./cargo-isolated.sh test --no-default-features --features ollama --test server -- \
-  server::ollama:: --test-threads=32
-./cargo-isolated.sh test --no-default-features --features ollama --lib -- \
-  server::accept_bounded::response_drain_tests --test-threads=32
+./cargo-isolated.sh test --test server -- server::ollama:: --test-threads=32
+./cargo-isolated.sh test --test inprocess -- response_drain_test:: --test-threads=32
 ```
 
 For upload-race stress, repeat the server suite at `--test-threads=100`. Keep one Rust build
