@@ -126,6 +126,27 @@ fn directory_string(value: &der::Any) -> Option<String> {
     }
 }
 
+/// A decoded name as rcgen writes it, attribute by attribute.
+pub fn distinguished_name(name: &Name) -> Result<rcgen::DistinguishedName> {
+    let mut dn = rcgen::DistinguishedName::new();
+    for rdn in name.0.iter() {
+        for atv in rdn.0.iter() {
+            let arcs: Vec<u64> = atv.oid.arcs().map(u64::from).collect();
+            let text =
+                directory_string(&atv.value).context("a subject attribute is not a string")?;
+            // Keep a PrintableString printable (countryName must be one, RFC 5280 A.1).
+            let value = match atv.value.tag() {
+                Tag::PrintableString => rcgen::string::PrintableString::try_from(text.as_str())
+                    .map(rcgen::DnValue::PrintableString)
+                    .unwrap_or(rcgen::DnValue::Utf8String(text)),
+                _ => rcgen::DnValue::Utf8String(text),
+            };
+            dn.push(rcgen::DnType::from_oid(&arcs), value);
+        }
+    }
+    Ok(dn)
+}
+
 fn key_type(spki: &spki::SubjectPublicKeyInfoOwned) -> Result<&'static str> {
     let alg = spki.algorithm.oid;
     if alg == EC_PUBLIC_KEY {
@@ -209,6 +230,11 @@ impl Csr {
         })
     }
 
+    /// The requested key's SubjectPublicKeyInfo, DER.
+    pub fn public_key_der(&self) -> &[u8] {
+        &self.spki_der
+    }
+
     pub fn sans_json(&self) -> Vec<Value> {
         self.sans.iter().map(San::to_json).collect()
     }
@@ -219,24 +245,7 @@ impl Csr {
         &self,
     ) -> Result<(rcgen::CertificateParams, rcgen::SubjectPublicKeyInfo)> {
         let mut params = rcgen::CertificateParams::new(Vec::<String>::new())?;
-        params.distinguished_name = rcgen::DistinguishedName::new();
-        for rdn in self.subject.0.iter() {
-            for atv in rdn.0.iter() {
-                let arcs: Vec<u64> = atv.oid.arcs().map(u64::from).collect();
-                let text =
-                    directory_string(&atv.value).context("a subject attribute is not a string")?;
-                // Keep a PrintableString printable (countryName must be one, RFC 5280 A.1).
-                let value = match atv.value.tag() {
-                    Tag::PrintableString => rcgen::string::PrintableString::try_from(text.as_str())
-                        .map(rcgen::DnValue::PrintableString)
-                        .unwrap_or(rcgen::DnValue::Utf8String(text)),
-                    _ => rcgen::DnValue::Utf8String(text),
-                };
-                params
-                    .distinguished_name
-                    .push(rcgen::DnType::from_oid(&arcs), value);
-            }
-        }
+        params.distinguished_name = distinguished_name(&self.subject)?;
         params.subject_alt_names = self.sans.iter().map(San::to_rcgen).collect::<Result<_>>()?;
         let key = rcgen::SubjectPublicKeyInfo::from_der(&self.spki_der)
             .map_err(|e| anyhow!("the request's public key: {e}"))?;
