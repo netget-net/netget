@@ -1,12 +1,12 @@
 //! A Metadata request describes at most `MAX_METADATA_TOPICS` (1 024) topics to the handler.
 //!
-//! A topic costs three bytes of a flexible Metadata request, so one request under the 100 MiB
-//! cap names tens of millions of them. Every name used to reach the event, and every name
+//! A topic costs three bytes of a flexible Metadata request, so one request under the 1 MiB cap
+//! on requests other than Produce names hundreds of thousands of them. Every name used to reach the event, and every name
 //! the handler did not describe was looked up in the answer built so far, which is quadratic
 //! in the topics asked for. Both sides of the bound here:
 //! 1 024 topics are all described and answered from the handler; of 1 025 the handler is asked
-//! about 1 024 and the last is answered UNKNOWN_SERVER_ERROR (-1) unasked. And 200 000 topics
-//! in one request are answered, all of them, within seconds.
+//! about 1 024 and the last is answered UNKNOWN_SERVER_ERROR (-1) unasked. And 100 000 topics
+//! in one request (~0.8 MB, inside the 1 MiB cap) are answered, all of them, within seconds.
 
 use std::time::{Duration, Instant};
 
@@ -96,8 +96,8 @@ async fn a_metadata_request_describes_1024_topics_and_answers_the_rest_unasked()
 }
 
 #[tokio::test]
-async fn two_hundred_thousand_topics_in_one_request_are_answered_in_seconds() {
-    const COUNT: usize = 200_000;
+async fn a_hundred_thousand_topics_in_one_request_are_answered_in_seconds() {
+    const COUNT: usize = 100_000;
     let (state, id, port) = broker(vec![script(HANDLER)], json!({})).await;
     let mut conn = Conn::open(port).await;
     let started = Instant::now();
@@ -115,7 +115,7 @@ async fn two_hundred_thousand_topics_in_one_request_are_answered_in_seconds() {
     );
     assert!(
         took < Duration::from_secs(15),
-        "200000 topics took {took:?}: the answer must be built in linear time"
+        "100000 topics took {took:?}: the answer must be built in linear time"
     );
     state.remove_server(id).await;
 }

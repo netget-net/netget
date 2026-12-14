@@ -143,6 +143,30 @@ const MIN_REQUEST_BYTES: i32 = 8;
 /// size is an allocation primitive for any unauthenticated peer.
 pub const MAX_REQUEST_BYTES: usize = 100 * 1024 * 1024;
 
+/// Largest request accepted for any API but Produce. A request decodes into structs many
+/// times its wire size — a flexible Metadata topic is 3 bytes on the wire and ~100 decoded, a
+/// tagged field 3 bytes and a map entry — so at `MAX_REQUEST_BYTES` one unauthenticated
+/// Metadata request decoded to gigabytes. Only Produce carries bulk data; every other request
+/// a real client sends is kilobytes (a Fetch naming 10 000 partitions is ~300 KB). Checked
+/// from the API key, before the body is read or anything is allocated for it; past it the
+/// connection is closed, as for a request past `MAX_REQUEST_BYTES`.
+pub const MAX_REQUEST_BYTES_EXCEPT_PRODUCE: usize = 1024 * 1024;
+
+/// The most topics, partitions and tagged fields one Produce request may carry, header
+/// included, counted from the wire by [`produce_request_elements`] before anything decodes it.
+/// A Produce request is allowed `MAX_REQUEST_BYTES` because it carries record batches, but a
+/// partition entry with no records is 6 bytes and a tagged field 3, and each decodes to a
+/// struct or map entry of 50–100 bytes. A real producer names one entry per partition it has
+/// a batch for, a few hundred at most; past this the connection is closed.
+pub const MAX_PRODUCE_ELEMENTS: usize = 8192;
+
+/// The most record headers one Produce request's batches may decode to, all batches together;
+/// past it the partition is answered MESSAGE_TOO_LARGE, like a batch past
+/// [`MAX_PRODUCE_RECORDS`]. A header with a three-byte key is five bytes on the wire and an
+/// `IndexMap` entry of ~80 bytes decoded, so 100 MiB of headers was gigabytes. Counted from the
+/// inflated record bytes before the records are decoded.
+pub const MAX_PRODUCE_HEADERS: usize = 100_000;
+
 /// The most one Produce request's compressed record batches may inflate to, all batches
 /// together; past it the partition is answered MESSAGE_TOO_LARGE.
 ///
@@ -178,6 +202,8 @@ pub struct ProduceBudget {
     pub inflated_bytes: usize,
     /// Records the batches may still decode to (see [`MAX_PRODUCE_RECORDS`]).
     pub records: usize,
+    /// Record headers the batches may still decode to (see [`MAX_PRODUCE_HEADERS`]).
+    pub headers: usize,
 }
 
 impl ProduceBudget {
@@ -186,6 +212,7 @@ impl ProduceBudget {
         Self {
             inflated_bytes: MAX_INFLATED_PRODUCE_BYTES,
             records: MAX_PRODUCE_RECORDS,
+            headers: MAX_PRODUCE_HEADERS,
         }
     }
 }
@@ -204,6 +231,9 @@ pub enum BatchError {
     /// The batches hold more records than the request has left of [`MAX_PRODUCE_RECORDS`]:
     /// MESSAGE_TOO_LARGE.
     TooManyRecords,
+    /// The batches' records carry more headers than the request has left of
+    /// [`MAX_PRODUCE_HEADERS`]: MESSAGE_TOO_LARGE.
+    TooManyHeaders,
     /// A compressed legacy (magic 0/1) message: UNSUPPORTED_COMPRESSION_TYPE. `kafka-protocol`
     /// cannot inflate one (it reads the compressed bytes as if they were a message set) and
     /// recurses once per nested wrapper with no depth bound, so one is refused before the
@@ -231,6 +261,18 @@ impl std::fmt::Display for InflationLimit {
 }
 
 impl std::error::Error for InflationLimit {}
+
+/// Marker error raised when a request's records declare more headers than its budget has left.
+#[derive(Debug)]
+struct HeaderLimit;
+
+impl std::fmt::Display for HeaderLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "records carry more than {MAX_PRODUCE_HEADERS} headers")
+    }
+}
+
+impl std::error::Error for HeaderLimit {}
 
 /// What a snappy batch from Apache Kafka's Java client starts with: snappy-java's
 /// `SnappyOutputStream` framing (`\x82SNAPPY\0`, then a version and a compatible-version word).
@@ -298,6 +340,93 @@ fn inflate_bounded(
         left.set(budget - out.len());
     }
     Ok(std::io::Cursor::new(out))
+}
+
+/// An unsigned varint read exactly as `kafka-protocol` reads one, as `(value, bytes read)`:
+/// at most five bytes, and after the fifth it stops whether or not that byte says more follow.
+/// A walker that counts what the decoder will build must frame what the decoder frames; one
+/// that refused the five-byte case refused requests the decoder accepts (found by
+/// `fuzz/fuzz_targets/kafka_request.rs`), and one that stopped there undercounted.
+pub fn kafka_uvarint(buf: &[u8]) -> Option<(u32, usize)> {
+    let mut value = 0u32;
+    for i in 0..5 {
+        let b = *buf.get(i)?;
+        value |= u32::from(b & 0x7f) << (7 * i);
+        if b < 0x80 {
+            return Some((value, i + 1));
+        }
+    }
+    Some((value, 5))
+}
+
+/// Kafka's zigzag varint (a record's fields), as the codec reads it: an unsigned varint
+/// ([`kafka_uvarint`]) zigzag-decoded to an `i32`.
+fn zigzag_varint(buf: &[u8]) -> Option<(i64, usize)> {
+    let (v, n) = kafka_uvarint(buf)?;
+    Some((i64::from(((v >> 1) as i32) ^ -((v & 1) as i32)), n))
+}
+
+/// The headers the v2 records in `records` declare, read from each record's own framing
+/// without decoding it, and the offsets of the headers whose value is null (length -1). Stops
+/// at the first record it cannot frame; the decoder refuses that one itself. The null offsets
+/// are gathered only while the count is within `limit`.
+fn record_headers(records: &[u8], limit: u64) -> (u64, Vec<usize>) {
+    let mut total = 0u64;
+    let mut nulls = Vec::new();
+    let mut at = 0usize;
+    'records: while at < records.len() {
+        let Some((size, n)) = zigzag_varint(&records[at..]) else {
+            break;
+        };
+        let Ok(size) = usize::try_from(size) else {
+            break;
+        };
+        let start = at + n;
+        let Some(record) = records.get(start..start.saturating_add(size)) else {
+            break;
+        };
+        // attributes (1), timestamp delta, offset delta, key, value, then the header count.
+        let mut pos = 1usize;
+        for _ in 0..2 {
+            match record.get(pos..).and_then(zigzag_varint) {
+                Some((_, n)) => pos += n,
+                None => break 'records,
+            }
+        }
+        for _ in 0..2 {
+            let Some((len, n)) = record.get(pos..).and_then(zigzag_varint) else {
+                break 'records;
+            };
+            pos += n + usize::try_from(len).unwrap_or(0);
+        }
+        let Some((count, n)) = record.get(pos..).and_then(zigzag_varint) else {
+            break;
+        };
+        pos += n;
+        if count > 0 {
+            total += count as u64;
+            if total > limit {
+                break;
+            }
+            for _ in 0..count {
+                let Some((key_len, n)) = record.get(pos..).and_then(zigzag_varint) else {
+                    break 'records;
+                };
+                pos += n + usize::try_from(key_len).unwrap_or(0);
+                let Some((value_len, n)) = record.get(pos..).and_then(zigzag_varint) else {
+                    break 'records;
+                };
+                // Only the one-byte form can be rewritten in place; a padded varint for -1 is
+                // left for the decoder to refuse, as before.
+                if value_len == -1 && n == 1 {
+                    nulls.push(start + pos);
+                }
+                pos += n + usize::try_from(value_len).unwrap_or(0);
+            }
+        }
+        at = start + size;
+    }
+    (total, nulls)
 }
 
 /// The fewest bytes a v2 record can take: length, attributes, timestamp delta, offset delta,
@@ -368,6 +497,133 @@ fn declared_records(raw: &[u8], inflated_left: usize) -> std::result::Result<u64
     Ok(declared)
 }
 
+/// The topics, partitions and tagged fields a Produce request carries, header included, read
+/// from the wire without decoding it: `request` is the whole message after the size prefix.
+/// `None` if the request cannot be framed (the decoder would refuse it too) or the count passes
+/// `limit`, at which point the walk stops. Follows `kafka-protocol`'s Produce v0–11 and
+/// request-header v1–2 layouts; `fuzz/fuzz_targets/kafka_request.rs` checks it against the
+/// decoder.
+pub fn produce_request_elements(request: &[u8], limit: usize) -> Option<usize> {
+    struct Walk<'a> {
+        buf: &'a [u8],
+        at: usize,
+        count: usize,
+        limit: usize,
+    }
+    impl Walk<'_> {
+        fn take(&mut self, n: usize) -> Option<&[u8]> {
+            let end = self.at.checked_add(n)?;
+            let out = self.buf.get(self.at..end)?;
+            self.at = end;
+            Some(out)
+        }
+        fn i16(&mut self) -> Option<i16> {
+            self.take(2).map(|b| i16::from_be_bytes([b[0], b[1]]))
+        }
+        fn i32(&mut self) -> Option<i32> {
+            self.take(4)
+                .map(|b| i32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+        }
+        fn uvarint(&mut self) -> Option<u32> {
+            let (value, n) = kafka_uvarint(self.buf.get(self.at..)?)?;
+            self.at += n;
+            Some(value)
+        }
+        fn count(&mut self, n: usize) -> Option<()> {
+            self.count = self.count.checked_add(n)?;
+            (self.count <= self.limit).then_some(())
+        }
+        /// A nullable string or bytes field with an i16 (`wide` false) or i32 length.
+        fn skip_sized(&mut self, wide: bool) -> Option<()> {
+            let len = if wide {
+                self.i32()?
+            } else {
+                i32::from(self.i16()?)
+            };
+            if len >= 0 {
+                self.take(len as usize)?;
+            }
+            Some(())
+        }
+        /// A compact nullable string or bytes field (length + 1, 0 for null).
+        fn skip_compact(&mut self) -> Option<()> {
+            let len = self.uvarint()?;
+            if len > 0 {
+                self.take(len as usize - 1)?;
+            }
+            Some(())
+        }
+        fn tagged_fields(&mut self) -> Option<()> {
+            let n = self.uvarint()? as usize;
+            self.count(n)?;
+            for _ in 0..n {
+                self.uvarint()?;
+                let size = self.uvarint()? as usize;
+                self.take(size)?;
+            }
+            Some(())
+        }
+        /// An array's element count: i32 (-1 null) or compact (count + 1, 0 null).
+        fn array_len(&mut self, flexible: bool) -> Option<usize> {
+            let n = if flexible {
+                (self.uvarint()? as usize).saturating_sub(1)
+            } else {
+                usize::try_from(self.i32()?.max(0)).ok()?
+            };
+            self.count(n)?;
+            Some(n)
+        }
+    }
+
+    let mut w = Walk {
+        buf: request,
+        at: 0,
+        count: 0,
+        limit,
+    };
+    if w.i16()? != ApiKey::Produce as i16 {
+        return None;
+    }
+    let version = w.i16()?;
+    w.i32()?; // correlation id
+    w.skip_sized(false)?; // client id (never compact, in any header version)
+    let flexible = version >= 9;
+    if flexible {
+        w.tagged_fields()?; // request header v2
+    }
+    if version >= 3 {
+        if flexible {
+            w.skip_compact()?;
+        } else {
+            w.skip_sized(false)?;
+        }
+    }
+    w.take(2 + 4)?; // acks, timeout_ms
+    for _ in 0..w.array_len(flexible)? {
+        if flexible {
+            w.skip_compact()?;
+        } else {
+            w.skip_sized(false)?;
+        }
+        for _ in 0..w.array_len(flexible)? {
+            w.i32()?; // partition index
+            if flexible {
+                w.skip_compact()?;
+                w.tagged_fields()?;
+            } else {
+                w.skip_sized(true)?;
+            }
+        }
+        if flexible {
+            w.tagged_fields()?;
+        }
+    }
+    if flexible {
+        w.tagged_fields()?;
+    }
+    Some(w.count)
+}
+
 /// Decode a Produce partition's record batches as this broker does, charging what compressed
 /// batches inflate to and how many records they hold against the request's `budget` (see
 /// [`MAX_INFLATED_PRODUCE_BYTES`] and [`MAX_PRODUCE_RECORDS`]).
@@ -384,15 +640,40 @@ pub fn decode_record_batches(
         return Err(BatchError::TooManyRecords);
     }
     let left = std::cell::Cell::new(budget.inflated_bytes);
+    let headers_left = std::cell::Cell::new(budget.headers);
     let mut rc = std::io::Cursor::new(Bytes::copy_from_slice(raw));
+    // Every batch's records pass through here inflated (an uncompressed batch too), so their
+    // header counts are charged before the decoder reserves anything for them.
     let result = RecordBatchDecoder::decode_with_custom_compression(
         &mut rc,
-        Some(|b: &mut Bytes, c: Compression| inflate_bounded(b, c, &left)),
+        Some(|b: &mut Bytes, c: Compression| {
+            let records = inflate_bounded(b, c, &left)?;
+            let (declared, nulls) = record_headers(records.get_ref(), headers_left.get() as u64);
+            if declared > headers_left.get() as u64 {
+                return Err(HeaderLimit.into());
+            }
+            headers_left.set(headers_left.get() - declared as usize);
+            if nulls.is_empty() {
+                return Ok(records);
+            }
+            // Kafka writes a null header value as length -1, and so does `kafka-protocol`'s own
+            // encoder, but its decoder reads only -2 as null and takes -1 as a length, refusing
+            // the batch as corrupt. Both are one zigzag byte (0x01, 0x03), so the null is
+            // rewritten in place to the form the decoder reads.
+            let mut fixed = records.into_inner().to_vec();
+            for at in nulls {
+                fixed[at] = 0x03;
+            }
+            Ok(std::io::Cursor::new(Bytes::from(fixed)))
+        }),
     );
     budget.inflated_bytes = left.get();
+    budget.headers = headers_left.get();
     let records = result.map_err(|e| {
         if e.downcast_ref::<InflationLimit>().is_some() {
             BatchError::TooLarge
+        } else if e.downcast_ref::<HeaderLimit>().is_some() {
+            BatchError::TooManyHeaders
         } else {
             BatchError::Corrupt(e)
         }
@@ -980,25 +1261,59 @@ impl KafkaServer {
             }
             let message_size = declared as usize;
 
-            // Grow only: the buffer must never shrink below the size prefix.
-            if buffer.len() < message_size {
-                buffer.resize(message_size, 0);
-            }
-            match tokio::time::timeout(read_timeout, reader.read_exact(&mut buffer[..message_size]))
-                .await
+            // The fixed part of the header first: which API this is decides how large the
+            // request may be, and a request past MAX_REQUEST_BYTES_EXCEPT_PRODUCE is refused
+            // before anything is read or allocated for its body. One deadline covers both reads.
+            let started = crate::utils::clock::Instant::now();
+            let fixed = MIN_REQUEST_BYTES as usize;
+            let mut stalled = false;
+            match tokio::time::timeout(read_timeout, reader.read_exact(&mut buffer[..fixed])).await
             {
-                Ok(read) => read?,
-                Err(_) => {
+                Ok(read) => {
+                    read?;
+                }
+                Err(_) => stalled = true,
+            }
+            if !stalled {
+                let api_key_raw = i16::from_be_bytes([buffer[0], buffer[1]]);
+                if api_key_raw != ApiKey::Produce as i16
+                    && message_size > MAX_REQUEST_BYTES_EXCEPT_PRODUCE
+                {
                     Log::new(Some(&status_tx)).warn(format!(
-                        "Kafka client {} announced a {}-byte request and stalled for {}s \
-                         without delivering it; closing",
-                        peer_addr,
-                        message_size,
-                        read_timeout.as_secs()
+                        "Kafka client {} announced a {}-byte request for API key {}; only \
+                         Produce may exceed {} bytes; closing connection \
+                         decision=refused_request_size",
+                        peer_addr, message_size, api_key_raw, MAX_REQUEST_BYTES_EXCEPT_PRODUCE
                     ));
                     break;
                 }
-            };
+                // Grow only: the buffer must never shrink below the size prefix.
+                if buffer.len() < message_size {
+                    buffer.resize(message_size, 0);
+                }
+                let left = read_timeout.saturating_sub(started.elapsed());
+                match tokio::time::timeout(
+                    left,
+                    reader.read_exact(&mut buffer[fixed..message_size]),
+                )
+                .await
+                {
+                    Ok(read) => {
+                        read?;
+                    }
+                    Err(_) => stalled = true,
+                }
+            }
+            if stalled {
+                Log::new(Some(&status_tx)).warn(format!(
+                    "Kafka client {} announced a {}-byte request and stalled for {}s \
+                     without delivering it; closing",
+                    peer_addr,
+                    message_size,
+                    read_timeout.as_secs()
+                ));
+                break;
+            }
             // A whole request has arrived: from here on this peer is an established client and
             // the longer idle bound applies.
             answered_one = true;
@@ -1077,6 +1392,20 @@ impl KafkaServer {
                     "Kafka client {} requested {:?} v{} which this broker does not implement ({}). \
                      Closing the connection — a wrong-shaped body would be worse than an error.",
                     peer_addr, api_key, api_version, range
+                ));
+                break;
+            }
+
+            // A Produce request may be up to MAX_REQUEST_BYTES, so what it would decode to is
+            // counted first: topics, partitions and tagged fields, header included.
+            if api_key == ApiKey::Produce
+                && produce_request_elements(&buffer[..message_size], MAX_PRODUCE_ELEMENTS).is_none()
+            {
+                Log::new(Some(&status_tx)).warn(format!(
+                    "Kafka client {}: a Produce v{} request that cannot be framed or names more \
+                     than {} topics, partitions and tagged fields; closing connection \
+                     decision=refused_produce_elements",
+                    peer_addr, api_version, MAX_PRODUCE_ELEMENTS
                 ));
                 break;
             }
@@ -1685,19 +2014,27 @@ impl KafkaServer {
                 let records = match &partition_data.records {
                     Some(raw) => match decode_record_batches(raw.as_ref(), &mut decode_budget) {
                         Ok(r) => r,
-                        Err(refusal @ (BatchError::TooLarge | BatchError::TooManyRecords)) => {
-                            let why = if matches!(refusal, BatchError::TooLarge) {
-                                format!(
+                        Err(
+                            refusal @ (BatchError::TooLarge
+                            | BatchError::TooManyRecords
+                            | BatchError::TooManyHeaders),
+                        ) => {
+                            let why = match refusal {
+                                BatchError::TooLarge => format!(
                                     "record batches inflate past the request's {}-byte budget \
                                      decision=refused_inflation_bound",
                                     MAX_INFLATED_PRODUCE_BYTES
-                                )
-                            } else {
-                                format!(
+                                ),
+                                BatchError::TooManyRecords => format!(
                                     "record batches hold more than the request's {} records \
                                      decision=refused_record_bound",
                                     MAX_PRODUCE_RECORDS
-                                )
+                                ),
+                                _ => format!(
+                                    "records carry more than the request's {} headers \
+                                     decision=refused_header_bound",
+                                    MAX_PRODUCE_HEADERS
+                                ),
                             };
                             Log::new(Some(status_tx)).warn(format!(
                                 "Kafka produce to '{}' partition {}: {}; replying MESSAGE_TOO_LARGE",

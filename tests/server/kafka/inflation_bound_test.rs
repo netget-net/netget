@@ -17,7 +17,7 @@ use netget::server::kafka::kafka_protocol::records::{
 };
 use netget::server::kafka::{
     decode_record_batches, BatchError, ProduceBudget, MAX_INFLATED_PRODUCE_BYTES,
-    MAX_PRODUCE_RECORDS,
+    MAX_PRODUCE_HEADERS, MAX_PRODUCE_RECORDS,
 };
 
 type Compressor = fn(&mut bytes::BytesMut, &mut Vec<u8>, Compression) -> anyhow::Result<()>;
@@ -140,6 +140,7 @@ fn inflated_len(value_len: usize, compression: Compression) -> usize {
     let mut budget = ProduceBudget {
         inflated_bytes: roomy,
         records: MAX_PRODUCE_RECORDS,
+        headers: MAX_PRODUCE_HEADERS,
     };
     decode_record_batches(&batch(value_len, compression), &mut budget)
         .expect("a probe batch decodes with a budget far above its size");
@@ -378,4 +379,102 @@ fn crc32c(data: &[u8]) -> u32 {
         }
     }
     !crc
+}
+
+/// One batch of one record carrying `headers` headers, each with its own key (the decoder keys
+/// them in a map, so only distinct keys cost anything) and an empty value, in `compression`.
+fn with_headers(headers: usize, compression: Compression) -> Vec<u8> {
+    let mut r = record(0, Some(Bytes::from_static(b"v")));
+    for i in 0..headers {
+        r.headers.insert(
+            netget::server::kafka::kafka_protocol::protocol::StrBytes::from_string(format!("h{i}")),
+            Some(Bytes::new()),
+        );
+    }
+    encode(&[r], compression)
+}
+
+/// `MAX_PRODUCE_HEADERS` on both sides, uncompressed and gzip, counted from the inflated record
+/// bytes before the records are decoded, and the decode at the bound timed.
+#[test]
+fn a_request_decodes_at_most_100_000_record_headers() {
+    for compression in [Compression::None, Compression::Gzip] {
+        let mut budget = ProduceBudget::per_request();
+        let started = std::time::Instant::now();
+        let records =
+            decode_record_batches(&with_headers(MAX_PRODUCE_HEADERS, compression), &mut budget)
+                .unwrap_or_else(|e| {
+                    panic!("{compression:?}: exactly the header bound must be taken: {e:?}")
+                });
+        let took = started.elapsed();
+        assert_eq!(records[0].headers.len(), MAX_PRODUCE_HEADERS);
+        assert_eq!(
+            budget.headers, 0,
+            "{compression:?}: the exact fit uses the whole bound"
+        );
+        assert!(
+            took < std::time::Duration::from_secs(10),
+            "{compression:?}: decoding 100000 headers took {took:?}"
+        );
+
+        let mut budget = ProduceBudget::per_request();
+        match decode_record_batches(
+            &with_headers(MAX_PRODUCE_HEADERS + 1, compression),
+            &mut budget,
+        ) {
+            Err(BatchError::TooManyHeaders) => {}
+            Err(other) => panic!("{compression:?}: one header over refused as {other:?}"),
+            Ok(_) => panic!(
+                "{compression:?}: one header past the {MAX_PRODUCE_HEADERS}-header bound must be \
+                 MESSAGE_TOO_LARGE"
+            ),
+        }
+    }
+
+    // The bound is the request's: two batches of 60 000 headers each are refused at the second.
+    let half = with_headers(60_000, Compression::None);
+    let mut budget = ProduceBudget::per_request();
+    decode_record_batches(&half, &mut budget).expect("the first batch fits");
+    assert!(
+        matches!(
+            decode_record_batches(&half, &mut budget),
+            Err(BatchError::TooManyHeaders)
+        ),
+        "a second batch takes the request past its header bound and must be refused"
+    );
+}
+
+/// A header whose value is null. Kafka writes it as length -1, and so does `kafka-protocol`'s
+/// encoder, but the crate's decoder reads only -2 as null and took -1 for a length, so every
+/// batch carrying one was refused as corrupt. The broker rewrites the null to the form the
+/// decoder reads; the header must come back null, beside a non-null one, uncompressed and gzip.
+#[test]
+fn a_record_header_with_a_null_value_decodes_as_null() {
+    use netget::server::kafka::kafka_protocol::protocol::StrBytes;
+    for compression in [Compression::None, Compression::Gzip] {
+        let mut r = record(0, Some(Bytes::from_static(b"v")));
+        r.headers.insert(StrBytes::from_static_str("absent"), None);
+        r.headers.insert(
+            StrBytes::from_static_str("present"),
+            Some(Bytes::from_static(b"yes")),
+        );
+        let batch = encode(&[r], compression);
+        let mut budget = ProduceBudget::per_request();
+        let records = decode_record_batches(&batch, &mut budget).unwrap_or_else(|e| {
+            panic!("{compression:?}: a record with a null header value must decode: {e:?}")
+        });
+        let headers = &records[0].headers;
+        assert_eq!(headers.len(), 2, "{compression:?}");
+        assert_eq!(
+            headers.get(&StrBytes::from_static_str("absent")),
+            Some(&None),
+            "{compression:?}"
+        );
+        assert_eq!(
+            headers.get(&StrBytes::from_static_str("present")),
+            Some(&Some(Bytes::from_static(b"yes"))),
+            "{compression:?}"
+        );
+        assert_eq!(budget.headers, MAX_PRODUCE_HEADERS - 2);
+    }
 }
