@@ -47,6 +47,14 @@ const NO_WELL_KNOWN_PORT: &[(&str, &str)] = &[
         "the GDB remote protocol registers no port: gdbserver and QEMU listen wherever they are told (1234 and 2345 are only the numbers their manuals use in examples)",
     ),
     (
+        "iso8583",
+        "ISO 8583 registers no port: every card network, switch and processor assigns its own, and terminals are configured with it",
+    ),
+    (
+        "escl",
+        "eSCL rides HTTP on whatever port the scanner advertises in its _uscan._tcp mDNS record (usually the device's web server on 80 or 443); the protocol registers none",
+    ),
+    (
         "msgpack_rpc",
         "MessagePack-RPC registers no port: each application picks its own (Neovim listens wherever --listen says)",
     ),

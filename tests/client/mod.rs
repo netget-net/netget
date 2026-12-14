@@ -248,13 +248,17 @@ pub mod dap;
 pub mod db2;
 pub mod dbus;
 pub mod epp;
+pub mod escl;
 pub mod ethercat;
+pub mod gpsd;
 #[cfg(unix)]
 pub mod gre;
 pub mod gtp;
 pub mod guacamole;
 pub mod hls;
 pub mod inetd;
+pub mod iso8583;
+pub mod jetdirect;
 pub mod jmap;
 pub mod kerberos;
 pub mod knx;

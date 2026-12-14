@@ -140,6 +140,9 @@ impl ServerRegistry {
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::nut::actions::NutProtocol::new()));
 
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::gpsd::actions::GpsdProtocol::new()));
+
         self.register(Arc::new(crate::server::WhoisProtocol::new()));
 
         #[cfg(unix)]
@@ -334,6 +337,9 @@ impl ServerRegistry {
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::fix::actions::FixProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::iso8583::actions::Iso8583Protocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::wamp::actions::WampProtocol::new()));
@@ -783,6 +789,12 @@ impl ServerRegistry {
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::IppProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::jetdirect::actions::JetDirectProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::escl::actions::EsclProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::WebDavProtocol::new()));
@@ -1618,6 +1630,7 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("NTP", "a native build (not the browser)"),
     ("TFTP", "nothing (every build has it)"),
     ("NUT", "a native build (not the browser)"),
+    ("GPSD", "a native build (not the browser)"),
     ("WHOIS", "nothing (every build has it)"),
     ("NDP", "a Unix build (macOS or Linux)"),
     ("DHCPv6", "nothing (every build has it)"),
@@ -1713,6 +1726,8 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("Vault", "a native build (not the browser)"),
     ("Bolt", "a native build (not the browser)"),
     ("IPP", "a native build (not the browser)"),
+    ("JetDirect", "a native build (not the browser)"),
+    ("eSCL", "a native build (not the browser)"),
     ("WebDAV", "a native build (not the browser)"),
     ("NFS", "a Unix build (macOS or Linux)"),
     ("nfc", "a Unix build (macOS or Linux)"),
@@ -1767,6 +1782,7 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("TSA", "a native build (not the browser)"),
     ("EST", "a native build (not the browser)"),
     ("FIX", "a native build (not the browser)"),
+    ("ISO8583", "a native build (not the browser)"),
     ("WAMP", "a native build (not the browser)"),
     ("RTMP", "a native build (not the browser)"),
     ("SRT", "a native build (not the browser)"),
