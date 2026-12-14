@@ -172,8 +172,8 @@ assertions, so run them with a companion feature:
 
 ```bash
 ./cargo-isolated.sh test --no-default-features --features gtp,tcp \
-    --test event_action_declarations_test --test event_emit_sites_test \
-    --test startup_param_drift_test --test wire_failure_test -- --test-threads=100
+    --test ratchets -- event_action_declarations_test:: event_emit_sites_test:: \
+    startup_param_drift_test:: wire_failure_test:: --test-threads=100
 ```
 
 `executable_examples_test`'s *audit* passes at this feature set, but its

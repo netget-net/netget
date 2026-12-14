@@ -28,6 +28,12 @@ Logout; no answer to a message is a BusinessMessageReject, reason 4 (application
 The connection's peer handle accepts `fix_send`, `fix_logout` and `disconnect`, numbered in the
 session.
 
+`fix_logon` is declared `EventType::decision_only`: it is offered its two answers and no memory
+or log action, and the prompt has no memory section. Replaying the logon prompt over 40 seeds,
+llama3.1:8b accepted "accepts any logon" 38 times with those actions on offer (twice it refused
+an "unknown counterparty") and 40 without, and refused a user it was told to refuse 39 and 40
+times (`eval-results/2026-11-18-decision-only/`).
+
 While the handler is deciding, the session does not read or send heartbeats; with a short
 HeartBtInt a slow model can cost the session. One session per connection, in memory; no FIXT.1.1 /
 FIX 5.0, no persistence, no dictionary validation of application messages.

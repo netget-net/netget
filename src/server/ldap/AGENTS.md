@@ -213,6 +213,13 @@ model answered an anonymous bind with both four runs in five and hung up before 
 `ldapsearch` had already pipelined. A refused bind is `ldap_bind_response` with `success: false`,
 after which the client closes by itself.
 
+`ldap_bind` is declared `EventType::decision_only`, so neither memory nor log actions are
+offered beside the BindResponse and the prompt has no memory section. Replaying an anonymous
+bind's prompt over 40 seeds, llama3.1:8b accepted it under the `ldap/single-person` eval
+instruction 40 of 40 either way, and refused it under "Refuse anonymous connections" 39 of 40
+with memory on offer (one reply echoed the prompt) and 40 of 40 without
+(`eval-results/2026-11-18-decision-only/`).
+
 `ldap_unbind` used to carry `.with_actions(vec![])`, which is indistinguishable from a
 forgotten action list: `call_llm` treats that as a bug and fires a `debug_assert!(false, ...)`,
 so **every unbind panicked the connection task in a dev build**. `.with_no_actions()` states the

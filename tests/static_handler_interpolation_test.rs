@@ -9,7 +9,7 @@
 //!
 //! ```bash
 //! ./cargo-isolated.sh test --no-default-features --features tcp \
-//!   --test static_handler_interpolation_test -- --test-threads=100
+//!   --test inprocess -- static_handler_interpolation_test:: --test-threads=100
 //! ```
 
 use netget::scripting::event_handler::{

@@ -24,7 +24,7 @@
 //! the only assertion that separates "asked the right host and it said no" from "asked a
 //! different host".
 
-mod helpers;
+use crate::helpers;
 
 use helpers::mock_builder::MockLlmBuilder;
 use helpers::mock_ollama::MockOllamaServer;

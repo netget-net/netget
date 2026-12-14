@@ -583,6 +583,16 @@ pub struct ProtocolMetadataV2 {
     /// unlike [`crate::llm::actions::Protocol::keywords`] these need not be unique across
     /// protocols and are not matched against free text to pick a protocol.
     pub search_terms: &'static [&'static str],
+
+    /// Whether a rule's transport faults (`reset`, `truncate_bytes`, `slow_drip`; see
+    /// `crate::faults`) can act on this server's connections.
+    ///
+    /// `true` is a claim about the code: every connection's stream is wrapped in
+    /// `capture::tcp::CapturedStream` with `with_fault_slot`, and the same connection id is
+    /// passed to `call_llm`. A rule carrying a transport fault is refused, when it is parsed,
+    /// for a protocol that leaves this `false` — there the bytes travel on a path no shared
+    /// code sees, and the fault would be accepted and do nothing.
+    pub transport_faults: bool,
 }
 
 impl ProtocolMetadataV2 {
@@ -624,6 +634,7 @@ pub struct ProtocolMetadataV2Builder {
     history: HistoryMode,
     batching: BatchingMode,
     search_terms: &'static [&'static str],
+    transport_faults: bool,
 }
 
 impl Default for ProtocolMetadataV2Builder {
@@ -650,6 +661,7 @@ impl ProtocolMetadataV2Builder {
             history: HistoryMode::Off,
             batching: BatchingMode::Unsupported,
             search_terms: &[],
+            transport_faults: false,
         }
     }
 
@@ -778,6 +790,13 @@ impl ProtocolMetadataV2Builder {
         self
     }
 
+    /// Declare that transport faults can act on this server's connections — see
+    /// [`ProtocolMetadataV2::transport_faults`] for what the declaration promises.
+    pub const fn transport_faults(mut self) -> Self {
+        self.transport_faults = true;
+        self
+    }
+
     pub const fn build(self) -> ProtocolMetadataV2 {
         ProtocolMetadataV2 {
             state: self.state,
@@ -795,6 +814,7 @@ impl ProtocolMetadataV2Builder {
             history: self.history,
             batching: self.batching,
             search_terms: self.search_terms,
+            transport_faults: self.transport_faults,
         }
     }
 }

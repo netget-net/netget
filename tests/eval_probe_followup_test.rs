@@ -1,12 +1,6 @@
 //! Process fixtures only: no NetGet binary, model or network endpoint.
 #![cfg(unix)]
-mod helpers {
-    pub mod child_guard;
-}
-#[path = "eval/case.rs"]
-mod case;
-#[path = "eval/probe.rs"]
-mod probe;
+use crate::eval::{case, probe};
 use std::time::Duration;
 
 #[tokio::test]

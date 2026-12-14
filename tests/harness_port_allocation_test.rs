@@ -1,5 +1,4 @@
-#[path = "helpers/startup_ports.rs"]
-mod startup_ports;
+use crate::helpers::startup_ports;
 
 use startup_ports::{parse_server_startup, record_server_startup};
 

@@ -96,6 +96,8 @@ impl Protocol for HttpProtocol {
             )
             .history(crate::protocol::metadata::HistoryMode::Off)
             .batching(crate::protocol::metadata::BatchingMode::Unsupported)
+            // Every connection is wrapped with `CapturedStream::with_fault_slot` (mod.rs).
+            .transport_faults()
             .build()
     }
     fn description(&self) -> &'static str {

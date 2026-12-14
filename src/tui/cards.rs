@@ -763,6 +763,10 @@ fn rule_rows(instance: InstanceRef<'_>, state: &CardState, rows: &mut Vec<Row>) 
                 (kind.to_string(), tone),
                 (format!("  {detail}"), Tone::Dim),
             ];
+            // A rule that injects faults says so on its row: `⚡ delay 3000ms p=0.1`.
+            if let Some(marker) = handler.fault_marker() {
+                row.spans.push((format!("  {marker}"), Tone::Warn));
+            }
             row.on_enter = Activate::Action(InstanceAction::EditRule(index));
             row.buttons
                 .push(Button::on(InstanceAction::DeleteRule(index), "delete"));

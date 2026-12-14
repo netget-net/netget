@@ -10,11 +10,11 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features tcp \
-//!       --test llm_sampling_options_test -- --test-threads=100
+//!       --test cli -- llm_sampling_options_test:: --test-threads=100
 
 #![allow(dead_code, unused_imports)]
 
-mod helpers;
+use crate::helpers;
 
 use clap::Parser;
 use helpers::{E2EResult, NetGetConfig};

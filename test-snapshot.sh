@@ -110,13 +110,15 @@ for snapshot_type in "${SNAPSHOT_TYPES[@]}"; do
     # Map snapshot type names to test target names
     case "$snapshot_type" in
         prompt)
-            test_target="prompt_snapshots"
+            # tests/prompt/ is the `prompt` module of the inprocess test binary.
+            test_target="inprocess"
+            test_filter="prompt::"
             ;;
     esac
 
     # Run tests (don't exit on failure)
     set +e
-    ./cargo-isolated.sh test --test "$test_target" 2>&1 | grep -v "^warning:" || true
+    ./cargo-isolated.sh test --test "$test_target" -- "$test_filter" 2>&1 | grep -v "^warning:" || true
     test_exit=$?
     set -e
 

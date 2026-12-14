@@ -110,7 +110,7 @@ To move to hyper X.Y.Z:
    this README's version and checksum right, restore `[patch.crates-io]`, and let Cargo
    rewrite Cargo.lock.
 4. `grep -rn 'SystemTime::now\|Instant::now' src` for any new clock read on a server path.
-5. `cargo test --test vendored_hyper_patch_test`, then `./web/build.sh && node web/test/smoke.mjs`
+5. `cargo test --test ratchets -- vendored_hyper_patch_test::`, then `./web/build.sh && node web/test/smoke.mjs`
    — the smoke test sends real requests to the hyper servers in the bundle and checks their
    `Date` headers.
 

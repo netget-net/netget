@@ -13,7 +13,7 @@
 //! which is how the bound was checked.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --test ctap2_cbor_depth_test
+//!   ./cargo-isolated.sh test --test inprocess -- ctap2_cbor_depth_test::
 
 use std::collections::BTreeMap;
 

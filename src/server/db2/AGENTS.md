@@ -70,6 +70,13 @@ Every event `.with_actions(...)`; both events are emitted.
 
 All action params are structured — no raw bytes/base64.
 
+`db2_connect` is declared `EventType::decision_only`: it is offered its two answers and no
+memory or log action, and the prompt has no memory section. Replaying the SECCHK prompt over 40
+seeds, llama3.1:8b accepted "accepts any login" 37 times with those actions on offer (the three
+misses answered with memory alone, which this server refuses as `fail_closed_no_action`) and 40
+without, and refused a user it was told to refuse 38 and 40 times
+(`eval-results/2026-11-18-decision-only/`).
+
 ## Fail-closed behaviour
 
 Every outcome carries a stable `decision=` tag in the log, following

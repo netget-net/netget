@@ -462,6 +462,77 @@ never stored or replayed. With `history` on, answers are per connection unless
 Tests: `tests/answer_reuse_test.rs` (HTTP and DNS record → export → apply → replay with zero
 model calls, the `.netget` round trip, memoisation hits/expiry/failures/connection scope).
 
+## Fault injection (`faults` on a rule)
+
+A rule in `event_handlers` may carry `faults`, on every path that takes rules (`start_server`,
+`start_client`, `update_*`, `--server-handlers` / `--client-handlers`, `.netget` files,
+`open_server` / `open_client`). The faults apply whoever answers the event — static, script,
+`manual`, or the model through an `llm` rule — so "the model answers, one reply in ten is held
+3 s" is `{"type":"llm",…}` with `"faults": {"delay_ms": 3000, "probability": 0.1}`.
+`src/faults/mod.rs` is the reference; `docs/guides/FAULT_INJECTION.md` is the user guide.
+
+`faults` is one block or an array of up to 8. A block says what to do:
+
+| Key | Effect | Where |
+|---|---|---|
+| `delay_ms`, `delay_ms_range: [low, high]` | hold the answer before it is executed (for an `llm` rule, hold the event before the model is asked) | every server and client |
+| `drop: true` | zero actions; the handler is not run | every server and client |
+| `fail: true \| "overloaded" \| "unavailable"` | the dispatch returns `Err(FaultInjected)`, so the protocol takes its own fail-closed path | every server and client |
+| `truncate_bytes: N` | write N bytes of the reply, then close | servers declaring `.transport_faults()` |
+| `reset: true` | close with a RST; alone, instead of answering | same |
+| `slow_drip: N` | write the reply at N bytes per second | same |
+
+and when: `probability` (0–1) with an optional `seed`, `every_nth`, `after_n`, `first_n`. All
+given conditions must hold; a rule's matches are counted from 1; each block has its own
+SplitMix64 generator, seeded by `seed` or at random. Counters and generators belong to the
+parsed table (`FaultSet` shares them across the clones the dispatcher makes), so replacing an
+instance's rules starts them over.
+
+**`drop` is not `fail`.** `fail` is an outage: `call_llm` returns an error classified by
+`WireFailure` (`true`/`"overloaded"` as a saturated backend: HTTP `503` + `Retry-After`, RESP
+`-LOADING`; `"unavailable"` as a failed one: HTTP `500`), and DNS answers `SERVFAIL`. `drop`
+is the handler answering with nothing: `call_llm` returns `Ok` with no actions, and the
+protocol does what it does for that (TCP and Telnet say nothing and keep the connection; HTTP
+sends its `default_response` or `500`).
+
+**Where it is implemented.** The protocol-independent faults live in the two shared
+dispatchers, `try_execute_event_handler_with_faults` and
+`try_execute_client_event_handler_with_faults` (`src/llm/event_handler_executor.rs`), which
+`call_llm` and `client::llm_budget` call; no protocol has code for them. A rule with faults
+is never folded into a batch (`routes_to_one_model_call`), so each event is counted.
+
+**Transport faults need a seam, and only some servers have it.** No shared code sees a
+server's payload bytes except where the protocol wrapped its stream in
+`capture::tcp::CapturedStream`. A server that also calls `.with_fault_slot(state, server_id,
+connection_id)` on that wrapper registers the connection in `AppState::faults`
+(`src/faults/transport.rs`) and declares `.transport_faults()` in `metadata()`: `tcp`,
+`telnet`, `http` and `redis` today (`get_protocol_docs` says which). The dispatcher arms the
+connection's slot when a fault fires and clears it when the next event on that connection is
+dispatched; the wrapper counts and paces the writes and closes the socket itself, with
+`SO_LINGER` 0 for a RST. On any other server, on every client, and for handlers parsed with no
+protocol, a rule carrying `reset`, `truncate_bytes` or `slow_drip` is **refused when it is
+parsed**, naming the key and the servers that support it. `dns` adopted capture but answers
+mostly over UDP, where there is no connection to cut, so it does not declare it.
+
+**Validation** is in `parse_event_handlers` (`FaultSet::parse` and
+`validate_transport_faults`): an unknown key, a value out of range (`probability` outside 0–1,
+`delay_ms` above 600 000, `every_nth: 0`), `drop` with `fail`, a transport fault with either, a
+`seed` with nothing to seed, and a block that injects nothing are errors naming the key.
+
+**Where it shows.** One `Log` INFO line per fired kind, on the status stream and in
+`netget.log`: `decision=fault_delay`, `fault_drop`, `fault_fail`, `fault_truncate`,
+`fault_reset`, `fault_slow_drip`, and `fault_not_applied` when a transport fault fired for an
+event that arrived on no registered connection. The access-log entry carries `fault`
+(`{"fired": ["delay"], "delay_ms": 3000, "rule": "http_request", "match_count": 7}`), shown by
+`list_access_logs` and `get_access_log`; an event a `drop`, a `fail` or a close-before-answer
+decided has `answered_by: "fault"` and no actions, and is not counted among the failed events.
+`server_status` / `client_status` list each rule's faults, and the dashboard's rule row shows
+`⚡` with the same summary.
+
+Tests: `tests/fault_injection_test.rs`, every assertion from the peer's side of a loopback
+socket (elapsed time for delays and the drip, status codes for the schedules and the seeded
+pattern, bytes-then-EOF or `ECONNRESET` for the transport faults).
+
 ## Packet capture (`capture`)
 
 `start_server`, `start_client`, `update_server` and `update_client` take `capture`: `true`
@@ -895,7 +966,7 @@ cargo build --no-default-features --features mcp-http,sqlite   # HTTP
 
 # Smoke tests
 ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-    --test mcp_stdio_test -- --test-threads=100
+    --test inprocess -- mcp_stdio_test:: --test-threads=100
 
 # Claude Desktop config (claude_desktop_config.json):
 {

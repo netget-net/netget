@@ -10,10 +10,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,sqlite \
-//!       --test cli_server_direct_test -- --test-threads=100
+//!       --test cli -- cli_server_direct_test:: --test-threads=100
 
-#[path = "helpers/child_guard.rs"]
-mod child_guard;
+use crate::helpers::child_guard;
 
 use std::io::{Read, Write};
 use std::net::TcpStream;

@@ -21,14 +21,12 @@
 //!
 //! ```bash
 //! ./cargo-isolated.sh test --no-default-features --features tcp \
-//!     --test feedback_loop_test -- --test-threads=100
+//!     --test cli -- feedback_loop_test:: --test-threads=100
 //! ```
 
-// `mod helpers` compiles the whole shared E2E harness into this binary; this file uses a
-// small slice of it. Same situation as `tests/server.rs`.
 #![allow(dead_code, unused_imports)]
 
-mod helpers;
+use crate::helpers;
 
 use std::time::Duration;
 

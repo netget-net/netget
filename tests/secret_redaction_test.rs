@@ -6,7 +6,7 @@
 //! from everything NetGet printed; this file pins the function itself.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test secret_redaction_test
+//!   ./cargo-isolated.sh test --no-default-features --features tcp --test inprocess -- secret_redaction_test::
 
 use netget::utils::redact::{redact_sensitive, REDACTED};
 use serde_json::json;
