@@ -366,7 +366,9 @@ async fn poplib_completes_a_session_against_the_pop3_server() -> E2EResult<()> {
     let recorded = crate::helpers::recording_relay::recorded(&streams);
     assert_eq!(recorded.len(), 1, "one POP3 connection crossed the relay");
     crate::helpers::recording_relay::replay(
-        crate::helpers::pcap_oracle::PcapOracle::tcp("pop"),
+        // The NetGet protocol name, which the oracle maps to Wireshark's `pop` dissector on
+        // port 110; `require_named` fails the test if that dissector never read the bytes.
+        crate::helpers::pcap_oracle::PcapOracle::tcp("pop3").require_named("pop"),
         &recorded[0],
     )
     .assert_clean();
