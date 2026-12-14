@@ -116,6 +116,13 @@ Static mocks with hardcoded IDs cause client timeouts. See `tests/server/dns/AGE
 Keep each suite under ~10 LLM calls: reuse servers, bundle scenarios, prefer script mode.
 Bind to localhost only (127.0.0.1 / ::1); never contact external endpoints.
 
+**`AppState::list_access_logs_for` (and `list_access_logs`) return newest first.** A test that
+asserts on the access log to prove what reached a peer usually wants arrival order — the
+first request, or one event before another — and taking `[0]` or iterating as returned reads
+the sequence backwards. A helper that hands entries back in arrival order reverses them
+(`.rev()`) and says so, as `server_events` in `tests/server/chrome_devtools/wire_test.rs` does.
+A `limit` keeps the newest `limit` entries, before you reverse.
+
 ## Running tests
 
 ```bash
@@ -252,6 +259,27 @@ name with a bare `{"type": name}`, which finds *unknown action* but can never fi
 itself, and that is what caught `ospf` advertising `list_neighbors`/`list_lsdb` with no
 executor arm, and `tor_relay_log` advertised under a comment claiming the executor "has always
 handled it" when there was no arm at all.
+
+Two registry-walking checks guard what the shared answer path does to a model's answer before
+a protocol sees it, so a declaration that looks fine in isolation never reaches its executor:
+
+- **`reserved_action_names_test`**: no server or client action may share a name with a tool
+  (`TOOL_ACTION_NAMES`), a common action, a client common action or the SQLite tools.
+  `ActionResponse::from_str` moves an item named like a tool under `tools` and runs it as that
+  tool, and `ConversationHandler` validates one named like a common action as that
+  `CommonAction`, so the protocol never receives it. The CouchDB client's `list_databases` /
+  `create_database` / `delete_database`, the SMB client's `read_file` and the Ollama client's
+  `list_models` were advertised, answered by the model, and run as NetGet's own SQLite tool,
+  file reader or model lister instead of reaching the peer. Prefix the protocol's name
+  (`couchdb_list_databases`). A protocol that re-offers a common action on purpose is listed
+  in `REOFFERED_COMMON_ACTIONS` with a reason, and a staleness test drops an entry whose action
+  is no longer declared.
+- **`event_example_actions_test::every_event_example_is_one_action_object`**: each event's
+  example answer, and every alternative, is **one action object**. The docs and the prompt
+  wrap the example as `{"actions": [example]}`, so `{}` (the ident and wireguard clients)
+  documented an answer with no action, and an array (IMAP's `imap_command`) documented
+  `{"actions": [[…]]}` — both copied verbatim by models and handler authors. The same file
+  checks that the example names only actions the event can be answered with.
 
 **A source-reading ratchet must know both ways metadata is declared, and which direction it
 fails in when it does not.** `ProtocolMetadataV2` is usually built through the builder

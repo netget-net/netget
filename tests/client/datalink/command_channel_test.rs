@@ -18,9 +18,9 @@
 //! event payloads look like — needs no client at all and lives in `action_test.rs`.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features datalink --test client -- datalink::command_channel --test-threads=100
+//!   ./cargo-isolated.sh test --features libpcap --test client -- client::datalink::command_channel --test-threads=100
 //!   # privileged half, on a host with BPF access:
-//!   ./cargo-isolated.sh test --no-default-features --features datalink --test client -- datalink::command_channel --ignored
+//!   ./cargo-isolated.sh test --features libpcap --test client -- client::datalink::command_channel --ignored
 
 #![cfg(all(unix, feature = "libpcap"))]
 
@@ -156,10 +156,16 @@ async fn wait_for_log_containing(state: &AppState, owner: AccessLogOwner, needle
 /// still deciding whether the device even existed — and on a host with no BPF access it
 /// returned `Ok` for a client that could never inject a byte. The dashboard drew it as
 /// connected and `[ send ]` answered with an explanation instead of a frame.
+///
+/// What happens to the failed instance is the shared startup path's decision, not this
+/// client's: `client_startup` removes it, as `server_startup` removes a server that fails to
+/// start, because an `Error` row has no task, no handle and no transition left. The operator
+/// sees the reason on the status stream instead — the dashboard's log — so that line is
+/// asserted here, naming the device.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn datalink_client_refuses_an_interface_it_cannot_open() {
     let state = new_state().await;
-    let (tx, _rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = mpsc::unbounded_channel();
 
     let err = create_client(&state, MISSING_INTERFACE, tx)
         .await
@@ -171,21 +177,30 @@ async fn datalink_client_refuses_an_interface_it_cannot_open() {
         "the error must name the device that could not be opened, got: {msg}"
     );
 
-    // The instance is kept so the operator can see why, but it is in Error, and nothing
-    // offers to send frames through it.
+    // Nothing is left behind that looks like a client, and nothing offers `[ send ]`.
     let clients = state.get_all_clients().await;
-    let client = clients
-        .iter()
-        .find(|c| c.protocol_name.eq_ignore_ascii_case("datalink"))
-        .expect("the failed client is still listed so the operator can see the error");
     assert!(
-        matches!(client.status, ClientStatus::Error(_)),
-        "expected ClientStatus::Error, got {:?}",
-        client.status
+        !clients
+            .iter()
+            .any(|c| c.protocol_name.eq_ignore_ascii_case("datalink")),
+        "a client that failed to start is removed, not left as an Error row: {:?}",
+        clients
+            .iter()
+            .map(|c| (c.id, &c.protocol_name, &c.status))
+            .collect::<Vec<_>>()
     );
+
+    // The operator is told why, on the stream the dashboard draws, before `create` returns.
+    let mut lines = Vec::new();
+    while let Ok(line) = rx.try_recv() {
+        lines.push(line);
+    }
     assert!(
-        !state.has_client_handle(client.id).await,
-        "a client with no capture handle must not advertise [ send ]"
+        lines
+            .iter()
+            .any(|l| l.contains("failed to start") && l.contains(MISSING_INTERFACE)),
+        "the status stream must carry a \"failed to start\" line naming {MISSING_INTERFACE}, \
+         got: {lines:#?}"
     );
 }
 
