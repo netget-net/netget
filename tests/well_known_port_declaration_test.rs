@@ -43,6 +43,10 @@ const NO_WELL_KNOWN_PORT: &[(&str, &str)] = &[
         "raw UDP carries whatever the operator says it does; there is no protocol to register",
     ),
     (
+        "gdb",
+        "the GDB remote protocol registers no port: gdbserver and QEMU listen wherever they are told (1234 and 2345 are only the numbers their manuals use in examples)",
+    ),
+    (
         "msgpack_rpc",
         "MessagePack-RPC registers no port: each application picks its own (Neovim listens wherever --listen says)",
     ),
@@ -96,6 +100,10 @@ const NO_WELL_KNOWN_PORT: &[(&str, &str)] = &[
     ("lldp", "link layer (EtherType 0x88CC); ports do not exist here"),
     ("ndp", "ICMPv6 message types; NDP has no ports"),
     ("ospf", "IP protocol 89; OSPF has no ports"),
+    (
+        "pppoe",
+        "link layer (EtherTypes 0x8863/0x8864); ports do not exist here",
+    ),
     ("gre", "IP protocol 47; GRE has no ports"),
     ("rawip", "raw IP with an operator-chosen protocol number; no ports"),
     ("stp", "link layer (802.1D BPDUs over LLC); ports do not exist here"),
@@ -197,6 +205,9 @@ const NO_WELL_KNOWN_PORT: &[(&str, &str)] = &[
     ("thrift", "Thrift has no assigned port: every service picks its own, and Apache's tutorial uses 9090 (IANA's websm) by convention only"),
     ("fix", "FIX has no assigned port: each venue publishes its own, and the QuickFIX examples use 9876 and 9878 by convention only"),
     ("acme", "ACME is JSON over HTTPS at a directory URL the CA publishes (RFC 8555 §7.1.1); no port is assigned, and test CAs such as Pebble use arbitrary ones"),
+    ("ocsp", "OCSP is carried on HTTP at the URL a CA publishes in each certificate's authorityInfoAccess extension (RFC 6960 A.1); no port is assigned"),
+    ("tsa", "RFC 3161 over HTTP runs at a URL the authority publishes; IANA's 318/tcp (pkix-timestamp) is the raw socket transport of RFC 3161 section 3.3, which this server does not speak"),
+    ("est", "EST runs over HTTPS at /.well-known/est/ on the authority's own HTTPS port (RFC 7030 section 3.2.2); no port is assigned to it"),
     ("socketio", "Socket.IO is served over HTTP(S) at a path (/socket.io/) on an application-chosen port; none is assigned"),
     ("scim", "SCIM is a REST API served over HTTPS at an application-chosen path and port; none is assigned"),
     ("onvif", "ONVIF services are carried on the device's HTTP port (80 by convention, shared with its web UI); the ONVIF Core Specification assigns none, and devices advertise theirs in WS-Discovery XAddrs"),

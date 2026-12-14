@@ -1093,6 +1093,8 @@ pub mod dav_common;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dicom;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod est;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod fastcgi;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fix;
@@ -1106,6 +1108,8 @@ pub mod icap;
 pub mod netconf;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ocpp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ocsp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rdap;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1124,6 +1128,8 @@ pub mod srt;
 pub mod tacacs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod thrift;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tsa;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wamp;
 
@@ -1194,6 +1200,8 @@ pub mod onvif;
 pub mod openflow;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pfcp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod pppoe;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod profinet;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1278,3 +1286,12 @@ pub mod soulseek_peer;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gnutella;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod gdb;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod adb;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chrome_devtools;

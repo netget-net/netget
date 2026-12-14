@@ -103,6 +103,17 @@ impl ServerRegistry {
             crate::server::gnutella::actions::GnutellaProtocol::new(),
         ));
 
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::gdb::actions::GdbProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::server::chrome_devtools::actions::ChromeDevtoolsProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::adb::actions::AdbProtocol::new()));
+
         self.register(Arc::new(crate::server::DcProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -313,6 +324,15 @@ impl ServerRegistry {
         self.register(Arc::new(crate::server::acme::actions::AcmeProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::ocsp::actions::OcspProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::tsa::actions::TsaProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::est::actions::EstProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::fix::actions::FixProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -457,6 +477,8 @@ impl ServerRegistry {
         self.register(Arc::new(
             crate::server::openflow::actions::OpenFlowProtocol::new(),
         ));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::pppoe::actions::PppoeProtocol::new()));
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
             crate::server::profinet::actions::ProfinetProtocol::new(),
@@ -1583,6 +1605,9 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("Soulseek", "a native build (not the browser)"),
     ("Soulseek Peer", "a native build (not the browser)"),
     ("Gnutella", "a native build (not the browser)"),
+    ("GDB", "a native build (not the browser)"),
+    ("Chrome DevTools", "a native build (not the browser)"),
+    ("ADB", "a native build (not the browser)"),
     ("DC", "nothing (every build has it)"),
     ("DNS", "a native build (not the browser)"),
     ("DoT", "a native build (not the browser)"),
@@ -1738,6 +1763,9 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("CardDAV", "a native build (not the browser)"),
     ("DICOM", "a native build (not the browser)"),
     ("ACME", "a native build (not the browser)"),
+    ("OCSP", "a native build (not the browser)"),
+    ("TSA", "a native build (not the browser)"),
+    ("EST", "a native build (not the browser)"),
     ("FIX", "a native build (not the browser)"),
     ("WAMP", "a native build (not the browser)"),
     ("RTMP", "a native build (not the browser)"),
@@ -1880,6 +1908,7 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
         "the `bluetooth` feature, on Unix",
     ),
     ("POP3", "nothing (every build has it)"),
+    ("PPPoE", "a native build (not the browser)"),
     ("S3", "a native build (not the browser)"),
     ("STUN", "a Unix build (macOS or Linux)"),
     ("WebRTC", "a native build (not the browser)"),

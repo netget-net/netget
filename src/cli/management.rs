@@ -91,6 +91,12 @@ pub struct ServerForm {
     /// each connection's history. Needs memoisation on. Applied in place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers ([`crate::llm::answer_schema`]). Omitted follows the
+    /// process-wide setting (`--llm-answer-schema`) on create and leaves it unchanged on
+    /// update. Applied in place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_schema: Option<bool>,
 }
 
 /// The management form for a client instance. Mirrors [`ServerForm`] against the
@@ -138,6 +144,12 @@ pub struct ClientForm {
     /// [`ServerForm::memoize_across_connections`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memoize_across_connections: Option<bool>,
+    /// Constrain the model's answers to this instance's events with a JSON Schema built from
+    /// the actions each event offers ([`crate::llm::answer_schema`]). Omitted follows the
+    /// process-wide setting (`--llm-answer-schema`) on create and leaves it unchanged on
+    /// update. Applied in place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_schema: Option<bool>,
     /// Ask the model before re-sending, in answer to an event, the actions the client opened
     /// its session with (`crate::client::restart_check`). Omitted keeps it on (the default) on
     /// create and unchanged on update. Applied in place. Set `false` for a client whose
@@ -306,6 +318,9 @@ impl ServerForm {
         if memo.is_some() {
             state.set_server_memo(id, memo).await;
         }
+        if self.answer_schema.is_some() {
+            state.set_server_answer_schema(id, self.answer_schema).await;
+        }
         Ok(id)
     }
 }
@@ -384,6 +399,9 @@ impl ClientForm {
         .await?;
         if memo.is_some() {
             state.set_client_memo(id, memo).await;
+        }
+        if self.answer_schema.is_some() {
+            state.set_client_answer_schema(id, self.answer_schema).await;
         }
         Ok(id)
     }
@@ -640,6 +658,9 @@ pub async fn update_server(
         state
             .set_server_memo(new_id, memo_change.unwrap_or(current.memo.settings()))
             .await;
+        state
+            .set_server_answer_schema(new_id, form.answer_schema.or(current.answer_schema))
+            .await;
 
         let summary = format!(
             "Server #{} restarted as #{} (changed: {}); live connections were dropped.",
@@ -714,6 +735,12 @@ pub async fn update_server(
     if let Some(memo) = memo_change {
         state.set_server_memo(server_id, memo).await;
         changed.push("memoize");
+    }
+    if form.answer_schema.is_some() {
+        state
+            .set_server_answer_schema(server_id, form.answer_schema)
+            .await;
+        changed.push("answer_schema");
     }
     if let Some(tasks) = form.scheduled_tasks {
         let n = tasks.len();
@@ -899,6 +926,9 @@ pub async fn update_client(
         state
             .set_client_memo(new_id, memo_change.unwrap_or(current.memo.settings()))
             .await;
+        state
+            .set_client_answer_schema(new_id, form.answer_schema.or(current.answer_schema))
+            .await;
 
         let summary = format!(
             "Client #{} reconnected as #{} (changed: {}).",
@@ -969,6 +999,12 @@ pub async fn update_client(
     if let Some(memo) = memo_change {
         state.set_client_memo(client_id, memo).await;
         changed.push("memoize");
+    }
+    if form.answer_schema.is_some() {
+        state
+            .set_client_answer_schema(client_id, form.answer_schema)
+            .await;
+        changed.push("answer_schema");
     }
     if let Some(on) = form.restart_check {
         state.set_client_restart_check(client_id, on).await;

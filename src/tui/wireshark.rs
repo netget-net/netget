@@ -439,6 +439,9 @@ pub fn wire_for(protocol: &str) -> Wire {
         // CalDAV and CardDAV are WebDAV verbs (PROPFIND, REPORT, MKCALENDAR) over HTTP.
         // ACME is JWS-signed JSON over HTTP(S); there is no ACME dissector.
         "acme" => with_note(tcp("http"), "ACME is application/jose+json over HTTP: JWS-signed POSTs to the directory's URLs, application/problem+json errors and PEM certificate chains; with tls_cert_file the listener is HTTPS and Wireshark shows only TLS without the key."),
+        "ocsp" => with_note(with_display(tcp("http"), "ocsp"), "OCSP is DER over HTTP: application/ocsp-request bodies (or the request base64-encoded in a GET path) and application/ocsp-response answers, which Wireshark hands to its ocsp dissector by content type."),
+        "tsa" => with_note(with_display(tcp("http"), "pkixtsp"), "RFC 3161 is DER over HTTP: application/timestamp-query bodies and application/timestamp-reply answers, which Wireshark hands to its pkixtsp dissector by content type; the token inside is CMS SignedData."),
+        "est" => with_note(tcp("tls"), "EST is HTTPS: base64 PKCS#10 requests and PKCS#7 certs-only answers under /.well-known/est/; Wireshark shows only TLS without the session keys."),
         "caldav" => with_note(tcp("http"), "CalDAV is WebDAV over HTTP: PROPFIND, REPORT and MKCALENDAR with XML bodies, iCalendar in GET and PUT; production servers use HTTPS."),
         "carddav" => with_note(tcp("http"), "CardDAV is WebDAV over HTTP: PROPFIND, REPORT and extended MKCOL with XML bodies, vCards in GET and PUT; production servers use HTTPS."),
         // Socket.IO is Engine.IO text over HTTP long-polling or WebSocket; no dedicated dissector.
@@ -628,6 +631,11 @@ pub fn wire_for(protocol: &str) -> Wire {
         ),
         "lldp" => with_note(raw("ether proto 0x88cc", "lldp"), L2_ETHER_ONLY_NOTE),
         "eapol" => with_note(raw("ether proto 0x888e", "eapol"), L2_ETHER_ONLY_NOTE),
+        // Discovery on EtherType 0x8863, the PPP session on 0x8864.
+        "pppoe" => with_note(
+            raw("ether proto 0x8863 or ether proto 0x8864", "pppoed || pppoes"),
+            L2_ETHER_ONLY_NOTE,
+        ),
         // DCP and the cyclic RT frames ride EtherType 0x8892; PNIO-CM is DCE/RPC on UDP 34964,
         // which `pn_io` claims by interface UUID once `dcerpc` recognises the datagram.
         "profinet" => with_note(

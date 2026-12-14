@@ -299,6 +299,8 @@ pub struct LiveRequestTest {
     /// `--llm-seed` / `--llm-temperature` for the spawned netget, when set.
     llm_seed: Option<u64>,
     llm_temperature: Option<f32>,
+    /// `--llm-answer-schema on|off` for the spawned netget, when set.
+    answer_schema: Option<bool>,
 }
 
 impl LiveRequestTest {
@@ -313,7 +315,16 @@ impl LiveRequestTest {
             server_params: None,
             llm_seed: None,
             llm_temperature: None,
+            answer_schema: None,
         }
+    }
+
+    /// Turn schema-constrained answers on or off for the spawned netget
+    /// (`--llm-answer-schema`). Unset, the binary's own default applies.
+    #[allow(dead_code)]
+    pub fn answer_schema(mut self, on: Option<bool>) -> Self {
+        self.answer_schema = on;
+        self
     }
 
     /// Pin the model's sampler: `--llm-seed` and, if given, `--llm-temperature`.
@@ -378,6 +389,10 @@ impl LiveRequestTest {
         if let Some(temperature) = self.llm_temperature {
             extra_args.push("--llm-temperature".to_string());
             extra_args.push(temperature.to_string());
+        }
+        if let Some(on) = self.answer_schema {
+            extra_args.push("--llm-answer-schema".to_string());
+            extra_args.push(if on { "on" } else { "off" }.to_string());
         }
 
         let config = NetGetConfig::new(&self.instruction)

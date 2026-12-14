@@ -591,6 +591,13 @@ crc32c = { version = "0.6" }
 # HDFS DataTransferProtocol chunk checksums of type CRC32 (CRC32C is the crate above) - already
 # in the tree transitively
 crc32fast = { version = "1.5" }
+# Certificate infrastructure (OCSP, TSA): RustCrypto's DER and X.509 types. `der`, `spki`,
+# `x509-cert` and `cms` are already in the tree transitively; `x509-ocsp` is the RFC 6960 types.
+der = { version = "0.7", features = ["alloc", "derive", "oid", "std"] }
+spki = { version = "0.7", features = ["alloc", "std"] }
+x509-cert = { version = "0.2" }
+x509-ocsp = { version = "0.2", features = ["std"] }
+cms = { version = "0.2", features = ["alloc", "std"] }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Cargo forbids one dependency name resolving to different packages per target, so these keep
 # their own names here and `src/lib.rs` binds them as `tokio` and `crossterm` for the whole
@@ -741,6 +748,10 @@ sha1 = "0.10"  # For info_hash calculation
 # through itself. feed-rs is a separate implementation with its own model, so it is the thing
 # that makes the test evidence.
 feed-rs = "2"
+# Independent JSON Schema validator for tests/answer_schema_registry_test.rs: the schema NetGet
+# builds for a model's answer is checked against every documented example by something other
+# than the code that built it. No default features: no HTTP resolver, no CLI.
+jsonschema = { version = "0.18", default-features = false }
 # XML parser for the webdav server's second-client test, which drives `curl -X PROPFIND` and
 # has to read the DAV:multistatus body back as a tree. Substring-matching a tag name would pass
 # against a body that is not well-formed XML at all, which is precisely the failure an

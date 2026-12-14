@@ -1,21 +1,29 @@
 # Kafka Protocol Implementation
 
-## Status: Beta
+## Status: Stable
 
-`DevelopmentState::Beta` (`src/server/kafka/actions.rs`). Three independent clients complete
-against it: librdkafka (kcat), Apache Kafka's own Java client 3.9.1 and franz-go 1.18.1 — see
-[Testing](#testing) and "Flexible versions and topic ids" below. "Maturity: the six conditions"
-at the foot of this file says which of the Stable conditions hold and which do not.
+`DevelopmentState::Stable` (`src/server/kafka/actions.rs`) since 13 December 2026, for the
+surface below and nothing more: no transactions, no idempotent producers, no groups of more than
+one member. Three independent clients complete against it: librdkafka (kcat), Apache Kafka's
+own Java client 3.9.1 and franz-go 1.18.1 — see [Testing](#testing). "Maturity: the six
+conditions" at the foot of this file has the evidence for each condition.
 
 ## Supported surface — this is the whole of it
 
 | API | key | versions | answered by |
 |---|---|---|---|
-| ApiVersions  | 18 | 0–3  | Rust, no LLM call |
-| Metadata     | 3  | 0–12 | LLM / script / static handler |
-| Produce      | 0  | 0–11 | LLM / script / static handler |
-| Fetch        | 1  | 0–16 | LLM / script / static handler |
-| OffsetCommit | 8  | 0–9  | LLM / script / static handler |
+| ApiVersions     | 18 | 0–3  | Rust, no LLM call |
+| Metadata        | 3  | 0–12 | LLM / script / static handler |
+| Produce         | 0  | 0–11 | LLM / script / static handler |
+| Fetch           | 1  | 0–16 | LLM / script / static handler |
+| ListOffsets     | 2  | 0–8  | LLM / script / static handler |
+| OffsetCommit    | 8  | 0–9  | the group check in Rust, then LLM / script / static handler |
+| OffsetFetch     | 9  | 0–9  | LLM / script / static handler |
+| JoinGroup       | 11 | 0–9  | membership in Rust, then admission by LLM / script / static handler |
+| FindCoordinator | 10 | 0–5  | Rust, no LLM call |
+| SyncGroup       | 14 | 0–5  | Rust, no LLM call |
+| Heartbeat       | 12 | 0–4  | Rust, no LLM call |
+| LeaveGroup      | 13 | 0–5  | Rust, no LLM call |
 
 `SUPPORTED_APIS` in `mod.rs` is the single source of truth: ApiVersions is generated from
 it and the dispatcher validates against it, so the advertised table and the implemented set
@@ -38,7 +46,7 @@ a forgotten id costs a client one `UNKNOWN_TOPIC_ID` and a metadata refresh. The
 from the model, so a topic named over Kafka's own 249-byte limit (`MAX_TOPIC_NAME_LEN`) is
 left out of the Metadata answer and never remembered; if the client asked for it, it is
 answered `UNKNOWN_TOPIC_OR_PARTITION` like any topic the model did not describe. An id it
-never reported is `UNKNOWN_TOPIC_ID` (100), and the handler is not asked. All four events (metadata, produce, fetch, offset commit) carry `api_version`.
+never reported is `UNKNOWN_TOPIC_ID` (100), and the handler is not asked. Every event carries `api_version`.
 
 Which client speaks what, measured by hand (no test asserts the versions): librdkafka 2.3
 (Ubuntu's kcat) negotiates Metadata v12, Produce v7 and Fetch v11; Apache Kafka's Java client and franz-go both take Metadata v12, Produce
@@ -46,16 +54,45 @@ v11 and Fetch v16. Wireshark 4.2's dissector stops at Metadata v9, Produce v8, F
 and OffsetCommit v8 and warns on an ApiVersions response advertising more, which the
 pcap-oracle test allows by name.
 
-**Not implemented, and not advertised**: `ListOffsets`, `FindCoordinator`, `JoinGroup`,
-`SyncGroup`, `Heartbeat`, `LeaveGroup`, `OffsetFetch`, and every admin API. The practical
-consequence is worth stating plainly:
+**Not implemented, and not advertised**: the admin APIs, InitProducerId and the rest of
+transactions and idempotence, DescribeGroups/ListGroups/DeleteGroups, OffsetForLeaderEpoch,
+OffsetDelete and the KIP-848 consumer protocol (ConsumerGroupHeartbeat). FindCoordinator for a
+transactional id (`key_type` 1) is answered `COORDINATOR_NOT_AVAILABLE` (15).
 
-- **Consumer groups do not work.** Group coordination needs FindCoordinator/JoinGroup/
-  SyncGroup/Heartbeat. A consumer must use manual partition assignment.
-- **`auto.offset.reset` cannot be resolved**, because that needs ListOffsets. A consumer
-  must fetch from an explicit offset.
-- A committed offset is acknowledged and then forgotten, because there is no storage and
-  OffsetFetch does not exist.
+## Consumer groups (`groups.rs`)
+
+**Every group has at most one member.** Coordinating several needs a rebalance barrier —
+holding every member's JoinGroup response until all have rejoined, then relaying one leader's
+assignment to the others — and this broker does not implement it. It runs each group the way
+Apache Kafka runs one with `group.max.size=1`: a JoinGroup from a second member while the first
+is live is refused `GROUP_MAX_SIZE_REACHED` (81), Kafka's own answer to a full group. The
+practical consequence: one consumer per group id; a second process in the same group is told
+the group is full (the Java client raises `GroupMaxSizeReachedException`), and is let in once
+the first leaves or its session expires.
+
+Who decides what:
+
+| | decided by | why |
+|---|---|---|
+| FindCoordinator | Rust: this broker, at its advertised host and bound port | transport truth, the same reason Metadata's broker list defaults to it |
+| member ids, generations | Rust | KIP-394: a v4+ JoinGroup with no member id is answered `MEMBER_ID_REQUIRED` (79) with `<client.id>-<uuid>`; an id the broker never issued is `UNKNOWN_MEMBER_ID` (25) when the group has room, and `GROUP_MAX_SIZE_REACHED` when it is full, since Kafka's coordinator checks the size first. Each admitted join moves the generation on |
+| admission (`kafka_join_group_request`) | the model | `join_group_response` admits, `error_response` refuses (e.g. 30, GROUP_AUTHORIZATION_FAILED). The event carries the subscribed topics, decoded from the member's `ConsumerProtocolSubscription` |
+| SyncGroup | Rust | the member leads its own group, so the assignment it sends for itself is the one it gets back |
+| Heartbeat, LeaveGroup | Rust | `UNKNOWN_MEMBER_ID` for a member that is not the live one, `ILLEGAL_GENERATION` (22) for a stale generation |
+| OffsetCommit | Rust checks the member, then the model | a commit with a member and generation must be the live member's at the current generation; one without (manual assignment) is taken only while the group has no live member, as Kafka's classic coordinator decides it |
+| OffsetFetch (`kafka_offset_fetch_request`) | the model | one event per group naming every partition asked about; `offset_fetch_response` lists `{topic, partition, offset, metadata}`, and a partition it leaves out has no committed offset (-1) — Kafka's own answer when nothing was committed |
+| ListOffsets (`kafka_list_offsets_request`) | the model | one event per partition, with `position` `earliest` / `latest` / `max_timestamp` / `earliest_local` / `at_time`; a consumer with no committed offset asks this for `auto.offset.reset` |
+
+**What Rust keeps is membership, not storage.** `GroupTable` holds, per group, the live
+member's id, its generation and when it was last heard from, plus a member id handed out with
+`MEMBER_ID_REQUIRED` and not yet used. Nothing in it is data a client produced. Committed
+offsets are not kept anywhere in Rust: the model holds them in its memory (it was told each
+commit by `kafka_offset_commit_request`), a script in whatever it likes —
+`tests/server/kafka/consumer_group_test.rs`'s handler uses a JSON file.
+
+A member expires when its own session timeout passes without a heartbeat (or a SyncGroup or
+commit, which also count); its group then takes a new member. Static membership
+(`group.instance.id`) is echoed and treated as dynamic.
 
 ## What happens to everything else
 
@@ -100,9 +137,12 @@ they do elsewhere.
 | `kafka_metadata_request`      | once per Metadata request | `metadata_response` |
 | `kafka_produce_request`       | once per (topic, partition) | `produce_response` |
 | `kafka_fetch_request`         | once per (topic, partition) | `fetch_response` |
-| `kafka_offset_commit_request` | once per (topic, partition) | `offset_commit_response` |
+| `kafka_offset_commit_request` | once per (topic, partition), after the group check | `offset_commit_response` |
+| `kafka_join_group_request`    | once per JoinGroup that passes the membership checks | `join_group_response` |
+| `kafka_offset_fetch_request`  | once per group in an OffsetFetch | `offset_fetch_response` |
+| `kafka_list_offsets_request`  | once per (topic, partition) | `list_offsets_response` |
 
-`error_response` is accepted for all four. The first recognised action wins, so a refusal
+`error_response` is accepted for all seven. The first recognised action wins, so a refusal
 is never overridden by a later success.
 
 A Produce or Fetch naming many partitions therefore costs many model round trips.
@@ -124,6 +164,12 @@ error code. Silence never becomes success:
 - Produce: the failure code, `base_offset = -1`.
 - Fetch: the failure code, empty record set.
 - OffsetCommit: the failure code.
+- JoinGroup: the failure code, generation -1, and the member is not admitted.
+- OffsetFetch: the failure code for the group and for every partition asked about, offset -1.
+  (A partition the handler's `offset_fetch_response` leaves out is different: that is "nothing
+  committed", offset -1 with no error.)
+- ListOffsets: the failure code, offset -1. An `offset` below -1 or missing is the same as no
+  answer (`decision=model_silent`).
 - Metadata: every topic the client *asked about* comes back with it. A topic the client
   asked about that the model simply did not describe comes back `UNKNOWN_TOPIC_OR_PARTITION`
   (3) — omission is reported, never silently dropped.
@@ -156,13 +202,20 @@ invents a topic; both only make a topic the model *did* declare usable.
 ## No storage
 
 `topics` and `consumer_offsets` — an in-Rust broker database written from unauthenticated
-network input and never evicted — are gone. `KafkaServer` now holds `cluster_id`,
-`broker_id` and `advertised_host`, all fixed at startup.
+network input and never evicted — are gone. `KafkaServer` holds `cluster_id`, `broker_id`,
+`advertised_host` and the two read deadlines, all fixed at startup, and two bounded tables
+that are not data a client produced: the topic ids it has reported (`TopicIds`, 4096) and
+group membership (`GroupTable`, 1024 groups).
 
 There is no per-connection or per-server offset bookkeeping either. A Fetch returns exactly
 the records the handler supplied for that request; if the model wants a consumer to advance,
 it returns different records next time. The only transport state is the record offsets
 *within one response*, which are derived from the request's `fetch_offset` and not retained.
+
+**A Fetch is not held.** `max_wait_ms` and `min_bytes` are not honoured: a Fetch the handler
+answers with no records is answered at once, so a consumer at the end of a topic asks again
+immediately — one handler call per round. A handler that wants a quiet consumer waits before
+answering (`consumer_group_test.rs`'s script sleeps 0.3 s before an empty answer).
 
 ## Record encoding
 
@@ -192,6 +245,9 @@ or corrupt it. A rewritten offset is logged at DEBUG.
 - `advertised_host` (string) — host advertised in Metadata when the model names no broker.
   Defaults to the bound IP, or `localhost` when bound to a wildcard address, because
   `0.0.0.0` is not a connectable address.
+- `first_byte_timeout_secs` (number, default `FIRST_REQUEST_READ_TIMEOUT`, 30) and
+  `idle_timeout_secs` (number, default `IDLE_BETWEEN_REQUESTS_TIMEOUT`, 600) — the two read
+  deadlines below. 0 is refused at startup.
 
 `auto_create_topics`, `default_partitions` and `log_retention_hours` are **removed**. All
 three were parsed and never read, and with no storage none of them has a meaning. Passing
@@ -204,19 +260,34 @@ Kept from the earlier audit and still enforced:
 - Size prefix read with `read_exact` into a fixed `[u8; 4]`; validated against
   `MIN_REQUEST_BYTES` (8) and `MAX_REQUEST_BYTES` (100 MiB) **in i64** before any
   allocation, so neither sign extension nor `4 + len` can wrap. The read buffer only ever
-  grows.
+  grows. `request_bounds_test.rs` holds both: an 8-byte request answered and a 7-byte one
+  closed; a request of exactly 100 MiB read whole and answered, a size prefix of 100 MiB + 1
+  closed before anything is read.
 - Partition indices outside `0..=MAX_PARTITIONS` (1024, inclusive) are answered error 3
   without asking the model on the produce and fetch paths; a partition the model names outside
   it in a `metadata_response` is dropped with a WARN. OffsetCommit does not check the index.
   `request_bounds_test.rs` holds 1024, 1025 and -1 on the produce path.
 - At most `MAX_UNITS_PER_REQUEST` (64) topic-partitions of one Produce, Fetch or OffsetCommit
   reach the model; the rest are answered UNKNOWN_SERVER_ERROR (-1) unasked. A Fetch answer is
-  cut at `MAX_RECORDS_PER_FETCH` (1000) records and at `MAX_FETCH_PAYLOAD_BYTES` (8 MiB) of
-  key and value bytes — the record that would cross it and every one after are not sent.
-  `request_bounds_test.rs` holds the unit bound (on the produce path) and the record bound on
-  both sides. The payload bound has no test: a script's stdout and a static rule are each
-  bounded at 8 MiB of JSON first, so only a model's or an operator's answer can reach it.
-- TRACE hex dumps capped at `MAX_TRACE_HEX_BYTES` (4 KiB) in both directions.
+  cut at `MAX_RECORDS_PER_FETCH` (1000) records and at `MAX_FETCH_PAYLOAD_BYTES` (4 MiB) of
+  key and value bytes — the record that would cross it and every one after are not sent. The
+  payload bound is half the 8 MiB of JSON a script's stdout, a static rule or an operator's
+  answer may carry (`MAX_INTERPOLATION_BYTES`), so every kind of handler can reach it; at 8 MiB
+  only a model's answer could have. `request_bounds_test.rs` holds the unit bound (on the
+  produce path), the record bound and the payload bound on both sides, the last through an
+  operator's answer to a parked fetch. `event_description_bound_test.rs` holds
+  `MAX_EVENT_RECORDS` and `MAX_EVENT_VALUE_BYTES`.
+- At most `MAX_METADATA_TOPICS` (1024) topics of one Metadata request are described to the
+  model; the rest are answered UNKNOWN_SERVER_ERROR (-1) unasked, and a topic name asked twice
+  is answered once. Requested topics the answer leaves out are found through a hash set, so
+  building the answer is linear in the topics asked for. `metadata_topic_bound_test.rs` holds
+  1024 and 1025, and 100 000 topics in one request (inside the 1 MiB cap below) answered in
+  seconds. Each used to be looked up in the answer built so far, which is quadratic: measured
+  on 18 November 2026 with the bound and the hash set removed, a request of 200 000 topics held
+  its connection's worker for about 34 minutes of a debug build.
+- TRACE hex dumps capped at `MAX_TRACE_HEX_BYTES` (4 KiB) in both directions (`trace_hex`).
+  The dump is built before the log level is consulted, so the cap bounds every frame at every
+  level; `request_bounds_test.rs` holds 4 KiB and 4 KiB + 1.
 - Accept loop breaks on error instead of spinning.
 - Connections are closed through `AppState::close_connection_on_server` when their task ends,
   which marks the row `Closed` **and** reaps the connection's scheduled tasks. This used to be
@@ -229,7 +300,7 @@ Kept from the earlier audit and still enforced:
 Added this pass:
 
 - `MAX_UNITS_PER_REQUEST` (64) caps model round trips per frame.
-- `MAX_RECORDS_PER_FETCH` (1000) and `MAX_FETCH_PAYLOAD_BYTES` (8 MiB) cap what a handler
+- `MAX_RECORDS_PER_FETCH` (1000) and `MAX_FETCH_PAYLOAD_BYTES` (4 MiB) cap what a handler
   can make the broker encode.
 - Byte and packet counters are now updated, so connection stats no longer read zero.
 - A record batch that fails to decode returns `CORRUPT_MESSAGE` (2). It used to be replaced
@@ -237,6 +308,51 @@ Added this pass:
   told its data was durable after it had been silently dropped.
 
 There are no `unwrap()`s on parsed bytes anywhere in the module.
+
+**A request is held to what it decodes to, not only to its bytes.** The fork bounds every
+array by the bytes left, one byte per element, but a decoded element is far larger than its
+wire form: a flexible Metadata topic is three bytes on the wire and about a hundred decoded, a
+tagged field three bytes and a map entry, a Produce partition with no records six bytes and a
+struct. At the 100 MiB transport cap one unauthenticated request decoded to gigabytes — a byte
+cap bounds memory, not what the bytes become. Three bounds close it, each counted before the
+decoder sees anything:
+
+- **`MAX_REQUEST_BYTES_EXCEPT_PRODUCE` (1 MiB)** for every API but Produce, checked from the
+  API key in the 8-byte fixed header before the body is read or anything is allocated for it
+  (the fixed header is read first, under the same deadline as the rest). Only Produce carries
+  bulk data; every other request a real client sends is kilobytes. Past it the connection is
+  closed, as for a request past `MAX_REQUEST_BYTES`, logged `decision=refused_request_size`.
+  1 MiB decodes to tens of MiB at worst.
+- **`MAX_PRODUCE_ELEMENTS` (8 192)** topics, partitions and tagged fields per Produce request,
+  header included, counted from the wire by `produce_request_elements`, a walker of the
+  Produce v0–11 and request-header v1–2 layouts. A request past it, or one the walker cannot
+  frame, closes the connection, logged `decision=refused_produce_elements`.
+  `fuzz/fuzz_targets/kafka_request.rs` checks the walker against the decoder: it frames every
+  request the decoder accepts and never counts fewer elements than were decoded. That check
+  found the walker refusing a request the decoder accepts: the codec reads an unsigned varint as
+  at most five bytes and stops there even when the fifth says more follow, so both walkers
+  (this one and the record-header one) read varints through `kafka_uvarint`, which does the same.
+- **`MAX_PRODUCE_HEADERS` (100 000)** record headers per Produce request, all batches together,
+  counted from each batch's inflated record bytes inside the bounded decompressor, before the
+  records are decoded. Past it the partition is answered `MESSAGE_TOO_LARGE`, logged
+  `decision=refused_header_bound`. A header with a three-byte key is five bytes on the wire and
+  an `IndexMap` entry of ~80 bytes decoded.
+
+Walking the headers found a decoder defect: Kafka writes a null header value as length -1, and
+so does `kafka-protocol`'s own encoder, but its decoder reads only -2 as null and takes -1 for a
+length, so **every batch carrying a null header value was refused as `CORRUPT_MESSAGE`** — any
+Java producer that sets a header to null. The same walk records each one-byte -1 and rewrites
+it in place to -2 (both are one zigzag byte), so the decoder reads it as null.
+`inflation_bound_test.rs` decodes a null header beside a non-null one, uncompressed and gzip.
+The fork should read -1 as null itself; until it does, the rewrite stays.
+
+`request_bounds_test.rs` holds the first two on both sides with the decode at the bound timed:
+a Metadata request of exactly 1 MiB (~105 000 topics) answered within 10 s, 1 MiB + 1 closed
+after its fixed header, and a 100 MiB ApiVersions closed the same way; 1 topic and 8 191
+partitions answered, 8 193 closed, and at v9 8 192 elements split across header and body
+tagged fields answered, one more closed. `inflation_bound_test.rs` holds the third: 100 000
+headers decode within 10 s uncompressed and gzip, 100 001 are refused, and the bound is shared
+across batches. Each was checked by removing it.
 
 **The bounds that were not NetGet's to enforce live in the decoder, and the decoder is
 vendored for them.** `kafka-protocol` 0.14.1 sized allocations from peer-supplied numbers
@@ -288,6 +404,20 @@ it is answered `MESSAGE_TOO_LARGE` (10) without consulting the model, logged
 `decision=refused_inflation_bound`. Gzip, lz4 and zstd are read through `take(left + 1)`; snappy's
 declared length is checked before anything is allocated. An uncompressed batch costs no budget —
 its bytes are already inside the `MAX_REQUEST_BYTES` frame.
+
+**Snappy arrives in two framings, and the crate reads one.** librdkafka writes a snappy batch
+as one raw snappy block. Apache Kafka's Java client writes snappy-java's stream format:
+`\x82SNAPPY\0`, a version and a compatible-version word, then blocks of a big-endian length
+and that much raw snappy (32 KiB of input a block by default). `kafka-protocol`'s snappy codec
+and NetGet's `inflate_bounded` both read only the raw form until December 2026, so every
+snappy batch from a Java producer was answered `CORRUPT_MESSAGE` — found by reading the Java
+client's codec against the broker's decoder while writing the first test that sent the broker
+a compressed batch from a real producer. With the stream form disabled the Java client's
+snappy produce in `producer_options_test.rs` fails.
+`inflate_bounded` now takes the stream form too, checking each block's declared length
+against what is left of the request's budget before inflating it.
+`producer_options_test.rs` drives all four codecs from kcat and from the Java client;
+`inflation_bound_test.rs` holds the stream form to the budget across blocks.
 
 **Why this bound exists although Apache Kafka has none.** Read in Kafka 3.9.1's source:
 
@@ -375,13 +505,18 @@ it is answered `MESSAGE_TOO_LARGE`, logged `decision=refused_record_bound`.
 ## Testing
 
 `tests/server/kafka/AGENTS.md` has every file. The third-party clients are kcat
-(librdkafka, `real_client_test.rs`) and Apache Kafka's Java client and franz-go
-(`flexible_versions_test.rs`), each failing rather than skipping without its peer. The rest
-build requests and decode responses with `kafka-protocol`'s **client-side** codecs, reached
-through the `pub use kafka_protocol;` re-export in `mod.rs`: `e2e_test.rs` (the mocked
-round trip and the pcap oracle) and the bound and hardening tests (`request_bounds_test.rs`,
-`inflation_bound_test.rs`, `legacy_nesting_test.rs`, `declared_array_length_test.rs`,
-`topic_id_cache_test.rs`, `connection_task_cleanup_test.rs`, `peer_inject_test.rs`).
+(librdkafka, `real_client_test.rs`), Apache Kafka's Java client and franz-go
+(`flexible_versions_test.rs`), all three again as consumer-group members
+(`consumer_group_test.rs`, where kcat and the Java client also hold a group on Heartbeats
+alone), and kcat and the Java client as producers of compressed and `acks=0` batches
+(`producer_options_test.rs`), each failing rather than skipping without its peer. The rest build
+requests and decode responses with `kafka-protocol`'s **client-side** codecs, reached through
+the `pub use kafka_protocol;` re-export in `mod.rs` (`support.rs` holds the plumbing):
+`e2e_test.rs` and `group_protocol_test.rs` (the pcap oracle on every exchange) and the bound
+and hardening tests (`request_bounds_test.rs`, `group_bounds_test.rs`,
+`connection_bounds_test.rs`, `event_description_bound_test.rs`, `inflation_bound_test.rs`,
+`legacy_nesting_test.rs`, `declared_array_length_test.rs`, `topic_id_cache_test.rs`,
+`connection_task_cleanup_test.rs`, `peer_inject_test.rs`).
 
 ## Dashboard injection (peer handle)
 
@@ -404,8 +539,9 @@ the connection.
   — Kafka has no close message, so the model has nothing to gain from it and the tool list
   stays as it was. The generic peer task half-closes the write side; the reader's
   `UnexpectedEof` path runs the normal teardown and the peer reads EOF.
-- **Custom-result gap:** all five wire verbs (`metadata_response`, `produce_response`,
-  `fetch_response`, `offset_commit_response`, `error_response`) return `ActionResult::Custom`,
+- **Custom-result gap:** all eight wire verbs (`metadata_response`, `produce_response`,
+  `fetch_response`, `offset_commit_response`, `join_group_response`, `offset_fetch_response`,
+  `list_offsets_response`, `error_response`) return `ActionResult::Custom`,
   never `ActionResult::Output`, because a Kafka response is `(size)(correlation_id)(body)` and
   the correlation id belongs to the **request being answered** — an out-of-band injection is
   answering none. The generic peer task therefore reports an injected wire verb as `Executed`
@@ -420,17 +556,14 @@ the connection.
 
 ## Route to Stable
 
-The six conditions at the foot of this file say what is missing; the work that would most
-widen what real clients can do:
+The six conditions at the foot of this file say what holds. What would most widen what real
+clients can do now:
 
-1. Add `ListOffsets` so `auto.offset.reset` resolves; that alone makes a normal
-   assign-based consumer work out of the box.
-2. Add `FindCoordinator` + `JoinGroup` + `SyncGroup` + `Heartbeat` + `OffsetFetch` if
-   consumer groups are wanted. This is the large one, and it needs the model to hold group
-   state across requests — server memory rather than Rust storage. `FindCoordinator` alone
-   would let kcat, the Java client and franz-go send the OffsetCommit no client sends today.
-3. ~~Raise the version ceilings past the flexible boundary~~ — done: Metadata v12, Produce
-   v11, Fetch v16 and OffsetCommit v9, topic ids derived from names (see above).
+1. Groups of more than one member: the rebalance barrier (hold every member's JoinGroup until
+   all have rejoined, relay the leader's assignment through SyncGroup). Today a second member
+   is refused `GROUP_MAX_SIZE_REACHED`.
+2. Idempotent and transactional producers (`InitProducerId` and the transaction APIs), not
+   advertised today.
 
 ## References
 
@@ -463,26 +596,46 @@ every deadline here, so an answer that takes minutes can never close the connect
 answer for. That is the `.connectionless()` lesson in the project `AGENTS.md` read in reverse:
 TFTP evicted live transfers because "idle" was measured wrongly.
 
-`tests/tcp_server_bounds_ratchet_test.rs` fails the build if either bound is removed;
-`tests/accept_bounded_test.rs` drives the shared helper, including the guarantee that a busy
-connection is never reported as idle.
+`tests/server/kafka/connection_bounds_test.rs` holds all three on the wire: 256 peers admitted
+and the 257th closed, the 30 s default waited out, both deadlines shortened through their
+parameters (and a request stalled part-way), a request parked for a person outliving both, and
+the declared defaults compared with 30 and 600. `tests/tcp_server_bounds_ratchet_test.rs` fails
+the build if either bound is removed from the source; `tests/accept_bounded_test.rs` drives the
+shared helper.
 
 ## Maturity: the six conditions
 
-Measured on 13 November 2026 against the root `AGENTS.md`'s Stable bar. **Kafka stays Beta**:
-condition 1 fails for one of the five APIs this broker implements, and condition 4 for the
-connection deadlines and cap.
+Measured between 21 November and 13 December 2026 against the root `AGENTS.md`'s Stable bar. **Kafka is Stable**,
+for the twelve APIs in the table at the top of this file.
 
 | # | condition | holds? |
 |---|---|---|
-| 1 | two independent third-party clients, no skip, no `#[ignore]` | **no** — ApiVersions, Metadata, Produce and Fetch are driven by kcat (librdkafka), the Java client and franz-go; **OffsetCommit by none**: every one of them looks up a group coordinator first, and FindCoordinator is not implemented. kafka-python with `api_version=(0, 8, 1)` sends OffsetCommit v0 to any broker and would be one client; no second is known. Also undriven by any client: compressed Produce batches (kcat `-z` would drive them) and `acks=0` |
-| 2 | the pcap oracle is green over its wire traffic | **yes** — `e2e_test.rs`'s oracle; the third-party sessions are not recorded |
-| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes, as of this pass** — `kafka_request`, whose corpus carries the legacy nesting bomb this pass found. Its first run found a `kafka-protocol` tagged-field defect the broker cannot reach (the target's header); with that exempted it ran 300 s clean on 13 November 2026 from the 14 seeds: 78 434 inputs, peak RSS 1.1 GB |
-| 4 | every declared bound has a test | **no** — the request, inflation, record-count, partition, unit, fetch-record, topic-id and topic-name bounds have tests on both sides (`request_bounds_test.rs`'s four verified by removal); the 30 s first-request and 600 s idle deadlines and the 256-connection cap have none beyond a source ratchet, and `MAX_FETCH_PAYLOAD_BYTES` none, since no script or static rule can reach it |
-| 5 | both `AGENTS.md` files verified against source in this pass | **yes** — both re-read claim by claim on 13 November 2026; the correlation-id, partition-bound, legacy-count, testing, route and version claims were corrected |
-| 6 | no `#[ignore]`, no skip-when-missing gate | **yes** — `NETGET_KAFKA_PEERS` and kcat are mandatory |
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes** — kcat (librdkafka, C), the Java client and franz-go (Go), none built on `kafka-protocol`. ApiVersions, Metadata, Produce and Fetch by all three (`real_client_test.rs`, `flexible_versions_test.rs`); FindCoordinator, JoinGroup, SyncGroup, OffsetFetch, ListOffsets, OffsetCommit and LeaveGroup by all three as group members, each counted from the broker's side (`consumer_group_test.rs`); Heartbeat by kcat and the Java client, as the only thing keeping a member past its session timeout; compressed batches in all four codecs and `acks=0` by kcat and the Java client (`producer_options_test.rs`) |
+| 2 | the pcap oracle is green over its wire traffic | **yes** — every API, pre-flexible and flexible, through tshark's Kafka dissector (`e2e_test.rs`, `group_protocol_test.rs`); green under tshark 5.0.0 on 13 December 2026 |
+| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes** — `kafka_request` covers all twelve request decoders, `decode_record_batches` and the JoinGroup subscription decoder; its corpus carries the legacy nesting bomb, the gzip inflation bomb and size lies, including the group APIs' and snappy-java framing's. Run 30 minutes on 13 December 2026 from a dev (unoptimized) instrumented build — a release build of the whole library does not fit a 90-minute build slot here: 39 962 executions, no crash, peak RSS 1.1 GB. The run before it found the Produce element walker refusing a request the decoder accepts, now fixed and seeded |
+| 4 | every declared bound has a test | **yes** — each on both sides, and each checked by removing it and watching its test fail: the request size (`MIN_REQUEST_BYTES`, `MAX_REQUEST_BYTES`, `MAX_REQUEST_BYTES_EXCEPT_PRODUCE`), what a Produce request decodes to (`MAX_PRODUCE_ELEMENTS`, `MAX_PRODUCE_HEADERS`, the decode timed at each), the two read deadlines and the 256-connection cap, partitions, units, Metadata topics, fetch records and payload, the inflation and record budgets (snappy-java framing included), the event descriptions, topic ids and names, the group bounds (session timeout, group id, groups, event topics, member-id prefix) and the TRACE dump. The 600 s idle default is not waited out; its constant is compared and the same code path is driven at 2 s |
+| 5 | both `AGENTS.md` files verified against source in this pass | **yes** — both re-read claim by claim between 21 November and 13 December 2026; corrected were the event count, the failure answers of the group APIs, what `KafkaServer` holds, the claims that ListOffsets, compressed real-client batches and `acks=0` were untested or unimplemented, and the fuzz target's API count |
+| 6 | no `#[ignore]`, no skip-when-missing gate | **yes** — kcat and `NETGET_KAFKA_PEERS` are mandatory in every real-client file |
 
-What this pass found is the reason the measurement is worth repeating before a promotion: the
-decoder's "still open" legacy recursion was not open in theory but reachable from one
-unauthenticated Produce request, and the fuzz target's own header said Kafka requests do not
-nest.
+What the pass found, worth expecting of the next protocol:
+
+- **Condition 1 was again true of a sample.** Three clients ran, but no client had sent a
+  compressed batch or used `acks=0`, and nothing showed any client sending a Heartbeat. Driving
+  them found the Java client's snappy batches refused as `CORRUPT_MESSAGE`: snappy-java frames
+  its output in a stream format the broker's decoder did not read, while librdkafka's raw
+  snappy decoded fine — one client agreeing with one framing.
+- **Condition 4 found two bounds that bounded less than they said.** `MAX_FETCH_PAYLOAD_BYTES`
+  was 8 MiB, which no script, static rule or operator answer can reach (each is held to 8 MiB
+  of JSON first); it is 4 MiB. And the Metadata path answered tens of millions of topics,
+  quadratically; `MAX_METADATA_TOPICS` bounds it.
+- **A test expectation can be the defect.** `group_protocol_test.rs` expected an unissued member
+  id to be `UNKNOWN_MEMBER_ID` while the group was full; Kafka's coordinator checks the size
+  first and answers `GROUP_MAX_SIZE_REACHED`, as the broker did.
+
+- **A bound's test can find a decoder defect.** Building a record with 100 000 headers using
+  null values failed to decode at all: `kafka-protocol` reads only -2 as a null header value,
+  while Kafka and the crate's own encoder write -1. The broker rewrites the null before decoding.
+- **A byte cap bounds memory, not what the bytes decode to.** At the 100 MiB transport cap
+  one unauthenticated Metadata request decoded to gigabytes, and a Produce request's partition
+  entries, tagged fields and record headers did the same inside its own cap. Three bounds
+  counted before decoding close it (see "Bounds and DoS surface"), each timed at the bound.
