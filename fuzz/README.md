@@ -189,7 +189,8 @@ python3 fuzz/seed_corpus.py .      # from the repository root
 
 Fourteen targets carry **depth bombs** — `bencode_structure`, `snmp_ber`, `ctap2_cbor`,
 `amqp_field_table`, `resp_frame`, `bson_document`, `ldap_filter`, `svn_tuple`,
-`xmlrpc_value`, `packstream_message`, `ntlmssp_token`, `etcd_request`, `grpc_message`, `kmip_ttlv` — and they are the reason this harness can find anything. Coverage-guided fuzzing gives **no gradient toward nesting depth**: a value
+`xmlrpc_value`, `packstream_message`, `ntlmssp_token`, `etcd_request`, `grpc_message`,
+`kmip_ttlv`, `scep_message` — and they are the reason this harness can find anything. Coverage-guided fuzzing gives **no gradient toward nesting depth**: a value
 nested 10,000 deep runs exactly the same basic blocks as one nested 3 deep, so libFuzzer
 scores it as uninteresting and discards it. It will not grow one by itself.
 
@@ -228,6 +229,12 @@ NTLMSSP token) reaches no recursion today — the server scans SPNEGO for the NT
 instead of walking the DER — and is there for the day a DER walker replaces the scan.
 `smb2_request` is flat too: a compound chain is linear, so its long-axis seed is a chain of
 14 000 linked ECHOs.
+
+`scep_message`'s bombs (`depth_bomb`, and `signed_data_depth_bomb` as a ContentInfo's
+content) are aimed at RustCrypto's `der`, which decodes nested values recursively; SCEP's
+`message::screen` walks the depth iteratively before every typed decode, including the decrypted
+envelope's contents. On 14 December 2026 it ran 661 s clean (176,525 runs, `--dev -s none`)
+from its seeds; it has not yet been run with the screen removed.
 
 The two protobuf targets' bombs are aimed at a guard NetGet does not own. `etcd_request`
 (`txn_depth_bomb`: 20 000 levels of `TxnRequest` → `RequestOp.request_txn`) and `grpc_message`

@@ -210,6 +210,7 @@ pub mod ocsp;
 pub mod tsa;
 
 pub mod kmip;
+pub mod scep;
 
 pub mod fix;
 

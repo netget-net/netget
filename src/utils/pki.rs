@@ -1,4 +1,4 @@
-//! X.509 plumbing shared by the certificate-infrastructure protocols (OCSP, TSA): a signing
+//! X.509 plumbing shared by the certificate-infrastructure protocols (OCSP, TSA, SCEP): a signing
 //! identity (certificate chain and key), signature verification, digests, and the conversions
 //! between what a handler sees (hex serials, RFC 3339 times, names) and what DER carries.
 //!
@@ -146,6 +146,12 @@ impl Signer {
         let cert =
             Certificate::from_der(cert_der).map_err(|e| anyhow!("generated certificate: {e}"))?;
         Self::new(vec![cert], key)
+    }
+
+    /// A certificate chain (leaf first) and the key of its leaf.
+    pub fn from_chain(chain: Vec<Certificate>, key: KeyPair) -> Result<Self> {
+        ensure!(!chain.is_empty(), "a signer needs a certificate");
+        Self::new(chain, key)
     }
 
     fn new(chain: Vec<Certificate>, key: KeyPair) -> Result<Self> {

@@ -1,4 +1,4 @@
-//! The CA behind the EST server: generated at startup or loaded from `ca_cert_path` /
+//! The CA behind the EST and SCEP servers: generated at startup or loaded from `ca_cert_path` /
 //! `ca_key_path`, issuing what a verified request asks for with rcgen, and the TLS identity the
 //! server presents (issued by the same CA unless `tls_cert_path` names another).
 use super::csr::Csr;
@@ -45,7 +45,12 @@ fn random_serial() -> Result<SerialNumber> {
 
 impl Ca {
     pub fn generate(name: &str) -> Result<Self> {
-        let key = KeyPair::generate()?;
+        Self::generate_with_key(name, KeyPair::generate()?, false)
+    }
+
+    /// A CA named `name` over `key`; `encipherment` adds keyEncipherment to its key usage, for
+    /// a CA that receives key-transport envelopes (SCEP).
+    pub fn generate_with_key(name: &str, key: KeyPair, encipherment: bool) -> Result<Self> {
         let mut params = CertificateParams::new(Vec::<String>::new())?;
         params.distinguished_name.push(DnType::CommonName, name);
         params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
@@ -54,6 +59,9 @@ impl Ca {
             KeyUsagePurpose::CrlSign,
             KeyUsagePurpose::DigitalSignature,
         ];
+        if encipherment {
+            params.key_usages.push(KeyUsagePurpose::KeyEncipherment);
+        }
         window(&mut params, 3650);
         let cert = params.self_signed(&key)?;
         Ok(Self {
@@ -63,14 +71,19 @@ impl Ca {
     }
 
     pub fn load(cert_path: &str, key_path: &str) -> Result<Self> {
-        let chain = pki::load_certificates(cert_path, "ca_cert_path")?;
-        let pem = std::fs::read_to_string(cert_path)
-            .with_context(|| format!("reading ca_cert_path {cert_path}"))?;
         let key_pem = std::fs::read_to_string(key_path)
             .with_context(|| format!("reading ca_key_path {key_path}"))?;
         let key = KeyPair::from_pem(&key_pem).map_err(|_| {
             anyhow!("ca_key_path must hold an unencrypted PKCS#8 key (BEGIN PRIVATE KEY)")
         })?;
+        Self::load_with_key(cert_path, key)
+    }
+
+    /// The CA in `cert_path` (its certificate first, then any chain above it) with its key.
+    pub fn load_with_key(cert_path: &str, key: KeyPair) -> Result<Self> {
+        let chain = pki::load_certificates(cert_path, "ca_cert_path")?;
+        let pem = std::fs::read_to_string(cert_path)
+            .with_context(|| format!("reading ca_cert_path {cert_path}"))?;
         anyhow::ensure!(
             rcgen::PublicKeyData::der_bytes(&key)
                 == chain[0]
