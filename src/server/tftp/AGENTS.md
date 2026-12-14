@@ -208,7 +208,12 @@ Parameters:
 - `content` (required) - The file as text, or as hex with `encoding: "hex"`
 - `encoding` (optional) - `"text"` (default) or `"hex"`
 
-**Validation**: at most `MAX_FILE_BYTES` (65535 × 512 − 1), since the block number is 16 bits.
+**Validation**: at most `MAX_FILE_BYTES` (65535 × 512 − 1), since the block number is 16 bits. The
+executor checks the file as given, and `wire_file` (`mod.rs`) checks it again as it will cross:
+netascii turns every LF into CR LF and every lone CR into CR NUL, so a file can double, and past
+65535 blocks the block number would wrap to 0. A file over the bound on the wire is answered
+`ERROR 0 File too large for TFTP` (`decision=fail_closed_bad_action`) before any DATA
+(`tests/server/tftp/wire_bound_test.rs`, both sides of the bound in both modes).
 
 #### `send_tftp_data`
 

@@ -90,6 +90,28 @@ pub const FILE_RESULT: &str = "tftp_file";
 /// alternative is the client retransmitting into a socket nobody reads until its own timeout.
 const UNANSWERED_MESSAGE: &str = "Request not answered by server";
 
+/// The ERROR 0 text for a file larger than 65535 blocks once encoded for the wire.
+const FILE_TOO_LARGE_MESSAGE: &str = "File too large for TFTP";
+
+/// The bytes a read transfer of `content` puts on the wire in `mode`, or their length when
+/// that is more than [`actions::MAX_FILE_BYTES`].
+///
+/// The bound is checked here, on the bytes that cross, and not only in the executor: netascii
+/// turns every LF into CR LF and every lone CR into CR NUL, so a file the executor admitted can
+/// double. Past 65535 blocks the 16-bit block number would wrap to 0, and the client would
+/// read a block it had already acknowledged as the next one.
+pub fn wire_file(content: Vec<u8>, mode: &str) -> Result<Vec<u8>, usize> {
+    let wire = if mode.eq_ignore_ascii_case("netascii") {
+        netascii_encode(&content)
+    } else {
+        content
+    };
+    if wire.len() > actions::MAX_FILE_BYTES {
+        return Err(wire.len());
+    }
+    Ok(wire)
+}
+
 /// Encode file bytes for a `netascii` transfer (RFC 1350 §5, RFC 764): every line ends in
 /// CR LF, and a CR that does not end a line is sent as CR NUL. Text written with `\n` (or
 /// `\r\n`) line endings comes out the same; a client in netascii mode decodes it back to its
@@ -690,12 +712,20 @@ impl TftpServer {
 
         let mut packet = match answer {
             ReadAnswer::File(content) => {
-                let content = if mode.eq_ignore_ascii_case("netascii") {
-                    netascii_encode(&content)
-                } else {
-                    content
-                };
-                ctx.serve_file(&content).await;
+                match wire_file(content, &mode) {
+                    Ok(wire) => ctx.serve_file(&wire).await,
+                    Err(len) => {
+                        log.error(format!(
+                            "TFTP file for {peer_addr} is {len} bytes in {mode} mode, over the \
+                             {} a 16-bit block number can carry \
+                             decision=fail_closed_bad_action; answering ERROR 0",
+                            crate::server::tftp::actions::MAX_FILE_BYTES
+                        ));
+                        ctx.send(&Self::build_error_packet(0, FILE_TOO_LARGE_MESSAGE))
+                            .await;
+                        ctx.teardown().await;
+                    }
+                }
                 return Ok(());
             }
             ReadAnswer::Packet(packet) => packet,
