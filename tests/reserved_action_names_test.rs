@@ -34,6 +34,16 @@ const SQLITE_NAMES: &[&str] = &[
     "list_databases",
 ];
 
+/// Protocol actions that are the common action itself, re-offered on purpose, as
+/// `(protocol_name(), action)`. The shared path runs them as the common action, which is what
+/// the protocol means.
+///
+/// DataLink's capture event answers with its own actions, so `notify_operator` is not offered
+/// beside them (`network_event_common_actions_for`); capture is passive and a note to the
+/// operator is its answer, so DataLink declares it, and its `execute_action` only acknowledges
+/// what the shared executor already printed.
+const REOFFERED_COMMON_ACTIONS: &[(&str, &str)] = &[("DataLink", "notify_operator")];
+
 /// Every name the shared answer path takes for itself.
 fn reserved_names() -> BTreeSet<&'static str> {
     TOOL_ACTION_NAMES
@@ -72,8 +82,31 @@ fn collisions(
     declared
         .iter()
         .filter(|name| reserved.contains(name.as_str()))
+        .filter(|name| !REOFFERED_COMMON_ACTIONS.contains(&(protocol, name.as_str())))
         .map(|name| format!("[{side} {protocol}] {name}"))
         .collect()
+}
+
+/// Every [`REOFFERED_COMMON_ACTIONS`] entry still names an action its protocol declares, so a
+/// stale entry cannot quietly exempt a later collision. DataLink needs libpcap; a build without
+/// it registers no DataLink and has nothing to check.
+#[test]
+fn every_reoffered_common_action_is_still_declared() {
+    let state = AppState::new();
+    for (protocol, action) in REOFFERED_COMMON_ACTIONS {
+        let Some((_, server)) = registry()
+            .all_protocols()
+            .into_iter()
+            .find(|(_, p)| p.protocol_name() == *protocol)
+        else {
+            continue;
+        };
+        let declared = declared_action_names(server.as_ref() as &dyn Protocol, &state);
+        assert!(
+            declared.contains(*action),
+            "{protocol} no longer declares {action}; drop it from REOFFERED_COMMON_ACTIONS"
+        );
+    }
 }
 
 fn assert_no_collisions(findings: &[String], inspected: usize) {
