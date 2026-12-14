@@ -87,7 +87,7 @@ pub static SMB_CLIENT_FILE_WRITTEN_EVENT: LazyLock<EventType> = LazyLock::new(||
         "smb_file_written",
         "SMB file successfully written to server",
         json!({
-            "type": "read_file",
+            "type": "smb_read_file",
             "path": "smb://server/share/file.txt"
         }),
     )
@@ -195,7 +195,7 @@ impl Protocol for SmbClientProtocol {
                 log_template: None,
             },
             ActionDefinition {
-                name: "read_file".to_string(),
+                name: "smb_read_file".to_string(),
                 description: "Read a file from SMB share".to_string(),
                 parameters: vec![Parameter {
                     name: "path".to_string(),
@@ -204,7 +204,7 @@ impl Protocol for SmbClientProtocol {
                     required: true,
                 }],
                 example: json!({
-                    "type": "read_file",
+                    "type": "smb_read_file",
                     "path": "smb://server/share/readme.txt"
                 }),
                 log_template: None,
@@ -311,7 +311,7 @@ impl Protocol for SmbClientProtocol {
                 log_template: None,
             },
             ActionDefinition {
-                name: "read_file".to_string(),
+                name: "smb_read_file".to_string(),
                 description: "Read file in response to previous operation".to_string(),
                 parameters: vec![Parameter {
                     name: "path".to_string(),
@@ -320,7 +320,7 @@ impl Protocol for SmbClientProtocol {
                     required: true,
                 }],
                 example: json!({
-                    "type": "read_file",
+                    "type": "smb_read_file",
                     "path": "smb://server/share/file.txt"
                 }),
                 log_template: None,
@@ -514,7 +514,7 @@ impl Client for SmbClientProtocol {
                     }),
                 })
             }
-            "read_file" => {
+            "smb_read_file" => {
                 let path = action
                     .get("path")
                     .and_then(|v| v.as_str())
