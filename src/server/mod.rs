@@ -1189,6 +1189,8 @@ pub mod milter;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod minecraft;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod mpd;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod msgpack_rpc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ninep;
