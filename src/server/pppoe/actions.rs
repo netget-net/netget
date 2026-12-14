@@ -53,7 +53,27 @@ pub(crate) fn action(
         description: description.to_string(),
         parameters,
         example,
-        log_template: None,
+        log_template: Some(crate::protocol::LogTemplate::new().with_info(log_line(name))),
+    }
+}
+
+/// What the log says when an action runs. `authenticate_peer` names no parameter: its one
+/// parameter is a secret.
+fn log_line(name: &str) -> &'static str {
+    match name {
+        "offer_pppoe_service" => "PPPoE PADO offered",
+        "ignore_pppoe_discovery" => "PPPoE PADI ignored: {reason}",
+        "accept_pppoe_session" => "PPPoE session granted",
+        "refuse_pppoe_session" => "PPPoE session refused: {reason}",
+        "authenticate_peer" => "PPPoE peer secret supplied for verification",
+        "reject_peer" => "PPPoE peer rejected: {message}",
+        "assign_ip_address" => "PPPoE IPCP assigns {address}",
+        "refuse_ip_address" => "PPPoE IPCP address refused: {reason}",
+        "send_lcp_echo_request" => "PPPoE LCP Echo-Request",
+        "terminate_pppoe_session" => "PPPoE session terminate: {reason}",
+        "choose_access_concentrator" => "PPPoE dial offer {index}",
+        "disconnect" => "PPPoE client disconnect",
+        _ => "PPPoE action",
     }
 }
 

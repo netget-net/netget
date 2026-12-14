@@ -86,26 +86,60 @@ pub static PPPOE_OFFERS_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     .decision_only()
 });
 
-pub static PPPOE_SESSION_UP_EVENT: LazyLock<EventType> =
-    LazyLock::new(|| {
-        EventType::new(
+pub static PPPOE_SESSION_UP_EVENT: LazyLock<EventType> = LazyLock::new(|| {
+    EventType::new(
         "pppoe_session_up",
         "The PPPoE session is open: LCP, authentication and IPCP completed. Optionally send an \
          LCP Echo-Request, terminate the session, or answer nothing to keep it up.",
         echo_action().example,
     )
     .with_parameters(vec![
-        param("session_id", "number", "PPPoE session id the access concentrator assigned", true),
-        param("ac_mac", "string", "The access concentrator's MAC address", true),
-        param("ac_name", "string", "Its AC-Name", true),
-        param("local_ip", "string", "The address IPCP gave this host", true),
-        param("peer_ip", "string", "The access concentrator's own address", false),
-        param("primary_dns", "string", "Primary DNS server, if one was given", false),
-        param("secondary_dns", "string", "Secondary DNS server, if one was given", false),
+        param(
+            "session_id",
+            "number",
+            "PPPoE session id the access concentrator assigned",
+            true,
+        ),
+        param(
+            "ac_mac",
+            "string",
+            "The access concentrator's MAC address",
+            true,
+        ),
+        param(
+            "ac_name",
+            "string",
+            "The AC-Name the access concentrator announced in its PADO",
+            true,
+        ),
+        param(
+            "local_ip",
+            "string",
+            "The address IPCP gave this host",
+            true,
+        ),
+        param(
+            "peer_ip",
+            "string",
+            "The access concentrator's own address",
+            false,
+        ),
+        param(
+            "primary_dns",
+            "string",
+            "Primary DNS server, if one was given",
+            false,
+        ),
+        param(
+            "secondary_dns",
+            "string",
+            "Secondary DNS server, if one was given",
+            false,
+        ),
         param("auth", "string", "\"pap\", \"chap\" or \"none\"", true),
     ])
     .with_actions(session_actions())
-    });
+});
 
 pub static PPPOE_ECHO_REPLY_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     EventType::new(
