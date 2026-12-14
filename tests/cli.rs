@@ -48,6 +48,7 @@ mod mock_server_test;
 mod non_interactive_run_limits_test;
 mod orphan_reaper_test;
 mod protocol_catalog_test;
+mod record_replay_cli_test;
 mod test_infrastructure_review_test;
 mod tool_call_integration_test;
 mod validators;
