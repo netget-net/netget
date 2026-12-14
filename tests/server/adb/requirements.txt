@@ -1,0 +1,10 @@
+# adb-shell 0.4.4 (Jeff Irion, Apache-2.0): a Python implementation of the ADB device
+# transport. Its dependencies are pinned as resolved on 21 November 2026; cryptography and
+# cffi ship per-platform wheels, so versions are pinned rather than hashes.
+adb-shell==0.4.4
+cryptography==50.0.2
+cffi==2.1.1
+pycparser==3.11
+pyasn1==0.6.5
+rsa==4.9.1
+typing_extensions==4.16.0

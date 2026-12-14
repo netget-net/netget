@@ -111,6 +111,11 @@ impl ClientRegistry {
             crate::client::gdb::actions::GdbClientProtocol::new(),
         ));
 
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::adb::actions::AdbClientProtocol::new(),
+        ));
+
         self.register(Arc::new(crate::client::dc::DcClientProtocol::new()));
 
         self.register(Arc::new(crate::client::dhcp::DhcpClientProtocol::new()));
@@ -1326,6 +1331,7 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("Soulseek Peer", "a native build (not the browser)"),
     ("Gnutella", "a native build (not the browser)"),
     ("GDB", "a native build (not the browser)"),
+    ("ADB", "a native build (not the browser)"),
     ("DC", "nothing (every build has it)"),
     ("DHCP", "nothing (every build has it)"),
     ("DNS", "a native build (not the browser)"),

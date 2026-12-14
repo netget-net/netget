@@ -853,3 +853,6 @@ pub mod gnutella;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gdb;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod adb;
