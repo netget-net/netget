@@ -110,6 +110,12 @@ pub(crate) struct RunLimits {
     run_for: Option<Duration>,
     started: crate::utils::clock::Instant,
     ready_file: Option<std::path::PathBuf>,
+    /// `--export-rules` / `--export-fallback`: what [`RunLimits::finish`] writes.
+    export_rules: Option<std::path::PathBuf>,
+    export_fallback: String,
+    /// `--synthesize-script` / `--script-language`.
+    synthesize_script: Option<std::path::PathBuf>,
+    script_language: String,
 }
 
 impl RunLimits {
@@ -119,7 +125,100 @@ impl RunLimits {
             run_for: args.run_for.map(Duration::from_secs),
             started: crate::utils::clock::Instant::now(),
             ready_file: args.ready_file.clone(),
+            export_rules: args.export_rules.clone(),
+            export_fallback: args.export_fallback.clone(),
+            synthesize_script: args.synthesize_script.clone(),
+            script_language: args.script_language.clone(),
         }
+    }
+
+    /// What a run does after its servers have been served: `--export-rules` and
+    /// `--synthesize-script`, each on the run's one server. An `Err` makes the run exit
+    /// non-zero; neither writes a file it could not stand behind (no derived rule, or a script
+    /// that disagrees with the recording).
+    pub(crate) async fn finish(
+        &self,
+        state: &AppState,
+        llm: &OllamaClient,
+        to_stderr: bool,
+    ) -> Result<()> {
+        if self.export_rules.is_none() && self.synthesize_script.is_none() {
+            return Ok(());
+        }
+        let servers = state.get_all_servers().await;
+        let [server] = servers.as_slice() else {
+            anyhow::bail!(
+                "--export-rules and --synthesize-script work on a run with exactly one server; \
+                 this one has {}",
+                servers.len()
+            );
+        };
+        let id = server.id.as_u32();
+        let owner = crate::state::AccessLogOwner::Server(id);
+        if let Some(path) = &self.export_rules {
+            let fallback = crate::llm::rule_export::Fallback::parse(&self.export_fallback)?;
+            let export = crate::llm::rule_export::export_rules(state, owner, fallback).await?;
+            for line in crate::llm::rule_export::describe_export(&export).lines() {
+                emit_status_line(&format!("[EXPORT] {line}"), to_stderr);
+            }
+            if export.derived.rules.is_empty() {
+                anyhow::bail!(
+                    "--export-rules: no rule could be derived from server #{id}'s recording; \
+                     {} was not written",
+                    path.display()
+                );
+            }
+            let written = crate::utils::save_load::save_with_handlers(
+                state,
+                owner,
+                &export.event_handlers,
+                &path.to_string_lossy(),
+            )
+            .await?;
+            emit_status_line(
+                &format!(
+                    "[EXPORT] Wrote {} (replay with `netget --load {}`).",
+                    written.display(),
+                    written.display()
+                ),
+                to_stderr,
+            );
+        }
+        if let Some(path) = &self.synthesize_script {
+            use crate::llm::script_synthesis as synthesis;
+            let language = synthesis::parse_language(Some(&self.script_language))?;
+            let report =
+                synthesis::synthesize_script(state, llm, id, language, synthesis::DEFAULT_ATTEMPTS)
+                    .await?;
+            for line in synthesis::describe_synthesis(&report).lines() {
+                emit_status_line(&format!("[SYNTHESIZE] {line}"), to_stderr);
+            }
+            if !report.installable {
+                anyhow::bail!(
+                    "--synthesize-script: the script agreed with {} of {} recorded answers, so \
+                     {} was not written (only a script that agrees with all of them is)",
+                    report.agreement.agreed,
+                    report.agreement.validated,
+                    path.display()
+                );
+            }
+            let written = crate::utils::save_load::save_with_handlers(
+                state,
+                owner,
+                &report.event_handlers,
+                &path.to_string_lossy(),
+            )
+            .await?;
+            emit_status_line(
+                &format!(
+                    "[SYNTHESIZE] Wrote {} (run it with `netget --load {}`).",
+                    written.display(),
+                    written.display()
+                ),
+                to_stderr,
+            );
+        }
+        Ok(())
     }
 
     /// Write the `--ready-file` report: every server with the address it actually bound, and
@@ -570,7 +669,7 @@ pub(crate) async fn run_server(
     }
 
     emit_status_line("Server stopped.", to_stderr);
-    Ok(())
+    limits.finish(state, &llm, to_stderr).await
 }
 
 /// Run NetGet in non-interactive mode with actions JSON (--load or piped JSON)
