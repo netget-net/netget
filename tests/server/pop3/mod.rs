@@ -7,3 +7,4 @@ mod llm_failure_test;
 mod peer_inject_test;
 mod real_client_test;
 mod test;
+mod tls_handshake_test;

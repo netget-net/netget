@@ -377,9 +377,29 @@ impl Pop3Server {
                                 // cap the accept rate rather than the number of live
                                 // connections.
                                 let _permit = permit;
-                                // Optionally perform TLS handshake
+                                // POP3S: the client's first bytes are a ClientHello, so the
+                                // first-byte bound covers the handshake, as it covers a plain
+                                // peer that connects and says nothing. There is no clear text
+                                // to refuse in, so a missing handshake closes the connection.
                                 if let Some(ref acceptor) = tls_acceptor_clone {
-                                    match acceptor.accept(stream).await {
+                                    let handshake = tokio::time::timeout(
+                                        deadlines.first_byte,
+                                        acceptor.accept(stream),
+                                    )
+                                    .await;
+                                    let handshake = match handshake {
+                                        Ok(result) => result,
+                                        Err(_) => {
+                                            Log::to(&status_clone).info(format!(
+                                                "POP3S connection {} decision=refused_tls_timeout: \
+                                                 no TLS handshake within {}s; closing",
+                                                connection_id,
+                                                deadlines.first_byte.as_secs()
+                                            ));
+                                            return;
+                                        }
+                                    };
+                                    match handshake {
                                         Ok(tls_stream) => {
                                             Log::to(&status_clone).debug(format!(
                                                 "TLS handshake completed for connection {}",

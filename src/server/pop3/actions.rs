@@ -320,15 +320,18 @@ impl Pop3Protocol {
 // Implement Protocol trait (common functionality)
 impl Protocol for Pop3Protocol {
     fn get_startup_parameters(&self) -> Vec<ParameterDefinition> {
-        // No TLS parameters. Six (`enable_tls`, `tls_common_name`, `tls_san_dns_names`,
-        // `tls_validity_days`, `tls_organization`, `tls_organizational_unit`) used to be
-        // declared here while `spawn` hardcoded `tls_config = None`, so a caller asking for
-        // POP3S got a plain-text listener and no warning. Declaring nothing makes
-        // `enable_tls: true` fail loudly instead. See the note in `spawn`.
-        //
-        // The two below are the read deadlines. Their right value is a property of who is on
+        // The shared TLS parameters (`tls_enabled`, `cert_path`/`key_path`, and the
+        // self-signed certificate's fields), all read by `extract_tls_config_from_params` in
+        // `spawn`; then the two read deadlines. Their right value is a property of who is on
         // the other end, which only the operator knows.
-        vec![
+        let mut params = crate::server::tls_cert_manager::get_tls_startup_parameters();
+        if let Some(enabled) = params.iter_mut().find(|p| p.name == "tls_enabled") {
+            enabled.description = "Serve POP3S: implicit TLS from the first byte (RFC 8314; \
+                                   port 995 by convention, given explicitly). Default false. The \
+                                   handshake must complete within first_byte_timeout_secs."
+                .to_string();
+        }
+        params.extend(vec![
             ParameterDefinition {
                 name: "first_byte_timeout_secs".to_string(),
                 type_hint: "number".to_string(),
@@ -362,7 +365,8 @@ impl Protocol for Pop3Protocol {
                     super::IDLE_BETWEEN_COMMANDS_TIMEOUT.as_secs()
                 )),
             },
-        ]
+        ]);
+        params
     }
 
     fn get_async_actions(&self, _state: &AppState) -> Vec<ActionDefinition> {
@@ -683,15 +687,17 @@ impl Protocol for Pop3Protocol {
                  tests/server/pop3/real_client_test.rs, failing rather than skipping when \
                  absent: python3's stdlib poplib (CAPA, USER, PASS, STAT, LIST, LIST n, UIDL, \
                  RETR of a dot-stuffed UTF-8 message, TOP, DELE, NOOP, RSET, QUIT) and curl's \
-                 libcurl POP3 (CAPA, USER, PASS, LIST, RETR, QUIT, on two connections). The \
+                 libcurl POP3 (CAPA, USER, PASS, LIST, RETR, QUIT, on two connections, and \
+                 the same over POP3S with pop3s:// against a cert_path certificate). The \
                  pcap oracle reads poplib's session",
             )
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(110))
             .well_known_port(110)
             .max_inbound_bytes(crate::server::pop3::MAX_COMMAND_BYTES)
             .notes(
-                "No mailbox storage: the model answers STAT/LIST/RETR itself. Plain TCP only - \
-                 neither POP3S nor STLS is available; no APOP or SASL AUTH, so CAPA offers USER \
+                "No mailbox storage: the model answers STAT/LIST/RETR itself. Plain TCP, or \
+                 POP3S (implicit TLS) with tls_enabled, its handshake held to \
+                 first_byte_timeout_secs; no STLS, no APOP or SASL AUTH, so CAPA offers USER \
                  alone. UIDL n and TOP are answered by the model like the rest.",
             )
             .history(crate::protocol::metadata::HistoryMode::Last(crate::protocol::metadata::SESSION_HISTORY_ENTRIES))
@@ -769,13 +775,19 @@ impl Server for Pop3Protocol {
         Box::pin(async move {
             use crate::server::pop3::Pop3Server;
 
-            // POP3S (implicit TLS) is not reachable yet. `Pop3Server` already implements the
-            // whole TLS path and takes the config, but building one needs
-            // `crate::server::tls_cert_manager`, which `src/server/mod.rs` gates on
-            // `dot`/`doh`/`http`/`smtp`/`tls` and not on `pop3`. Adding `feature = "pop3"` to
-            // that cfg list is all this needs; until then POP3 declares no TLS startup
-            // parameters rather than accepting ones it silently drops.
-            let tls_config = None;
+            // POP3S (implicit TLS, RFC 8314) with `tls_enabled`: the certificate from
+            // `cert_path`/`key_path`, or a self-signed one. A config that cannot be built fails
+            // the start rather than handing a caller who asked for TLS a clear-text listener.
+            let tls_config = match ctx.startup_params.as_ref() {
+                Some(params) => {
+                    crate::server::tls_cert_manager::extract_tls_config_from_params(params)
+                        .context(
+                            "tls_enabled was requested but the POP3S certificate could not be \
+                             loaded or generated",
+                        )?
+                }
+                None => None,
+            };
 
             // Both read deadlines are the operator's to choose: who is on the other end is
             // the only thing that decides them, and only the operator knows that.

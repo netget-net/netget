@@ -16,7 +16,8 @@ NetGet and never reaches the model, so no test mocks it.
 | `batching_test.rs` | pipelined commands: off, one call each; on, one call and one reply each; a short answer refused |
 | `connection_bounds_test.rs` | the read deadlines and the connection cap (below) |
 | `peer_inject_test.rs` | `send_to_peer` and `close_connection` on a raw socket, zero model calls |
-| `real_client_test.rs` | poplib and curl (below) |
+| `real_client_test.rs` | poplib and curl, and curl over POP3S (below) |
+| `tls_handshake_test.rs` | POP3S's handshake deadline (`first_byte_timeout_secs` 3), both sides: a ClientHello 1s in gets a TLS session and the `+OK` greeting inside it; none is closed at ~3s with nothing written; model-free |
 
 ## `answer_with_test.rs` - each command told its answer, and given exactly one
 
@@ -43,7 +44,8 @@ the `RETR` assembly (the client waits for a `.` that never comes).
 ## `real_client_test.rs` - two independent clients
 
 python3's stdlib `poplib` (14 LLM calls: every transaction command on one connection) and
-curl's libcurl POP3 (11: a listing and a retrieval, each its own connection), each failing
+curl's libcurl POP3 (11: a listing and a retrieval, each its own connection; and 11 again
+over POP3S, `pop3s://` with `--cacert` against a `cert_path` certificate), each failing
 rather than skipping when its client is absent. One mock rule per verb, keyed on the
 `answer_with` hint, so `verify_mocks` counts what each client drove. The message served has a
 line starting with `.` and multi-byte UTF-8, so the test sees both the unstuffing and that
