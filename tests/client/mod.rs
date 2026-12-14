@@ -255,6 +255,7 @@ pub mod gtp;
 pub mod guacamole;
 pub mod hls;
 pub mod inetd;
+pub mod ipmi;
 pub mod jmap;
 pub mod kerberos;
 pub mod knx;
@@ -270,10 +271,13 @@ pub mod mbus;
 pub mod milter;
 pub mod minecraft;
 pub mod msgpack_rpc;
+pub mod nat_pmp;
 #[cfg(unix)]
 pub mod ngap;
 pub mod ninep;
 pub mod nis;
+#[cfg(unix)]
+pub mod nts;
 pub mod onvif;
 pub mod openflow;
 pub mod pfcp;

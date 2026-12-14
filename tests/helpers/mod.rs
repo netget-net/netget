@@ -12,6 +12,7 @@ pub mod grpc_peer;
 pub mod h323;
 pub mod h323_peers;
 pub mod http_bounds;
+pub mod in_process;
 pub mod inbound_limit;
 #[cfg(unix)]
 pub mod live_capture;
