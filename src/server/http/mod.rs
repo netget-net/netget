@@ -1,5 +1,6 @@
 //! HTTP server implementation using hyper
 pub mod actions;
+pub mod upstream;
 
 use std::convert::Infallible;
 use std::net::SocketAddr;

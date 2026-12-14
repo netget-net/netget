@@ -373,6 +373,9 @@ pub mod answered_by {
     pub const CACHE: &str = "cache";
     /// An `event_handlers` rule answered: a script, a static rule or a person (manual).
     pub const RULE: &str = "rule";
+    /// A real server answered: an `upstream` rule forwarded the event and its answer was
+    /// translated into the protocol's actions (`crate::llm::upstream`). No model call was made.
+    pub const UPSTREAM: &str = "upstream";
 }
 
 impl AccessLogEntry {

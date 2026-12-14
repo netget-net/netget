@@ -459,6 +459,28 @@ impl Server for RedisProtocol {
             _ => Err(anyhow::anyhow!("Unknown Redis action: {}", action_type)),
         }
     }
+
+    /// A real Redis server can answer `redis_command` through an `upstream` rule, one fresh
+    /// connection per command (`super::upstream`).
+    fn upstream_event_types(&self) -> &'static [&'static str] {
+        &["redis_command"]
+    }
+
+    fn forward_to_upstream<'a>(
+        &'a self,
+        upstream: &'a crate::llm::upstream::UpstreamTarget,
+        event_type: &'a str,
+        event: &'a serde_json::Value,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = anyhow::Result<Vec<serde_json::Value>>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            if event_type != "redis_command" {
+                anyhow::bail!("the Redis server forwards only redis_command, not '{event_type}'");
+            }
+            super::upstream::forward(upstream, event).await
+        })
+    }
 }
 
 impl RedisProtocol {

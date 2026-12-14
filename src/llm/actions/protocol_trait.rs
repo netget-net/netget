@@ -447,6 +447,39 @@ pub trait Server: Protocol {
         let result = self.execute_action(action);
         Box::pin(async move { result })
     }
+
+    /// The events this server can hand to a real server of the same protocol and answer with
+    /// what that server said: the events an `{"type":"upstream"}` rule may name
+    /// (`crate::llm::upstream`). Empty — the default — means this protocol cannot record a
+    /// real server, and an upstream rule on it is refused when the rule is parsed.
+    fn upstream_event_types(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Put one event on the wire to the real server at `upstream` and translate its answer into
+    /// this protocol's own actions — the same JSON the model or a static rule would have
+    /// produced, so the answer can be executed, logged and later exported as a static rule.
+    ///
+    /// An answer the protocol's actions cannot carry exactly (a binary body, a repeated header
+    /// the action has no way to send twice, a reply type with no action) is an `Err`, never an
+    /// approximation: the event then takes the protocol's fail-closed path, and the recording
+    /// holds only answers a replay can reproduce. Bounded by `upstream.timeout`.
+    ///
+    /// Called only for the event types [`Self::upstream_event_types`] lists.
+    fn forward_to_upstream<'a>(
+        &'a self,
+        upstream: &'a crate::llm::upstream::UpstreamTarget,
+        event_type: &'a str,
+        event: &'a serde_json::Value,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = anyhow::Result<Vec<serde_json::Value>>> + Send + 'a>,
+    > {
+        let _ = (upstream, event);
+        let protocol = self.protocol_name();
+        Box::pin(async move {
+            anyhow::bail!("the {protocol} server cannot forward '{event_type}' to a real server")
+        })
+    }
 }
 
 /// Report event types that leave the model without a protocol vocabulary to answer them.

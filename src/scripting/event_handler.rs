@@ -177,6 +177,23 @@ pub enum EventHandlerType {
         #[serde(default = "default_manual_timeout_secs")]
         timeout_secs: u64,
     },
+
+    /// Answered by a real server of the same protocol: the event is forwarded to `address`
+    /// and the real server's answer, translated into the protocol's own actions, is executed
+    /// and recorded with `answered_by: "upstream"` (`crate::llm::upstream`). Only servers whose
+    /// protocol lists the event in `Server::upstream_event_types` accept one; an upstream that
+    /// cannot be reached or whose answer the actions cannot carry exactly fails closed.
+    Upstream {
+        /// The real server: `host:port`, or a base URL for a protocol carried on HTTP.
+        address: String,
+        /// Seconds the whole exchange with the real server may take.
+        #[serde(default = "default_upstream_timeout_secs")]
+        timeout_secs: u64,
+    },
+}
+
+fn default_upstream_timeout_secs() -> u64 {
+    crate::llm::upstream::DEFAULT_UPSTREAM_TIMEOUT_SECS
 }
 
 /// How long a manual handler waits for the operator by default.
@@ -231,6 +248,14 @@ impl EventHandlerType {
     /// Create a manual (human-answered) handler.
     pub fn manual(timeout_secs: u64) -> Self {
         EventHandlerType::Manual { timeout_secs }
+    }
+
+    /// Create an upstream (real-server) handler.
+    pub fn upstream(address: impl Into<String>, timeout_secs: u64) -> Self {
+        EventHandlerType::Upstream {
+            address: address.into(),
+            timeout_secs,
+        }
     }
 
     /// Validate the handler's `{{event.…}}` references *without* an event.

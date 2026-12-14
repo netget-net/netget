@@ -811,6 +811,11 @@ async fn call_llm_inner(
             if !private_payloads {
                 log_ctx.log_complete(event_status_tx, &result.protocol_results);
             }
+            // A rule answered, or a real server through an `upstream` rule, which says so on
+            // the result.
+            let by = result
+                .answered_by
+                .unwrap_or(crate::state::app_state::answered_by::RULE);
             record_event_access_log(
                 state,
                 server_id,
@@ -818,7 +823,7 @@ async fn call_llm_inner(
                 protocol,
                 event,
                 &mut result,
-                crate::state::app_state::answered_by::RULE,
+                by,
             )
             .await;
             return Ok(result);

@@ -4,6 +4,7 @@ pub mod cluster;
 pub mod pubsub;
 pub mod resp3;
 pub mod resp_value;
+pub mod upstream;
 
 use crate::llm::action_helper::call_llm;
 use crate::llm::actions::protocol_trait::ActionResult;

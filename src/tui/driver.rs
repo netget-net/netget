@@ -67,9 +67,9 @@ pub fn driver_of(routing: Option<&EventHandlerConfig>) -> Driver {
         Some(EventHandlerType::Manual { .. }) => Driver::Manual,
         Some(EventHandlerType::Llm { .. }) => Driver::Llm,
         Some(EventHandlerType::Static { actions }) if actions.is_empty() => Driver::Silent,
-        Some(EventHandlerType::Static { .. }) | Some(EventHandlerType::Script { .. }) => {
-            Driver::Rules
-        }
+        Some(EventHandlerType::Static { .. })
+        | Some(EventHandlerType::Script { .. })
+        | Some(EventHandlerType::Upstream { .. }) => Driver::Rules,
     }
 }
 

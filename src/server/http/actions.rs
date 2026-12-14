@@ -222,6 +222,28 @@ impl Server for HttpProtocol {
             _ => Err(anyhow::anyhow!("Unknown HTTP action: {action_type}")),
         }
     }
+
+    /// A real HTTP server can answer `http_request` through an `upstream` rule; the response
+    /// becomes one `send_http_response` (`super::upstream`).
+    fn upstream_event_types(&self) -> &'static [&'static str] {
+        &["http_request"]
+    }
+
+    fn forward_to_upstream<'a>(
+        &'a self,
+        upstream: &'a crate::llm::upstream::UpstreamTarget,
+        event_type: &'a str,
+        event: &'a serde_json::Value,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = anyhow::Result<Vec<serde_json::Value>>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            if event_type != "http_request" {
+                anyhow::bail!("the HTTP server forwards only http_request, not '{event_type}'");
+            }
+            super::upstream::forward(upstream, event).await
+        })
+    }
 }
 
 impl HttpProtocol {

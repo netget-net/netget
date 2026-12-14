@@ -25,6 +25,7 @@ pub mod reference_parser; // XML reference parser for large content blocks
 pub mod response_handler;
 pub mod rule_export; // Turning the access log's model answers into event_handlers
 pub mod template_engine; // Handlebars template engine // Model selection utilities // Keep the old client module for reference
+pub mod upstream; // Recording a real server: the `upstream` handler
 
 // Embedded LLM inference (feature-gated)
 #[cfg(feature = "embedded-llm")]

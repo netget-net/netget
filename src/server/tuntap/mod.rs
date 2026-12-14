@@ -847,6 +847,7 @@ impl TunTapEngine {
                 Some(EventHandlerType::Script { .. })
                     | Some(EventHandlerType::Static { .. })
                     | Some(EventHandlerType::Manual { .. })
+                    | Some(EventHandlerType::Upstream { .. })
             ),
             None => false,
         }
