@@ -24,7 +24,7 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,mcp-http,sqlite \
-//!     --test answer_schema_registry_test -- --nocapture
+//!     --test ratchets -- answer_schema_registry_test:: --nocapture
 
 use jsonschema::JSONSchema;
 use netget::llm::actions::client_trait::client_llm_action_set;

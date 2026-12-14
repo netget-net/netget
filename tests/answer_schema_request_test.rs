@@ -17,9 +17,9 @@
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,mcp-http,sqlite \
-//!     --test answer_schema_request_test -- --test-threads=8
+//!     --test inprocess -- answer_schema_request_test:: --test-threads=8
 
-mod helpers;
+use crate::helpers;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
