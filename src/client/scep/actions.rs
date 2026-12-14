@@ -123,7 +123,12 @@ pub static CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         get_ca_cert().example.clone(),
     )
     .with_parameters(vec![
-        parameter("server", "string", "The SCEP URL", true),
+        parameter(
+            "server",
+            "string",
+            "The SCEP service URL every operation is sent to: scheme, server address and path",
+            true,
+        ),
         parameter(
             "trusted",
             "string",
@@ -215,8 +220,8 @@ impl Protocol for ScepClientProtocol {
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("reqwest; pkiMessages as RustCrypto cms types shared with the SCEP server (src/server/scep/message.rs); PKCS#10 and the self-signed signer certificate from rcgen with an RSA key (rsa crate); CertRep signatures verified with ring")
             .llm_control("What to request, poll or fetch, and what to do with the CA's answer")
-            .e2e_testing("tests/client/scep: micromdm/scep's scepserver 2.3.0 (Go, independent) answers GetCACaps, GetCACert and PKCSReq, issuing into its depot and refusing a wrong challenge; a mocked model enrolls and disconnects")
-            .notes("Experimental: CertPoll, GetCert and RenewalReq have been exercised only against NetGet's own server. Requests are RSA with SHA-256; certificate chains above the CA are not walked; validity periods and revocation are not checked.")
+            .e2e_testing("tests/client/scep: micromdm/scep's scepserver 2.3.0 (Go, independent) answers GetCACaps, GetCACert, PKCSReq and RenewalReq, issuing into its depot and refusing a wrong challenge; a mocked model enrolls and disconnects; CertPoll and GetCert against NetGet's own server")
+            .notes("Experimental until its real-peer suites have run green; they cover GetCACaps, GetCACert, PKCSReq and RenewalReq against micromdm/scep's scepserver; CertPoll and GetCert have been exercised only against NetGet's own server, since scepserver implements neither. Requests are RSA with SHA-256; certificate chains above the CA are not walked; validity periods and revocation are not checked.")
             .max_inbound_bytes(crate::server::scep::message::MAX_MESSAGE_BYTES)
             .history(HistoryMode::Last(SESSION_HISTORY_ENTRIES))
             .batching(BatchingMode::Unsupported)

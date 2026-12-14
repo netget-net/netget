@@ -21,10 +21,15 @@ fn binary(var: &str, what: &str) -> String {
 }
 
 /// Run a peer to completion: its exit code and everything it printed.
-async fn exec(program: &str, args: &[String]) -> (Option<i32>, String) {
+async fn exec(mut command: tokio::process::Command, args: &[String]) -> (Option<i32>, String) {
+    let program = command
+        .as_std()
+        .get_program()
+        .to_string_lossy()
+        .into_owned();
     let out = tokio::time::timeout(
         std::time::Duration::from_secs(90),
-        tokio::process::Command::new(program)
+        command
             .args(args)
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true)
@@ -44,15 +49,13 @@ async fn exec(program: &str, args: &[String]) -> (Option<i32>, String) {
 }
 
 async fn sscep(args: &[&str]) -> (Option<i32>, String) {
-    exec(&binary("NETGET_SSCEP", "certnanny sscep 0.10.0"), &s(args)).await
+    let sscep = binary("NETGET_SSCEP", "certnanny sscep 0.10.0");
+    exec(tokio::process::Command::new(&sscep), &s(args)).await
 }
 
 async fn scepclient(args: &[&str]) -> (Option<i32>, String) {
-    exec(
-        &binary("NETGET_SCEPCLIENT", "micromdm/scep scepclient 2.3.0"),
-        &s(args),
-    )
-    .await
+    let scepclient = binary("NETGET_SCEPCLIENT", "micromdm/scep scepclient 2.3.0");
+    exec(tokio::process::Command::new(&scepclient), &s(args)).await
 }
 
 async fn openssl(args: &[&str]) -> (bool, String) {

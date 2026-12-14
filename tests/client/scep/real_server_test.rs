@@ -27,14 +27,10 @@ const HINT: InstallHint = InstallHint {
 };
 const CHALLENGE: &str = "pw-7Kq2-challenge";
 
-fn scepserver() -> String {
-    std::env::var("NETGET_SCEPSERVER").unwrap_or_else(|_| {
-        panic!("NETGET_SCEPSERVER must be set from tests/server/scep/install_peers.py (micromdm/scep scepserver 2.3.0); this evidence never skips")
-    })
-}
-
 async fn start() -> RealServer {
-    let binary = scepserver();
+    let binary = std::env::var("NETGET_SCEPSERVER").unwrap_or_else(|_| {
+        panic!("NETGET_SCEPSERVER must be set from tests/server/scep/install_peers.py (micromdm/scep scepserver 2.3.0); this evidence never skips")
+    });
     RealServer::builder(&binary, HINT)
         .setup_command(
             &binary,
@@ -58,7 +54,7 @@ async fn start() -> RealServer {
         .unwrap()
 }
 
-/// The certificates scepserver issued: (common name, serial as lower-case hex).
+/// The certificates scepserver issued: (common name, serial as the client reports it, hex).
 fn depot(server: &RealServer) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = std::fs::read_dir(server.dir().join("depot"))
         .unwrap()
@@ -68,7 +64,10 @@ fn depot(server: &RealServer) -> Vec<(String, String)> {
             let stem = name.strip_suffix(".pem")?;
             let (cn, serial) = stem.rsplit_once('.')?;
             let serial = num_bigint::BigUint::parse_bytes(serial.as_bytes(), 10)?;
-            Some((cn.to_owned(), serial.to_str_radix(16)))
+            Some((
+                cn.to_owned(),
+                netget::utils::pki::serial_hex(&serial.to_bytes_be()),
+            ))
         })
         .collect();
     out.sort();

@@ -232,7 +232,8 @@ instead of walking the DER — and is there for the day a DER walker replaces th
 `scep_message`'s bombs (`depth_bomb`, and `signed_data_depth_bomb` as a ContentInfo's
 content) are aimed at RustCrypto's `der`, which decodes nested values recursively; SCEP's
 `message::screen` walks the depth iteratively before every typed decode, including the decrypted
-envelope's contents.
+envelope's contents. On 14 December 2026 it ran 661 s clean (176,525 runs, `--dev -s none`)
+from its seeds; it has not yet been run with the screen removed.
 
 The two protobuf targets' bombs are aimed at a guard NetGet does not own. `etcd_request`
 (`txn_depth_bomb`: 20 000 levels of `TxnRequest` → `RequestOp.request_txn`) and `grpc_message`
