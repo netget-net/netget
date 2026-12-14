@@ -856,3 +856,12 @@ pub mod soulseek_peer;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gnutella;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod gdb;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod adb;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chrome_devtools;

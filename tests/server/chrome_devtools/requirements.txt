@@ -1,0 +1,10 @@
+# pychrome 0.2.4 (fate0, BSD): a Python DevTools client, and its dependencies as resolved on
+# 21 November 2026.
+pychrome==0.2.4
+websocket-client==1.9.2
+requests==2.34.2
+urllib3==2.8.0
+idna==3.20
+certifi==2026.11.20
+charset-normalizer==3.5.2
+click==8.5.1

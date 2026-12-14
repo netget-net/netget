@@ -409,3 +409,9 @@ pub mod adc_peer;
 pub mod dc_peer;
 
 pub mod gnutella;
+
+pub mod gdb;
+
+pub mod adb;
+
+pub mod chrome_devtools;
