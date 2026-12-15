@@ -112,7 +112,7 @@ impl Protocol for TcpProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
-            .state(DevelopmentState::Beta)
+            .state(DevelopmentState::Stable)
             .implementation("Manual TCP socket handling with tokio")
             .llm_control("Full byte stream control - all sent/received data")
             .e2e_testing(
@@ -121,7 +121,10 @@ impl Protocol for TcpProtocol {
                  to EOF, with text, binary and a line queued behind a slow answer at the FIN; a \
                  live loopback capture is judged by Wireshark's TCP analysis. The byte stream is \
                  the protocol, so a client brings its stream discipline, not a codec. tokio \
-                 sockets drive the bounds and lifecycle tests.",
+                 sockets drive the bounds and lifecycle tests: the 8 MiB queue (binary, at the \
+                 bound and one byte past it), the read cap, the first-byte and idle deadlines, \
+                 the write deadline and the connection cap. Fuzzed by raw_transport (30 minutes \
+                 clean, December 2026). Stable for the raw stream: no framing, no TLS.",
             )
             .notes("Basis for FTP, SMTP, custom protocols")
             .max_inbound_bytes(crate::server::tcp::MAX_QUEUED_BYTES)

@@ -18,7 +18,8 @@ python3 scripts/beta_evidence_table.py --check    # counts; exit 1 on a defectiv
 ```
 
 Re-derived 21 November 2026: 11 Stable, 64 Beta, 211 Experimental servers; `kafka` went
-Stable on 13 December 2026, which makes it 12 Stable and 63 Beta.
+Stable on 13 December 2026, and `http`, `tcp` and `udp` on 15 December: 15 Stable. Other
+promotions moved the Beta count since; derive it (`scripts/beta_evidence_table.py`).
 
 Contents: Stable (who holds it, the coap fuzz target, the six conditions, what the passes
 found, the two-client Betas, the three demotions) · Beta (the October and November
@@ -27,11 +28,11 @@ Incomplete.
 
 ## Stable
 
-**Stable** — **twelve as of 13 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
-`doh`, `etcd`, `postgresql`, `websocket`, `mqtt` and `kafka`.** Before
+**Stable** — **fifteen as of 15 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
+`doh`, `etcd`, `postgresql`, `websocket`, `mqtt`, `kafka`, `http`, `tcp` and `udp`.** Before
 16 September 2026 there were none, and three protocols had held the rating and lost it, each
 for the same reason: nobody had said what it required, so "Stable" meant whoever set it felt
-good about the code. The bar below is what replaced that, and these eleven are the ones
+good about the code. The bar below is what replaced that, and these are the ones
 measured against it rather than against a feeling. Each carries its own justification in
 `metadata()` — read `e2e_testing` and `notes` there, and the "Maturity: the six conditions"
 section at the foot of each `src/server/<p>/AGENTS.md`, before quoting any of the ratings:
@@ -271,9 +272,9 @@ grep -rln pcap_oracle tests/server/<p>/ ; grep -ln "<p>\|<decoder crate>" fuzz/f
 
 ### `http`, `tcp` and `udp`: the transports, and what a third-party client means for them
 
-**December 2026 pass; all three stay Beta.** The conditions are written down and most are now
-true, but the last fixes below are not yet built or run, and neither fuzz target has had its
-30-minute run. `metadata()` and the per-protocol `AGENTS.md` files say what is still open.
+**All three went Stable on 15 December 2026.** Each `src/server/<p>/AGENTS.md` ends with its
+six conditions. Both fuzz targets ran 30 minutes clean on 14 December, from dev instrumented
+builds: `raw_transport` 199 690 executions and `http_request` 245 021, with no crash.
 
 **`tcp` and `udp` were exempt from condition 1** in `scripts/beta_evidence_table.py`. The
 argument was that the peer's kernel is the independent implementation, and a third-party client

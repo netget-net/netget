@@ -60,7 +60,7 @@ body cap, and the h2c stream-1 replay.
 This would reduce to ~14 calls (same total but better organized). However, current approach provides better isolation
 and clearer failure diagnosis per feature.
 
-**Rationale for 14 calls**: HTTP is a Beta protocol and cornerstone of NetGet. Comprehensive testing of all HTTP
+**Rationale for 14 calls**: HTTP is a Stable protocol and cornerstone of NetGet. Comprehensive testing of all HTTP
 features (methods, headers, status codes, routing, JSON) is critical for stability. Slightly exceeding the 10-call
 guideline is acceptable for such a fundamental protocol.
 
@@ -294,7 +294,7 @@ Current approach: 7 separate servers, 14 LLM calls
 - Slightly more LLM calls (7 server startups instead of 2-3)
 - Longer total runtime (more server startup overhead)
 
-**Verdict**: Isolation is worth the cost for a Beta protocol. Clear diagnostics are critical for stability.
+**Verdict**: Isolation is worth the cost for a Stable protocol. Clear diagnostics are critical for stability.
 
 ### Timeout Strategy
 

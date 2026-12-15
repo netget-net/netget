@@ -4,7 +4,8 @@ HTTP/1.1 server built on hyper v1.0. Hyper owns the protocol (parsing,
 keep-alive, chunked *request* decoding, connection management); the LLM owns one
 thing only — the response status, headers and text body.
 
-**State**: Beta — human-reviewed, verified against two independent real clients, `curl`
+**State**: **Stable**, set 15 December 2026; see "Maturity: the six conditions" at the foot of
+this file. Verified against two independent real clients, `curl`
 (libcurl's own parser) and Python's `http.client` (the standard library's), over every verb
 the server implements, TLS and the h2c upgrade (`tests/server/http/verbs_real_client_test.rs`).
 `reqwest` also drives the mocked suite, but it is hyper at both ends and counts for nothing.
@@ -381,3 +382,19 @@ and ends the connection. The other faults map onto the failure table above: `fai
 `503` + `Retry-After` row (`"unavailable"`: the `500` row), and `drop` is a handler that
 produced no response, so `default_response` or `500`. `tests/fault_injection_test.rs` reads a
 response cut at 40 bytes, with a FIN and with a RST, and the seeded and scheduled `503`s.
+
+## Maturity: the six conditions
+
+Measured in December 2026 against the root `AGENTS.md`'s Stable bar. **`http` is Stable** for
+what it implements: HTTP/1.1 (and the h2c upgrade) with one text response per request, over
+cleartext or TLS. Chunked or streaming responses and binary response bodies are not
+implemented and not claimed.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes**: `curl` (libcurl) and Python's `http.client`, over every verb the server implements (GET with a query on a kept-alive connection, HEAD, POST, chunked POST, PUT `204`, DELETE, `404`), TLS, and the h2c upgrade answered as HTTP/2 stream 1 (`verbs_real_client_test.rs`, `real_client_test.rs`). `reqwest` is hyper at both ends and is not counted |
+| 2 | the pcap oracle is green over its wire traffic | **yes**: every cleartext real-client session, success paths included |
+| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes**: `http_request` drives hyper's parser into `extract_request_data_within` and `request_event_data`. It ran 30 minutes clean on 14 December 2026 from a dev instrumented build: 245 021 executions, no crash, peak RSS 433 MB. Its corpus has a 10 000-deep bracketed query key and an 8 000-deep header value; nothing on the path recurses |
+| 4 | every declared bound has a test | **yes**, each on both sides: `MAX_BODY_BYTES` (an 8 MiB non-UTF-8 body under a 15 000-key query is answered, one byte more is `413`, `body_bound_test.rs`; its exact side fails with the JSON budget back at 8 MiB), `MAX_CONNECTIONS` and both read deadlines (`connection_bounds_test.rs`), and the h2c path's stream limit (`tests/server/http2/stream_bounds_test.rs`). `const` assertions hold the body bound and `http2`'s connection budget inside the JSON budget |
+| 5 | both `AGENTS.md` files verified against source in this pass | **yes**, December 2026 |
+| 6 | no `#[ignore]`, no skip-when-missing gate | **yes** |

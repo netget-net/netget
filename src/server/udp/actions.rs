@@ -76,7 +76,7 @@ impl Protocol for UdpProtocol {
             // protocol is, NetGet does not know it on this path, so any bytes sent on failure would
             // be a guess a peer might parse as an answer.
             .deliberately_silent()
-            .state(DevelopmentState::Beta)
+            .state(DevelopmentState::Stable)
             .implementation("Manual UDP socket handling with tokio")
             .llm_control("Full datagram control - all sent/received data")
             .e2e_testing(
@@ -84,7 +84,9 @@ impl Protocol for UdpProtocol {
                  tests/server/udp/real_client_test.rs, FAILING when either is missing: text and \
                  binary datagrams answered to the address the client chose, every datagram the \
                  server sent judged by Wireshark on a live loopback capture. tokio and socket2 \
-                 sockets drive the bounds tests.",
+                 sockets drive the bounds tests: the largest IPv4 datagram arrives whole, and \
+                 tracked rows stop at MAX_TRACKED_DATAGRAMS with the oldest evicted. Fuzzed by \
+                 raw_transport (30 minutes clean, December 2026). Stable for raw datagrams.",
             )
             .notes("Stateless, used by DNS/DHCP/NTP")
             .history(crate::protocol::metadata::HistoryMode::Off)

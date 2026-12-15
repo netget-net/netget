@@ -6,7 +6,8 @@ UDP (User Datagram Protocol) server implementing connectionless datagram handlin
 UDP packet responses. This is the foundation for UDP-based protocols like DNS, DHCP, NTP, SNMP, and custom datagram
 protocols.
 
-**Status**: Beta (Core Protocol)
+**Status**: **Stable**, set 15 December 2026, for raw datagrams. See "Maturity: the six
+conditions" at the foot of this file.
 **RFC**: RFC 768 (User Datagram Protocol)
 
 ## Library Choices
@@ -366,3 +367,18 @@ that `data_preview` *is* the datagram. `data_preview` now says it is the whole p
 ends in `...`, and `send_udp_response` says an echo puts it in `data` with its `data_encoding`.
 Wording only; with seed 42 `udp/echo` and `udp/fixed-reply` are 5/5.
 
+## Maturity: the six conditions
+
+Measured in December 2026 against the root `AGENTS.md`'s Stable bar. **`udp` is Stable** for
+what it implements: raw datagrams, each answered to the address it came from, with no session
+above them. What a third-party client means for a transport is in
+`tests/server/udp/AGENTS.md`.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes**: `nc -u` (OpenBSD) and `ncat -u` (Nmap, on `nsock`), text and binary datagrams answered to the address each client chose (`real_client_test.rs`). Both fail when the binary is missing |
+| 2 | the pcap oracle is green over its wire traffic | **yes**: every datagram the server sent, judged by Wireshark on a live loopback capture |
+| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes**: `raw_transport` drives `udp::event_payload` beside `tcp`'s paths; 30 minutes clean on 14 December 2026 (199 690 executions, dev instrumented build). Nothing recurses; the depth bomb is a tripwire |
+| 4 | every declared bound has a test | **yes**: `MAX_TRACKED_DATAGRAMS` keeps the bound and evicts the oldest one past it, watched failing with the eviction removed; the largest IPv4 datagram arrives whole (`bounds_test.rs`). The receive buffer is not a bound, because no IPv4 datagram exceeds it |
+| 5 | both `AGENTS.md` files verified against source in this pass | **yes**, December 2026 |
+| 6 | no `#[ignore]`, no skip-when-missing gate | **yes** |

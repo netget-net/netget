@@ -6,7 +6,8 @@ TCP server implementing raw TCP socket handling where the LLM has full control o
 fundamental protocol in NetGet - the LLM can construct any TCP-based protocol on top of it (FTP, HTTP, SMTP, custom
 protocols, etc.).
 
-**Status**: Beta (Core Protocol)
+**Status**: **Stable**, set 15 December 2026, for the raw byte stream. See "Maturity: the six
+conditions" at the foot of this file.
 **RFC**: RFC 793 (Transmission Control Protocol)
 
 ## Library Choices
@@ -462,3 +463,19 @@ reads end of stream and runs the ordinary close path. `drop` leaves the connecti
 silent (`decision=model_no_actions` is the same wire outcome); `fail` takes the half-close
 described under "Half-Close Is a Failure Signal". `tests/fault_injection_test.rs` asserts
 each from the peer's side.
+
+## Maturity: the six conditions
+
+Measured in December 2026 against the root `AGENTS.md`'s Stable bar. **`tcp` is Stable** for
+what it implements: a raw byte stream with no framing and no TLS, answered by the model, a
+script or a static rule. What a third-party client and a real session mean for a transport is
+in `tests/server/tcp/AGENTS.md`.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes**: OpenBSD `nc` and Nmap's `ncat` (on `nsock`), each writing, half-closing on stdin EOF and reading to EOF, with text, binary and a line queued behind a slow answer at the FIN (`real_client_test.rs`). Both fail when the binary is missing |
+| 2 | the pcap oracle is green over its wire traffic | **yes**: a live loopback capture of every real-client session, judged by Wireshark's TCP analysis (`LiveCapture::assert_clean_from_port`), success paths included |
+| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes**: `raw_transport` drives the event rendering and `ReadQueue` against a model of the queue. It ran 30 minutes clean on 14 December 2026 from a dev (unoptimized) instrumented build: 199 690 executions, no crash, peak RSS 358 MB. Nothing on the path recurses, so the depth bomb in its corpus is a tripwire |
+| 4 | every declared bound has a test | **yes**, each on both sides: `MAX_QUEUED_BYTES` (8 MiB of binary at the bound and one byte past it, timed), `MAX_QUEUED_READS`, the first-byte and idle deadlines, the write deadline and `MAX_CONNECTIONS` (`stream_lifecycle_test.rs`, `read_queue_test.rs`, `connection_bounds_test.rs`). The bounds added in December were each watched failing with the bound removed, and the queue bound's exact side fails with the JSON budget back at 8 MiB. A `const` assertion holds the queue bound inside the budget |
+| 5 | both `AGENTS.md` files verified against source in this pass | **yes**, December 2026 |
+| 6 | no `#[ignore]`, no skip-when-missing gate | **yes** |
