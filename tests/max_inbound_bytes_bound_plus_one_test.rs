@@ -254,14 +254,28 @@ enum Shape {
     /// raw junk at the request line, long before the body bound — which would pass while
     /// asserting the HTTP parser.
     HttpBody,
+    /// One `@PJL` command line of `bound + 1` bytes with no line end. JetDirect's declared
+    /// number is its PJL line; raw bytes that do not open with `@PJL` or a UEL are a print
+    /// document, which a printer on port 9100 takes as a stream to the end of the connection
+    /// (hashed and previewed, never buffered, capped by `max_job_bytes`). Raw junk would
+    /// assert the document path, not the bound.
+    PjlLine,
 }
 
 fn shape_for(stack: &str) -> Shape {
     if stack.contains(">HTTP") {
         Shape::HttpBody
+    } else if stack.ends_with(">JETDIRECT") {
+        Shape::PjlLine
     } else {
         Shape::Raw
     }
+}
+
+fn pjl_line_payload(bound: usize) -> Vec<u8> {
+    let mut out = b"@PJL ECHO ".to_vec();
+    out.resize(bound + 1, b'A');
+    out
 }
 
 /// Whether this protocol listens on TCP, read from its declared stack.
@@ -482,6 +496,7 @@ async fn probe_protocol(name: &str, bound: usize, stack: &'static str, streaming
         let payload = match shape_for(stack) {
             Shape::Raw => vec![b'A'; bound + 1],
             Shape::HttpBody => http_body_payload(bound),
+            Shape::PjlLine => pjl_line_payload(bound),
         };
         let note = probe(stream, payload).await?;
 
