@@ -529,14 +529,16 @@ fn a_running_server_card_says_how_to_connect_and_what_its_counters_hold() {
         "a server that is not running offers no command: {text}"
     );
 
-    // Two columns of a 48-column terminal stack; the command still arrives whole.
+    // Two columns of a 48-column terminal stack; the command still arrives whole. The cursor
+    // sits on the card's first row so the panel is not scrolled past the card's head.
     let mut narrow = self::app();
     narrow.absorb_snapshot(RailSnapshot::default());
     snapshot.servers[0].connect_hint =
         Some("redis-cli -h 127.0.0.1 -p 6380 --no-auth-warning".into());
     narrow.absorb_snapshot(snapshot);
-    narrow.focus = Focus::Cards;
-    let lines = frame(&mut narrow, 48, 60);
+    narrow.cards.row = 0;
+    narrow.cards.scroll = 0;
+    let lines = frame(&mut narrow, 48, 100);
     let text = dump(&lines);
     println!("{text}");
     for piece in ["redis-cli", "127.0.0.1", "6380", "--no-auth-warning"] {
