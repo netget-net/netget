@@ -2,7 +2,8 @@
 //! accepts the session with the password it chooses and answers Get Device ID from named
 //! fields. Channel capabilities, cipher suites, RAKP and the privilege level are mechanical.
 //!
-//! LLM call budget: 3 (`open_server`, `ipmi_session_request`, `ipmi_command`).
+//! LLM call budget: at most 7 (`open_server`, `ipmi_session_request`, Get Device ID twice,
+//! and the three PICMG/VITA probes ipmitool sends, which the BMC answers "invalid command").
 use super::support::ipmitool;
 use crate::server::helpers::{start_netget_server, E2EResult, NetGetConfig};
 use serde_json::json;
@@ -24,11 +25,17 @@ async fn the_model_runs_a_bmc_for_ipmitool() -> E2EResult<()> {
                 .expect_calls(1)
                 .and()
                 .on_event("ipmi_command")
-                .respond_with_actions_from_event(|event| {
-                    assert_eq!(event["command_name"], "get_device_id");
-                    json!([{"type": "ipmi_device_id", "firmware_major": 4, "firmware_minor": 2, "manufacturer_id": 10876}])
-                })
-                .expect_calls(1)
+                .and_event_data_contains("command_name", "get_device_id")
+                .respond_with_actions(json!([{"type": "ipmi_device_id", "firmware_major": 4, "firmware_minor": 2, "manufacturer_id": 10876}]))
+                // ipmitool 1.8.19's `mc info` reads the device id twice.
+                .expect_at_least(1)
+                .expect_at_most(2)
+                .and()
+                // It also probes PICMG HPM.x capabilities and the PICMG and VITA properties,
+                // which this BMC does not implement.
+                .on_event("ipmi_command")
+                .respond_with_actions(json!([{"type": "ipmi_response", "completion_code": 193}]))
+                .expect_at_most(3)
                 .and()
         });
     let server = start_netget_server(config).await?;

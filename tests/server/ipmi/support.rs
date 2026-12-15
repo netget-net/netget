@@ -14,15 +14,17 @@ pub fn bmc() -> Vec<Value> {
          a=[{{'type':'ipmi_accept_session','password':'{PASSWORD}','max_privilege':'administrator'}}] if e['username']=='{USER}' else [{{'type':'ipmi_reject_session','reason':'unauthorized_name'}}]\n\
          print(json.dumps({{'actions':a}}))"
     );
-    let command = "import json,sys\ni=json.load(sys.stdin); e=i['event']\n\
-on='power: on' in i['server']['memory']\n\
-n=e['command_name']; a=[]\n\
-if n=='get_device_id': a.append({'type':'ipmi_device_id','device_id':32,'firmware_major':2,'firmware_minor':7,'manufacturer_id':343,'product_id':1234})\n\
-elif n=='get_chassis_status': a.append({'type':'ipmi_chassis_status','power_on':on,'power_restore_policy':'previous'})\n\
-elif n=='chassis_control':\n\
-    a.append({'type':'set_memory','value':'power: '+('on' if e['operation']=='power_up' else 'off')}); a.append({'type':'ipmi_response','completion_code':0})\n\
-else: a.append({'type':'ipmi_response','completion_code':193})\n\
-print(json.dumps({'actions':a}))";
+    // A raw string: a `\` line continuation would strip the indentation Python needs.
+    let command = r#"import json,sys
+i=json.load(sys.stdin); e=i['event']
+on='power: on' in i['server']['memory']
+n=e['command_name']; a=[]
+if n=='get_device_id': a.append({'type':'ipmi_device_id','device_id':32,'firmware_major':2,'firmware_minor':7,'manufacturer_id':343,'product_id':1234})
+elif n=='get_chassis_status': a.append({'type':'ipmi_chassis_status','power_on':on,'power_restore_policy':'previous'})
+elif n=='chassis_control':
+    a.append({'type':'set_memory','value':'power: '+('on' if e['operation']=='power_up' else 'off')}); a.append({'type':'ipmi_response','completion_code':0})
+else: a.append({'type':'ipmi_response','completion_code':193})
+print(json.dumps({'actions':a}))"#;
     vec![
         json!({"event_pattern":"ipmi_session_request","handler":{"type":"script","language":"python","code":session}}),
         json!({"event_pattern":"ipmi_command","handler":{"type":"script","language":"python","code":command}}),

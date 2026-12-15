@@ -10,7 +10,9 @@
   (2 open, the 3rd 0x01), of `session_timeout_secs` (the slot freed after about a second, not
   before) and of `MAX_DATAGRAM` (1024 read, 1025 dropped); bad startup parameters refused.
 - `e2e_test.rs` runs the binary with a mocked model and ipmitool as the console:
-  `open_server`, `ipmi_session_request`, `ipmi_command` (Get Device ID). 3 model calls.
+  `open_server`, `ipmi_session_request`, `ipmi_command` (Get Device ID, which ipmitool
+  1.8.19's `mc info` reads twice), plus the three PICMG/VITA probes it sends (HPM.x
+  capabilities, PICMG and VITA properties), answered 0xC1. At most 7 model calls.
 - `real_client_test.rs` runs ipmitool (`-I lanplus`, suites 2, 3, 17: `mc info`,
   `chassis power on`, `chassis status`, `chassis power status`) and FreeIPMI (`bmc-info`,
   `ipmi-chassis`, suite 17, `host:port`), with a wrong password and a refused user as the

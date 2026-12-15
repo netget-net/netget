@@ -41,14 +41,15 @@ async fn natpmpc_gets_the_address_maps_and_deletes() {
         5351,
         vec![json!({"event_pattern":"nat_pmp_mapping_request","handler":{"type":"script","language":"python",
             "code":"import json,sys\ne=json.load(sys.stdin)['event']\nok=e['internal_port']==8080\nprint(json.dumps({'actions':[{'type':'grant_mapping','external_port':9000} if ok else {'type':'refuse_mapping'}]}))"}})],
-        json!({"external_address": "203.0.113.9"}),
+        // natpmpc rejects an address in a reserved range (documentation ranges included).
+        json!({"external_address": "100.128.0.9"}),
     )
     .await
     .expect("a NAT-PMP gateway on 127.0.0.1:5351 (is something else holding the port?)");
 
     let (ok, out) = natpmpc(&[]).await;
     assert!(ok, "natpmpc failed to read the address:\n{out}");
-    assert!(out.contains("203.0.113.9"), "the external address:\n{out}");
+    assert!(out.contains("100.128.0.9"), "the external address:\n{out}");
 
     let (ok, out) = natpmpc(&["-a", "9000", "8080", "tcp", "3600"]).await;
     assert!(ok, "natpmpc failed to map:\n{out}");

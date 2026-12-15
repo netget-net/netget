@@ -3,6 +3,8 @@
 //!
 //! A handler-less event therefore goes to a model that cannot answer, which is how the
 //! fail-closed paths are reached without a mock.
+// Only the `server` and `client` binaries use this; the other groups compile it unused.
+#![allow(dead_code)]
 use netget::cli::management::ServerForm;
 use netget::state::{app_state::AppState, AccessLogOwner, ServerId};
 use serde_json::Value;

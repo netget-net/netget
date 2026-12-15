@@ -74,12 +74,25 @@ async fn chrony() -> Chrony {
         .stderr(std::process::Stdio::null())
         .spawn()
         .expect("chronyd started");
+    // Ready once chronyc gets an answer: chronyd opens its NTS-KE listener during start-up,
+    // before its main loop answers commands. Probing the KE port instead would count as an
+    // accepted NTS-KE connection in the statistics the tests assert on.
     tokio::time::timeout(Duration::from_secs(20), async {
-        while tokio::net::TcpStream::connect(("127.0.0.1", ke_port))
-            .await
-            .is_err()
-            || !dir.path().join("run/cmd.sock").exists()
-        {
+        loop {
+            if dir.path().join("run/cmd.sock").exists() {
+                let out = tokio::process::Command::new(binary("chronyc"))
+                    .arg("-h")
+                    .arg(socket(dir.path()))
+                    .arg("serverstats")
+                    .output()
+                    .await
+                    .expect("chronyc ran");
+                if out.status.success()
+                    && String::from_utf8_lossy(&out.stdout).contains("NTS-KE connections accepted")
+                {
+                    break;
+                }
+            }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })
