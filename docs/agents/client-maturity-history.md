@@ -15,7 +15,9 @@ python3 scripts/beta_evidence_table.py --side client --all   # table + the four-
 python3 scripts/beta_evidence_table.py --side client --check # exit 1 on a defective Beta
 ```
 
-Re-derived 21 November 2026: 39 Beta, 201 Experimental clients.
+Re-derived 21 November 2026: 39 Beta, 201 Experimental clients. On 15 December 2026 the `ipmi`
+(pyghmi), `nts` (chronyd), `mpd` (a real mpd) and `icecast` (Icecast 2.4) clients went Beta;
+re-derived the same day, 46 Beta and 211 Experimental clients.
 
 ## The bar
 

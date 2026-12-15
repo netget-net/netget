@@ -21,7 +21,10 @@ Re-derived 21 November 2026: 11 Stable, 64 Beta, 211 Experimental servers; `kafk
 Stable on 13 December 2026, and `ftp` and `telnet` (from Experimental) and `ntp`, `ldap`,
 `memcached` and `mongodb` (from Beta) on 14 December 2026; re-derived the same day, that makes
 18 Stable and 62 Beta. Telnet's six-condition table is at the foot of
-`src/server/telnet/AGENTS.md`.
+`src/server/telnet/AGENTS.md`. On 15 December 2026 `ipmi` (ipmitool, FreeIPMI), `nts`
+(`chronyd -Q`), `nat-pmp` (natpmpc; NAT-PMP only, PCP unverified), `mpd` (mpc, python-mpd2),
+`icecast` (ffmpeg, ezstream), `chromecast` (pychromecast) and `gpsd` (gpsd-py3, gpsdclient)
+went Beta; re-derived the same day, 18 Stable, 69 Beta and 220 Experimental servers.
 
 Contents: Stable (who holds it, the coap fuzz target, the six conditions, what the passes
 found, the two-client Betas, the three demotions) · Beta (the October and November
