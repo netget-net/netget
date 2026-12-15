@@ -259,12 +259,12 @@ impl Protocol for ScepProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
-            .state(DevelopmentState::Experimental)
+            .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("hyper HTTP/1.1; the pkiMessage's SignedData walked field by field (requester certificates in x509-cert's Raw profile), the EnvelopedData and replies as RustCrypto cms types, signatures verified with ring over the signed attributes as sent; RSA key transport with the rsa crate, AES and Triple-DES CBC with RustCrypto ciphers; PKCS#10 checks and issuance shared with EST (x509-cert, rcgen)")
             .llm_control("Whether to issue, refuse (with an RFC 8894 failInfo) or defer each enrollment, judging the subject, names, challenge password and signing certificate; which certificate answers a GetCert")
             .e2e_testing("tests/server/scep: sscep 0.10.0 (C, OpenSSL) and micromdm/scep's scepclient 2.3.0 (Go, smallstep/pkcs7) enroll, renew, poll and fetch against it under a script policy, issued certificates checked by openssl verify; bounds, refusals and a model failure from the wire")
-            .notes("Experimental until its real-peer suites have run green; they cover GetCACaps, GetCACert, PKCSReq, RenewalReq, CertPoll and GetCert: sscep drives all but RenewalReq, scepclient drives GetCACaps, GetCACert, PKCSReq and RenewalReq. No GetCRL, GetNextCACert or RA certificates; the CA key is RSA (key transport). Pending requests live in a bounded in-memory table for CertPoll and are lost on restart. Single DES is refused unless allow_single_des.")
+            .notes("Beta on GetCACaps, GetCACert, PKCSReq, RenewalReq, CertPoll and GetCert: sscep 0.10.0 drives all but RenewalReq and micromdm's scepclient 2.3.0 drives GetCACaps, GetCACert, PKCSReq and RenewalReq, in suites that fail without them. No GetCRL, GetNextCACert or RA certificates; the CA key is RSA (key transport). Pending requests live in a bounded in-memory table for CertPoll and are lost on restart. Single DES is refused unless allow_single_des.")
             .answers_on_failure()
             .max_inbound_bytes(super::message::MAX_MESSAGE_BYTES)
             .request_only("SCEP answers each HTTP request; the CA pushes nothing")

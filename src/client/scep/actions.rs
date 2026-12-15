@@ -213,12 +213,12 @@ impl Protocol for ScepClientProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
-            .state(DevelopmentState::Experimental)
+            .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("reqwest; pkiMessages as RustCrypto cms types shared with the SCEP server (src/server/scep/message.rs); PKCS#10 and the self-signed signer certificate from rcgen with an RSA key (rsa crate); CertRep signatures verified with ring")
             .llm_control("What to request, poll or fetch, and what to do with the CA's answer")
             .e2e_testing("tests/client/scep: micromdm/scep's scepserver 2.3.0 (Go, independent) answers GetCACaps, GetCACert, PKCSReq and RenewalReq, issuing into its depot and refusing a wrong challenge; a mocked model enrolls and disconnects; CertPoll and GetCert against NetGet's own server")
-            .notes("Experimental until its real-peer suites have run green; they cover GetCACaps, GetCACert, PKCSReq and RenewalReq against micromdm/scep's scepserver; CertPoll and GetCert have been exercised only against NetGet's own server, since scepserver implements neither. Requests are RSA with SHA-256; certificate chains above the CA are not walked; validity periods and revocation are not checked.")
+            .notes("Beta on GetCACaps, GetCACert, PKCSReq and RenewalReq against micromdm/scep's scepserver 2.3.0, in a suite that fails without it; CertPoll and GetCert are outside the rating, exercised only against NetGet's own server, since scepserver implements neither. Requests are RSA with SHA-256; certificate chains above the CA are not walked; validity periods and revocation are not checked.")
             .max_inbound_bytes(crate::server::scep::message::MAX_MESSAGE_BYTES)
             .history(HistoryMode::Last(SESSION_HISTORY_ENTRIES))
             .batching(BatchingMode::Unsupported)

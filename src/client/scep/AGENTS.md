@@ -1,4 +1,4 @@
-# SCEP client (RFC 8894) — Experimental
+# SCEP client (RFC 8894) — Beta
 
 reqwest over HTTP to `<scheme>://<remote><path>` (`path` default `/cgi-bin/pkiclient.exe`;
 micromdm's `scepserver` serves `/scep`). Refuses to start without a remote address. The
@@ -40,8 +40,8 @@ rest are dropped with a status line naming the limit. The command channel serves
 
 ## Maturity
 
-Experimental until `tests/client/scep` has run green; the evidence is written for Beta
-on GetCACaps, GetCACert, PKCSReq and RenewalReq: micromdm/scep 2.3.0 `scepserver`
+Beta on GetCACaps, GetCACert, PKCSReq and RenewalReq (CertPoll and GetCert are outside the
+rating): micromdm/scep 2.3.0 `scepserver`
 (Go, smallstep `pkcs7`) is the peer, and its depot is read to assert what was issued, renewed
 and refused (`tests/client/scep/real_server_test.rs`). CertPoll and GetCert are tested only
 against NetGet's own server (`own_server_test.rs`): scepserver implements neither, and no
