@@ -178,6 +178,7 @@ jobs:
           - mysql_stmt_execute
           - ftp_control
           - smtp_session
+          - telnet_lines
     env:
       TARGET: ${{ matrix.target }}
     steps:

@@ -404,6 +404,8 @@ jobs:
       #   tftp-hpa (tftp)   - tftp (the second client beside curl; smtp, pop3 and ftp use
       #                       curl and python3's stdlib smtplib/poplib/ftplib, already
       #                       present)
+      #   inetutils-telnet  - telnet (GNU inetutils telnet, forced into option negotiation)
+      #   putty-tools       - telnet (PuTTY's plink -telnet; the second, independent client)
       #   tor               - tor_relay
       #   wakeonlan         - wol
       #
@@ -485,6 +487,7 @@ jobs:
             knot-dnsutils ldap-utils mosquitto-clients mysql-client npm openssh-client \
             postgresql-client python3-pip redis-tools sipsak smbclient \
             subversion tftp-hpa tor wakeonlan zabbix-sender gearman-tools \
+            inetutils-telnet putty-tools \
             mosquitto nginx redis-server postgresql mysql-server slapd openssh-server memcached \
             freeradius
 
@@ -695,6 +698,15 @@ jobs:
       # and prost (and etcd-client, tonic over prost, is neither). postgresql::psycopg_client_test
       # is the extended-protocol client independent of pgwire/postgres-types: psycopg 3 over
       # libpq, which `psycopg[binary]` bundles. The import checks name a failed install here.
+      # mysql::connector_python_test is the second client for the MySQL server's prepared
+      # statements, COM_INIT_DB and COM_PING: Oracle's pure-Python protocol code, independent of
+      # mysql_async's mysql_common and of the server's opensrv-mysql.
+      - name: Install the MySQL client library (mysql-connector-python)
+        continue-on-error: true
+        run: |
+          python3 -m pip install --user 'mysql-connector-python==9.*'
+          python3 -c "import mysql.connector; print('mysql-connector', mysql.connector.__version__)"
+
       - name: Install the gRPC and PostgreSQL client libraries (grpcio, psycopg)
         continue-on-error: true
         run: |
@@ -1119,7 +1131,8 @@ jobs:
             maven::e2e_test \
             memcached::real_client_test modbus::real_client_test \
             mongodb::real_client_test mqtt::real_client_test mqtt::qos_real_client_test \
-            mercurial::real_client_test mysql::real_client_test npm::e2e_test nut::real_client_test \
+            mercurial::real_client_test mysql::real_client_test mysql::connector_python_test \
+            npm::e2e_test nut::real_client_test \
             oci_registry::e2e_test ollama::real_client_test openvpn:: \
             postgresql::real_client_test postgresql::psycopg_client_test \
             postgresql::parameters_test postgresql::bounds_test \
@@ -1129,7 +1142,8 @@ jobs:
             smb::real_client_test smtp::real_client_test pop3::real_client_test \
             statsd::real_client_test graphite::real_client_test \
             sqs::real_client_test ssh::real_client_test stun::real_client_test \
-            svn::real_client_test tftp::real_client_test server::ftp::real_client_test \
+            svn::real_client_test telnet::real_client_test tftp::real_client_test \
+            server::ftp::real_client_test \
             torrent_tracker::real_client_test vault::real_client_test webdav::real_client_test \
             websocket::e2e_test \
             wol::real_client_test \

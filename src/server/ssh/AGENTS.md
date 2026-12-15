@@ -8,7 +8,7 @@ SFTP tree contains. Nothing is read from or written to the real filesystem.
 
 **Status**: Beta
 **Port**: 22 (privileged — `privilege_requirement` is `PrivilegedPort(22)`)
-**Feature**: `ssh` (`russh`, `russh-keys`, `russh-sftp`, `ssh2` for testing)
+**Crates**: `russh`, `russh-keys`, `russh-sftp` (no Cargo feature; `ssh2` for testing)
 **Files**: `mod.rs` (accept loop, russh handler, shell), `sftp_handler.rs` (SFTP), `actions.rs`
 
 ### Why Beta
@@ -333,7 +333,8 @@ script-vs-LLM auth routing, and one SFTP round trip) and `tests/server/ssh/llm_f
 (the fail-closed paths: auth, shell command, exec). Nothing in either file is `#[ignore]`d.
 
 …plus `tests/server/ssh/real_client_test.rs`, which drives the real OpenSSH `ssh` binary
-(see "The second client" above), and `tests/server/ssh/connection_bounds_test.rs`.
+(see "The second client" above), `tests/server/ssh/connection_bounds_test.rs`, and
+`tests/server/ssh/hostile_peer_test.rs` (the four bounds in "The crates beneath", below).
 
 `test_sftp_basic_operations` is the one that uses a third-party client end to end: `ssh2`
 (libssh2 bindings) handshakes, authenticates with a password, opens the SFTP subsystem and
@@ -482,3 +483,56 @@ notice goes on the channel (`[netget] input line too long, discarded`) where a u
 and the log carries `decision=fail_closed_oversized_line`.
 
 The check runs before any byte is appended, so the high-water mark is the bound.
+
+## The crates beneath: what a hostile client controls
+
+russh 0.45, russh-keys 0.45 and russh-sftp 2.1 were read for what an SSH *client* decides in
+this server's inbound path (December 2026), rather than trusted. What is bounded in them: the
+transport packet length (256 KiB, checked before the buffer is allocated), padding underflow,
+every string field (length-checked readers), the identification line (256 bytes), curve25519
+and DH public values. Nothing on the inbound path recurses — key blobs are flat, certificates
+are never parsed, SFTP's types have fixed depth — so there is no depth class here.
+
+What was not bounded, and what NetGet now does about it. Each row is driven from the wire by
+`tests/server/ssh/hostile_peer_test.rs` and was checked by removing the bound:
+
+| The peer sends | In the crate | NetGet's bound |
+|---|---|---|
+| `zlib` / `zlib@openssh.com` in its KEXINIT | russh's inflater doubles its buffer while zlib produces (`compression.rs`): one 256 KiB packet of deflated zeros becomes ~260 MB, past every packet bound, after authentication | `preferred.compression` is `none` only, so the server never offers it |
+| CHANNEL_OPEN with maximum packet size 0 | trusted unchecked; `Session::data_noqueue` loops on `min(len, 0)` forever, queueing empty CHANNEL_DATA — one worker pinned and memory growing, from the first echoed keystroke | `channel_open_session` refuses a channel whose writable packet size is 0 (`decision=refused_unwritable_channel`). A zero *window* is refused too; no client opens a session that way |
+| An SFTP length of `FF FF FF FF` | `read_packet` is `vec![0; length]` from the peer's 4 bytes: 4 GiB requested before any payload | `sftp_guard::SftpLengthGuard` reads every length first; one past `MAX_SFTP_PACKET_BYTES` (256 KiB, OpenSSH `sftp-server`'s `SFTP_MAX_MSG_LENGTH`) ends the subsystem with `UnexpectedEof` — the one error russh-sftp's loop stops on; any other it logs and retries forever — and closes the channel (`decision=refused_oversized_sftp_packet`) |
+| A seventh password | `max_auth_attempts` is declared in russh's config and never read: unlimited attempts, one model call each | `MAX_AUTH_ATTEMPTS` (6, OpenSSH's `MaxAuthTries`) counted per connection; past it the handler is not asked and the connection ends (`decision=refused_too_many_auth_attempts`) |
+
+**Still open, each reachable and none fixed in this pass:**
+
+- **Inbound channel data has no flow control.** russh refunds the window on *receipt*
+  (`session.rs`), accepts data past the window ("Ignore extra data"), and copies every
+  CHANNEL_DATA into the channel's unbounded queue. NetGet keeps the `Channel<Msg>` of every
+  session channel in `channels` but drains it only for SFTP, so on a shell or exec channel that
+  queue grows with everything the peer sends. `MAX_SHELL_LINE_BYTES` does not cover it. The fix
+  is to drop the stored `Channel` once a channel is known not to be SFTP; it needs a test that
+  measures the queue, which does not exist.
+- **Panics inside russh, each ending only the attacker's own session** (overflow checks are on in
+  release, `Cargo.toml`): `server/kex.rs:90` asserts the message after KEXINIT is
+  `KEX_ECDH_INIT` — **pre-authentication**, so any peer can trigger it; `WINDOW_ADJUST` past
+  `u32::MAX` (`server/encrypted.rs:708`); a short `pty-req` mode string
+  (`server/encrypted.rs:795`). Not process-fatal (`panic = "abort"` is only the `web` profile),
+  but each is a panic per connection in the log.
+- **No login grace time.** The identification line is capped but the number of lines before it
+  is not, so a peer trickling bytes keeps one of the 256 slots for up to `IDLE_SESSION_TIMEOUT`.
+- **Username and password go into the prompt whole** — up to a packet's worth each.
+- **Refused CHANNEL_OPENs are still inserted into russh's channel map, and channels are
+  uncapped**; `russh_sftp::server::run` spawns an untracked task.
+
+## Maturity: why this is Beta, not Stable
+
+Checked against the six Stable conditions in December 2026.
+
+| Condition | Holds? |
+|---|---|
+| 1. Two independent clients per verb | **No.** Handshake, publickey auth and `exec`: libssh2 and OpenSSH. Password auth and SFTP: libssh2 only (`sftp` and paramiko are installable and undriven). An interactive PTY shell: no client at all. |
+| 2. pcap oracle over success paths | **No.** No SSH test records a session for the oracle; above the handshake the traffic is encrypted, so the oracle can only check the clear-text phase. |
+| 3. Fuzz target with a depth bomb | **No SSH target.** The inbound path does not recurse (see "The crates beneath"), so the depth clause is moot, but nothing fuzzes russh's transport or `sftp_guard`. |
+| 4. Every declared bound tested by removal | **No.** `FIRST_BYTE_READ_TIMEOUT` and the four `hostile_peer_test.rs` bounds are. `IDLE_SESSION_TIMEOUT` (only that it is *not* the first-byte bound), `MAX_CONNECTIONS` and `MAX_SHELL_LINE_BYTES` have no test. That last bound is also off by its newline: the check counts the whole packet, so a line of exactly 64 KiB plus its newline is refused, and after an overflow the line's tail goes to the model as a command. |
+| 5. Both `AGENTS.md` files verified against source | Partly: the bounds, crates and testing sections were. |
+| 6. No `#[ignore]`, no skip gate | Yes. |

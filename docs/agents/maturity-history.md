@@ -18,7 +18,9 @@ python3 scripts/beta_evidence_table.py --check    # counts; exit 1 on a defectiv
 ```
 
 Re-derived 21 November 2026: 11 Stable, 64 Beta, 211 Experimental servers; `kafka` went
-Stable on 13 December 2026 and `ftp` on 14 December 2026, which makes it 13 Stable and 62 Beta.
+Stable on 13 December 2026, and `ftp` and `telnet` (from Experimental) on 14 December 2026,
+which makes it 14 Stable and 62 Beta. Telnet's six-condition table is at the foot of
+`src/server/telnet/AGENTS.md`.
 
 Contents: Stable (who holds it, the coap fuzz target, the six conditions, what the passes
 found, the two-client Betas, the three demotions) · Beta (the October and November
@@ -27,8 +29,8 @@ Incomplete.
 
 ## Stable
 
-**Stable** — **thirteen as of 14 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
-`doh`, `etcd`, `postgresql`, `websocket`, `mqtt`, `kafka` and `ftp`.** Before
+**Stable** — **fourteen as of 14 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
+`doh`, `etcd`, `postgresql`, `websocket`, `mqtt`, `kafka`, `ftp` and `telnet`.** Before
 16 September 2026 there were none, and three protocols had held the rating and lost it, each
 for the same reason: nobody had said what it required, so "Stable" meant whoever set it felt
 good about the code. The bar below is what replaced that, and these eleven are the ones

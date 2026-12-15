@@ -1,5 +1,6 @@
 //! Telnet server implementation
 pub mod actions;
+pub mod wire;
 
 use crate::server::connection::ConnectionId;
 use anyhow::Result;
@@ -34,6 +35,10 @@ fn preview(text: &str, max: usize) -> String {
 }
 
 /// A telnet line longer than this is not a line anyone typed.
+///
+/// Measured on the line's content — without its `\n` and one `\r` before it — so a line of
+/// exactly this many bytes is answered and one byte more is refused, however the reads split
+/// it (`wire::LineDecoder::next`).
 ///
 /// `BufReader::read_line` grows its `String` until a newline arrives, so before this cap
 /// existed an unauthenticated peer could hold the connection open and stream gigabytes with
@@ -133,41 +138,13 @@ const MAX_CONNECTIONS: usize = crate::server::accept_bounded::DEFAULT_MAX_CONNEC
 /// into it. A terminal prints it; no client can mistake it for a prompt or a login success.
 const CONNECTION_CAP_REFUSAL: &[u8] = b"\r\n[netget] too many connections\r\n";
 
-mod iac {
-    pub const IAC: u8 = 255;
-    pub const SE: u8 = 240;
-    pub const SB: u8 = 250;
-    pub const WILL: u8 = 251;
-    pub const DONT: u8 = 254;
-}
-
-/// Where the IAC state machine is between reads.
-///
-/// The whole machine is this one enum plus a buffer capped at [`MAX_LINE_BYTES`], which is
-/// what makes "can option negotiation be driven into unbounded state?" answerable: it cannot.
-/// A subnegotiation that never sends `IAC SE` discards bytes as they arrive rather than
-/// accumulating them, and no arm can panic.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum IacState {
-    /// Ordinary data.
-    Data,
-    /// `IAC` seen; the next byte is the command.
-    Command,
-    /// `IAC WILL/WONT/DO/DONT` seen; the next byte is the option, and is consumed.
-    Option,
-    /// Inside `IAC SB …`; everything is consumed until `IAC SE`.
-    Subnegotiation,
-    /// `IAC` inside a subnegotiation: `SE` ends it, `IAC` is an escaped 0xFF.
-    SubnegotiationIac,
-}
-
 /// What one attempt to read a line produced.
 enum LineRead {
-    /// A line with its terminator stripped, and the wire bytes it consumed.
+    /// A line with its terminator stripped, and the data bytes it consumed.
     Line(Vec<u8>, usize),
     /// The peer hung up with nothing pending.
     Eof,
-    /// [`MAX_LINE_BYTES`] of data arrived with no newline in it.
+    /// A line longer than [`MAX_LINE_BYTES`] arrived, or is arriving.
     TooLong,
     /// Nothing arrived within the caller's deadline.
     TimedOut,
@@ -184,73 +161,27 @@ enum LineRead {
 ///   across the whole line and returns `InvalidData` when that fails. A real client opens by
 ///   sending `IAC DO/WILL …` negotiation, whose bytes are not valid UTF-8, so the first line
 ///   the user typed arrived with that junk in front of it, failed to decode, and the read loop
-///   treated the error as a reason to close. `actions.rs` told the model those bytes "arrive
-///   as part of the first message", which was never what happened — the connection died
-///   instead. Sequences are now removed from the stream and what is left is decoded lossily,
-///   so the client survives and the model sees what was typed.
+///   treated the error as a reason to close. Sequences are now removed from the stream and
+///   what is left is decoded lossily, so the client survives and the model sees what was typed.
 ///
-/// Stripping has to happen on the byte stream *before* lines are split out, not on a line
-/// already cut at a newline: an option byte can itself be `0x0A` (`IAC DO NAOCRD` is
-/// `FF FD 0A`), and a sequence may straddle two reads.
+/// The decoding itself is [`wire::LineDecoder`], which has no I/O so the fuzzer runs it; this
+/// type adds the socket and the read deadline.
 ///
 /// Negotiation is still **not answered**: options are recognised only well enough to be
 /// skipped, so a real client gets no reply to its offers and stays in its default line mode,
 /// which is the mode this server can serve.
 struct TelnetLineReader<R> {
     reader: R,
-    /// Data bytes received and not yet returned as a line.
-    pending: Vec<u8>,
+    decoder: wire::LineDecoder,
     chunk: Vec<u8>,
-    state: IacState,
 }
 
 impl<R: tokio::io::AsyncRead + Unpin> TelnetLineReader<R> {
     fn new(reader: R) -> Self {
         Self {
             reader,
-            pending: Vec::new(),
+            decoder: wire::LineDecoder::new(),
             chunk: vec![0u8; READ_CHUNK_BYTES],
-            state: IacState::Data,
-        }
-    }
-
-    /// Feed raw bytes through the IAC machine, appending only data bytes to `pending`.
-    fn absorb(&mut self, raw: &[u8]) {
-        for &byte in raw {
-            self.state = match self.state {
-                IacState::Data => {
-                    if byte == iac::IAC {
-                        IacState::Command
-                    } else {
-                        self.pending.push(byte);
-                        IacState::Data
-                    }
-                }
-                IacState::Command => match byte {
-                    // `IAC IAC` is a literal 0xFF in the data stream.
-                    iac::IAC => {
-                        self.pending.push(iac::IAC);
-                        IacState::Data
-                    }
-                    iac::SB => IacState::Subnegotiation,
-                    iac::WILL..=iac::DONT => IacState::Option,
-                    // Every other command (NOP, DM, BRK, AYT, GA …) is two bytes in total.
-                    _ => IacState::Data,
-                },
-                IacState::Option => IacState::Data,
-                IacState::Subnegotiation => {
-                    if byte == iac::IAC {
-                        IacState::SubnegotiationIac
-                    } else {
-                        IacState::Subnegotiation
-                    }
-                }
-                IacState::SubnegotiationIac => match byte {
-                    iac::SE => IacState::Data,
-                    // Anything else, including an escaped 0xFF, is still payload we discard.
-                    _ => IacState::Subnegotiation,
-                },
-            };
         }
     }
 
@@ -264,26 +195,18 @@ impl<R: tokio::io::AsyncRead + Unpin> TelnetLineReader<R> {
         use tokio::io::AsyncReadExt;
         let mut lines = Vec::new();
         while lines.len() < max {
-            if let Some(idx) = self.pending.iter().position(|b| *b == b'\n') {
-                let mut line: Vec<u8> = self.pending.drain(..=idx).collect();
-                let consumed = line.len();
-                line.pop();
-                if line.last() == Some(&b'\r') {
-                    line.pop();
+            match self.decoder.next() {
+                wire::Next::Line { line, consumed } => {
+                    lines.push((line, consumed));
+                    continue;
                 }
-                lines.push((line, consumed));
-                continue;
-            }
-            if self.pending.len() > MAX_LINE_BYTES {
-                break;
+                wire::Next::TooLong => break,
+                wire::Next::NeedMore => {}
             }
             // A zero deadline polls the read once: whatever the kernel already holds, nothing
             // that would mean waiting.
             match tokio::time::timeout(Duration::ZERO, self.reader.read(&mut self.chunk)).await {
-                Ok(Ok(n)) if n > 0 => {
-                    let raw = self.chunk[..n].to_vec();
-                    self.absorb(&raw);
-                }
+                Ok(Ok(n)) if n > 0 => self.decoder.absorb(&self.chunk[..n]),
                 _ => break,
             }
         }
@@ -295,42 +218,27 @@ impl<R: tokio::io::AsyncRead + Unpin> TelnetLineReader<R> {
     async fn next_line(&mut self, bound: Duration) -> LineRead {
         use tokio::io::AsyncReadExt;
         loop {
-            if let Some(idx) = self.pending.iter().position(|b| *b == b'\n') {
-                let mut line: Vec<u8> = self.pending.drain(..=idx).collect();
-                let consumed = line.len();
-                line.pop();
-                if line.last() == Some(&b'\r') {
-                    line.pop();
-                }
-                return LineRead::Line(line, consumed);
+            match self.decoder.next() {
+                wire::Next::Line { line, consumed } => return LineRead::Line(line, consumed),
+                wire::Next::TooLong => return LineRead::TooLong,
+                wire::Next::NeedMore => {}
             }
-            if self.pending.len() > MAX_LINE_BYTES {
-                return LineRead::TooLong;
-            }
-
             let read = match tokio::time::timeout(bound, self.reader.read(&mut self.chunk)).await {
                 Err(_) => return LineRead::TimedOut,
                 Ok(read) => read,
             };
-            let n = match read {
+            match read {
+                // A final line with no terminator: answer it rather than discarding what the
+                // peer said on its way out.
                 Ok(0) => {
-                    if self.pending.is_empty() {
-                        return LineRead::Eof;
+                    return match self.decoder.finish() {
+                        Some((line, consumed)) => LineRead::Line(line, consumed),
+                        None => LineRead::Eof,
                     }
-                    // A final line with no terminator: answer it rather than discarding what
-                    // the peer said on its way out.
-                    let mut line = std::mem::take(&mut self.pending);
-                    let consumed = line.len();
-                    if line.last() == Some(&b'\r') {
-                        line.pop();
-                    }
-                    return LineRead::Line(line, consumed);
                 }
-                Ok(n) => n,
+                Ok(n) => self.decoder.absorb(&self.chunk[..n]),
                 Err(e) => return LineRead::Failed(e),
-            };
-            let raw = self.chunk[..n].to_vec();
-            self.absorb(&raw);
+            }
         }
     }
 }
@@ -613,8 +521,8 @@ impl TelnetServer {
                                         // never confused with a backend failure.
                                         log.warn(format!(
                                             "Telnet line from {} (connection {}) \
-                                             decision=refused_line_too_long: more than {} bytes \
-                                             with no newline; closing",
+                                             decision=refused_line_too_long: a line of more \
+                                             than {} bytes; closing",
                                             remote_addr, connection_id, MAX_LINE_BYTES
                                         ));
                                         use tokio::io::AsyncWriteExt;
