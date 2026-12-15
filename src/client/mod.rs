@@ -728,6 +728,8 @@ pub mod gtp;
 pub mod guacamole;
 pub mod hls;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod icecast;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod inetd;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ipmi;
@@ -759,6 +761,8 @@ pub mod mbus;
 pub mod milter;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod minecraft;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mpd;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod msgpack_rpc;
 #[cfg(not(target_arch = "wasm32"))]

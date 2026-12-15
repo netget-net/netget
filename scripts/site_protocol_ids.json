@@ -563,5 +563,10 @@
  "server::wsdiscovery::actions::WsDiscoveryProtocol": "wsdiscovery",
  "server::zenoh::actions::ZenohProtocol": "zenoh",
  "server::zeromq::actions::ZeromqProtocol": "zeromq",
- "server::zipkin::actions::ZipkinProtocol": "zipkin"
+ "server::zipkin::actions::ZipkinProtocol": "zipkin",
+ "server::mpd::actions::MpdProtocol": "mpd",
+ "client::mpd::actions::MpdClientProtocol": "mpd",
+ "server::icecast::actions::IcecastProtocol": "icecast",
+ "client::icecast::actions::IcecastClientProtocol": "icecast",
+ "server::chromecast::actions::ChromecastProtocol": "chromecast"
 }

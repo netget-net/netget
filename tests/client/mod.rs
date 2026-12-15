@@ -254,6 +254,7 @@ pub mod gre;
 pub mod gtp;
 pub mod guacamole;
 pub mod hls;
+pub mod icecast;
 pub mod inetd;
 pub mod ipmi;
 pub mod jmap;
@@ -270,6 +271,7 @@ pub mod matrix;
 pub mod mbus;
 pub mod milter;
 pub mod minecraft;
+pub mod mpd;
 pub mod msgpack_rpc;
 pub mod nat_pmp;
 #[cfg(unix)]

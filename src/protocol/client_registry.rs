@@ -636,6 +636,14 @@ impl ClientRegistry {
         ));
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
+            crate::client::icecast::actions::IcecastClientProtocol::new(),
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::mpd::actions::MpdClientProtocol::new(),
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
             crate::client::ninep::actions::NinepClientProtocol::new(),
         ));
         #[cfg(not(target_arch = "wasm32"))]
@@ -1438,6 +1446,8 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("RCON", "a native build (not the browser)"),
     ("A2S", "a native build (not the browser)"),
     ("Minecraft", "a native build (not the browser)"),
+    ("Icecast", "a native build (not the browser)"),
+    ("MPD", "a native build (not the browser)"),
     ("9P", "a native build (not the browser)"),
     ("ZeroMQ", "a native build (not the browser)"),
     ("SMPP", "a native build (not the browser)"),
