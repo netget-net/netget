@@ -808,6 +808,8 @@ try {
     // Type into its focused client_id field, fill the optional secret, then use the
     // form's keyboard Apply button. This exercises the UI, not a test-only parameter API.
     async function credentialPair(serverId, protocol) {
+        // "OpenID Connect" and `openidconnect` are one protocol: compare letters and digits only.
+        const key = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
         const before = new Set();
         let listed = false;
         netget.clients((json) => { JSON.parse(json).forEach((c) => before.add(c.id)); listed = true; });
@@ -826,7 +828,7 @@ try {
         netget.key(JSON.stringify({ key: 'Enter' }));
         let created = null;
         await waitFor(() => {
-            netget.clients((json) => { created = JSON.parse(json).find((c) => !before.has(c.id) && c.protocol.toLowerCase() === protocol && c.status === 'Connected') || created; });
+            netget.clients((json) => { created = JSON.parse(json).find((c) => !before.has(c.id) && key(c.protocol) === key(protocol) && c.status === 'Connected') || created; });
             return created !== null;
         }, `the configured ${protocol} client to connect`, 20000);
         // Creation must finish and dismiss its modal, including OIDC's initial discovery.
