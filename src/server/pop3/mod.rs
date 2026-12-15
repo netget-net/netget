@@ -1218,7 +1218,6 @@ impl Pop3Session {
 }
 
 /// What a command (or the greeting) gets when the handler answered it with nothing usable.
-#[cfg(not(target_arch = "wasm32"))]
 const UNANSWERED_REPLY: &[u8] = b"-ERR netget: no response was produced\r\n";
 
 /// The `-ERR` line to write when the LLM backend fails, RFC 2449 extended response code

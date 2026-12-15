@@ -351,6 +351,7 @@ impl ServerRegistry {
 
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::kmip::actions::KmipProtocol::new()));
+        #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::scep::actions::ScepProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]

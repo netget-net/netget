@@ -414,20 +414,6 @@ fn prepare_ready_file(args: &Args) -> Result<()> {
     }
 }
 
-/// Connect a client in non-interactive mode (`--client <PROTOCOL> --connect <ADDR>`)
-///
-/// The deterministic counterpart to the `open_client` LLM action: starting a
-/// client from a shell or a test used to require a model round-trip just to
-/// decide to do the thing the caller already asked for. This routes straight to
-/// `client_startup::start_client_from_action`, the same function the MCP
-/// `start_client` tool and the actions-JSON loader use.
-///
-/// Model selection deliberately mirrors `run_with_actions`: no
-/// `select_or_validate_model()` call, so a client
-/// whose behaviour is fully described by `--client-handlers` connects and runs
-/// without an LLM backend being reachable at all. A model is still configured
-/// when one was requested, for clients that fall back to the `instruction`.
-#[cfg(not(target_arch = "wasm32"))]
 /// The canonical name of the server protocol `--server <name>` names, resolved exactly as
 /// MCP's `start_server` resolves its `protocol` (`ServerRegistry::resolve_name`): the canonical
 /// name in any case or `-`/`_` spelling, or a stack name or declared keyword that belongs to one
@@ -451,6 +437,20 @@ pub fn resolve_client_name(protocol: &str) -> Result<String> {
         .map_err(|e| anyhow::anyhow!("{e}\n   (see --client-list)"))
 }
 
+/// Connect a client in non-interactive mode (`--client <PROTOCOL> --connect <ADDR>`)
+///
+/// The deterministic counterpart to the `open_client` LLM action: starting a
+/// client from a shell or a test used to require a model round-trip just to
+/// decide to do the thing the caller already asked for. This routes straight to
+/// `client_startup::start_client_from_action`, the same function the MCP
+/// `start_client` tool and the actions-JSON loader use.
+///
+/// Model selection deliberately mirrors `run_with_actions`: no
+/// `select_or_validate_model()` call, so a client
+/// whose behaviour is fully described by `--client-handlers` connects and runs
+/// without an LLM backend being reachable at all. A model is still configured
+/// when one was requested, for clients that fall back to the `instruction`.
+#[cfg(not(target_arch = "wasm32"))]
 async fn run_client(protocol: &str, args: &Args) -> Result<()> {
     use std::sync::Arc;
     use std::time::Duration;
