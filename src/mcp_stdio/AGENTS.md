@@ -114,6 +114,7 @@ OllamaClient (3 backends)
 | `get_access_log` | Full request + response for one entry by id | `AppState::get_access_log()` |
 | `list_local_listeners` | The host's listening TCP / bound UDP sockets with pid and process, this NetGet's servers named (native only) | `mcp_stdio::local_listeners` (`listeners` crate) |
 | `export_rules` | Turn an instance's model-authored answers into `event_handlers`; optionally apply them and/or write a `.netget` file — see below | `llm::rule_export::export_rules()` |
+| `synthesize_script` | Have the model write one script handler reproducing a server's recorded model answers; installed or saved only if it agrees with every one — see below | `llm::script_synthesis::synthesize_script()` |
 | `stop_all` | Stop all servers | Iterate + remove all |
 | `get_next_llm_request` | (agent mode) Fetch next queued LLM request; optional long-poll | `LlmRequestQueue::wait_and_claim()` |
 | `answer_llm_request` | (agent mode) Answer a queued request with action JSON | `LlmRequestQueue::answer()` |
@@ -426,12 +427,13 @@ setting.
 ## Reusing the model's answers (`export_rules`, memoisation)
 
 Both features live in `src/llm/answer_reuse.rs` (shared) and `src/llm/rule_export.rs`, and
-both read `AccessLogEntry::answered_by` — `"model"`, `"cache"` or `"rule"` — which
+both read `AccessLogEntry::answered_by` — `"model"`, `"cache"`, `"rule"` or `"upstream"` — which
 the shared paths (`action_helper::call_llm`, `llm_budget::call_llm_for_client`) record.
 Entries a protocol logs itself carry none and are ignored by both.
 
 **`export_rules { server_id | client_id, apply?, fallback?, save_to? }`** derives static rules
-from the instance's `model`/`cache` entries ("record with the model, replay without it"):
+from the instance's `model`/`cache`/`upstream` entries ("record with the model, or with a real
+server, replay without it"):
 
 - per event type, the fewest event fields that explain why the answers differ become each
   rule's `match` (an HTTP method + path, a DNS name), plus every other field that was constant
@@ -449,7 +451,11 @@ from the instance's `model`/`cache` entries ("record with the model, replay with
   failed, carried credentials, answered a batch, or also wrote memory/tasks/logs are listed as
   skipped;
 - the returned table is the derived rules, then the instance's other rules, then the fallback:
-  `keep` (default — the instance's own `*` rule), `llm`, or `manual`. `apply: true` hot-applies
+  `keep` (default — the instance's own `*` rule), `llm`, `manual`, or `fail` (a `*` static rule
+  with `faults: {fail: "unavailable"}`: anything unrecorded gets the protocol's fail-closed
+  reply and no model is asked). The instance's `upstream` rules are never part of the table —
+  the recording is meant to outlive the real server — and the summary counts them as left
+  out. `apply: true` hot-applies
   it through `management::update_server`/`update_client`; `save_to` writes the instance with that
   table as a `.netget` file (`save_load::save_with_handlers`) that `--load` replays.
 
@@ -468,6 +474,30 @@ never stored or replayed. With `history` on, answers are per connection unless
 
 Tests: `tests/answer_reuse_test.rs` (HTTP and DNS record → export → apply → replay with zero
 model calls, the `.netget` round trip, memoisation hits/expiry/failures/connection scope).
+
+**Recording a real server (`upstream` rules).** `{"type":"upstream","address":"host:port",
+"timeout_secs":10}` hands an event to a real server of the same protocol through
+`Server::forward_to_upstream` (`src/llm/upstream.rs` is the shared half; each protocol's
+`upstream.rs` translates the real answer into its own actions, exactly or not at all). Only
+servers whose `Server::upstream_event_types()` is non-empty accept the rule — HTTP
+(`http_request`) and Redis (`redis_command`) today; `parse_event_handlers_for` refuses it
+elsewhere, on a client, and for an event the protocol does not forward. A failed or
+untranslatable forward is `decision=fail_closed_upstream` and records nothing. Adding a
+protocol is implementing those two trait methods; shared code does not change. Tests:
+`tests/record_replay_test.rs` (real `redis-server` and Python `http.server`, required, not
+skipped), `tests/record_replay_cli_test.rs`.
+
+**`synthesize_script { server_id, language?, attempts?, apply?, save_to? }`**
+(`src/llm/script_synthesis.rs`) asks the model for one Python or JavaScript script handler that
+reproduces the server's recorded `model`/`cache` answers (the same skip rules as
+`export_rules`), runs it on every recorded exchange — at most 200, the ones left out of the
+prompt included — and compares the actions exactly. A disagreeing script is sent back with
+the differences, up to `attempts` (default 2, max 4) model calls. Only a script agreeing with
+every exchange is installable: `apply` installs it (existing deterministic rules, then one
+script rule per recorded event type, then the rest) and `save_to` writes the `.netget`;
+otherwise the tool returns an error result with the report and the last script, and nothing
+changes. Validation runs without a connection and with the instance's current memory. Tests:
+`tests/script_synthesis_test.rs`.
 
 ## Fault injection (`faults` on a rule)
 

@@ -350,6 +350,7 @@ impl RtpServer {
             EventHandlerType::Script { .. } => Some("script"),
             EventHandlerType::Static { .. } => Some("static"),
             EventHandlerType::Manual { .. } => Some("manual"),
+            EventHandlerType::Upstream { .. } => Some("upstream"),
             EventHandlerType::Llm { .. } => Some("llm"),
         }
     }

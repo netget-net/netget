@@ -372,6 +372,23 @@ async fn try_execute_event_handler_inner(
             )
             .await
         }
+
+        // A real server answers; its answer is executed as given and recorded as its own.
+        EventHandlerType::Upstream {
+            address,
+            timeout_secs,
+        } => crate::llm::upstream::answer_from_upstream(
+            state,
+            server_id,
+            connection_id,
+            event_type_id,
+            &crate::llm::upstream::UpstreamTarget::new(address.clone(), *timeout_secs),
+            event_data.as_ref(),
+            protocol,
+            hold,
+        )
+        .await
+        .map(EventHandlerResult::Handled),
     }?;
 
     match &mut outcome {
@@ -737,6 +754,12 @@ async fn dispatch_client_handler(
                     })?;
             Ok(ClientEventHandlerResult::Handled { actions })
         }
+
+        // Refused when a client's rules are parsed; one built some other way fails closed.
+        EventHandlerType::Upstream { .. } => anyhow::bail!(
+            "an upstream rule answers server events only; client event '{event_type_id}' has \
+             no real server to stand in for"
+        ),
     }
 }
 

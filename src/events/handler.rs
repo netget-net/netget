@@ -1927,6 +1927,41 @@ impl EventHandler {
                     };
                     EventHandlerType::manual(timeout_secs)
                 }
+                // A real server of the same protocol answers: a recording proxy.
+                "upstream" => {
+                    if let Some(object) = handler_type_json.as_object() {
+                        if let Some(unknown) = object.keys().find(|key| {
+                            !matches!(key.as_str(), "type" | "address" | "timeout_secs")
+                        }) {
+                            anyhow::bail!(
+                                "Unknown key '{}' in an upstream handler; it has `address` \
+                                 (the real server's host:port) and optional `timeout_secs`",
+                                unknown
+                            );
+                        }
+                    }
+                    let address = handler_type_json
+                        .get("address")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "Missing 'address' for upstream handler: the real server's \
+                                 host:port, e.g. \"127.0.0.1:6379\""
+                            )
+                        })?;
+                    let timeout_secs = match handler_type_json.get("timeout_secs") {
+                        None => crate::llm::upstream::DEFAULT_UPSTREAM_TIMEOUT_SECS,
+                        Some(v) => v.as_u64().ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "'timeout_secs' for an upstream handler must be a positive \
+                                 integer number of seconds"
+                            )
+                        })?,
+                    };
+                    crate::llm::upstream::validate_upstream(address, timeout_secs)?;
+                    validate_upstream_owner(&event_pattern, owner)?;
+                    EventHandlerType::upstream(address, timeout_secs)
+                }
                 _ => anyhow::bail!("Unknown handler type: {}", handler_type_str),
             };
 
@@ -2855,6 +2890,92 @@ pub enum HandlerOwner<'a> {
     Server(&'a str),
     /// A client of this protocol (any name the client registry resolves).
     Client(&'a str),
+}
+
+/// The servers that can record a real server through an `upstream` rule, with the events each
+/// forwards (`Server::upstream_event_types`).
+pub fn upstream_protocols() -> Vec<(String, Vec<&'static str>)> {
+    let mut names: Vec<(String, Vec<&'static str>)> = crate::protocol::server_registry::registry()
+        .all_protocols()
+        .into_iter()
+        .filter(|(_, protocol)| !protocol.upstream_event_types().is_empty())
+        .map(|(name, protocol)| {
+            (
+                name.to_ascii_lowercase(),
+                protocol.upstream_event_types().to_vec(),
+            )
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Refuse an `upstream` rule anywhere it could not forward: on a client, on a server whose
+/// protocol records no real server, or naming an event its protocol does not forward. A `*`
+/// rule is accepted where the protocol forwards anything; an event it cannot forward then fails
+/// closed at dispatch, naming the event.
+fn validate_upstream_owner(
+    pattern: &crate::scripting::EventPattern,
+    owner: Option<HandlerOwner<'_>>,
+) -> Result<()> {
+    let supported = || {
+        let names: Vec<String> = upstream_protocols()
+            .into_iter()
+            .map(|(name, events)| format!("{name} ({})", events.join(", ")))
+            .collect();
+        if names.is_empty() {
+            "no server in this build".to_string()
+        } else {
+            names.join("; ")
+        }
+    };
+    match owner {
+        Some(HandlerOwner::Server(protocol_name)) => {
+            let protocol = crate::protocol::server_registry::registry()
+                .resolve(protocol_name)
+                .ok();
+            let Some(protocol) = protocol else {
+                anyhow::bail!(
+                    "Invalid event handler for {}: no server protocol '{}' to forward for",
+                    describe_pattern(pattern),
+                    protocol_name
+                );
+            };
+            let event_type = match pattern {
+                crate::scripting::EventPattern::Specific(id) => Some(id.as_str()),
+                crate::scripting::EventPattern::Wildcard => None,
+            };
+            if crate::llm::upstream::forwards(protocol.as_ref(), event_type) {
+                return Ok(());
+            }
+            let forwards = protocol.upstream_event_types();
+            if forwards.is_empty() {
+                anyhow::bail!(
+                    "Invalid event handler for {}: the {} server cannot record a real server \
+                     (an upstream rule needs a protocol that translates the real server's \
+                     answers into its actions). Supported: {}.",
+                    describe_pattern(pattern),
+                    protocol_name.to_ascii_lowercase(),
+                    supported()
+                )
+            }
+            anyhow::bail!(
+                "Invalid event handler for {}: the {} server forwards only {} to a real server",
+                describe_pattern(pattern),
+                protocol_name.to_ascii_lowercase(),
+                forwards.join(", ")
+            )
+        }
+        Some(HandlerOwner::Client(_)) => anyhow::bail!(
+            "Invalid event handler for {}: an upstream rule answers a server's events with a \
+             real server's answers; a client has no peer to stand in for. Supported servers: {}.",
+            describe_pattern(pattern),
+            supported()
+        ),
+        // No owner: the instance is not known yet; the start/update path checks again.
+        None => Ok(()),
+    }
 }
 
 /// The servers a rule's transport faults can act on: those that declare

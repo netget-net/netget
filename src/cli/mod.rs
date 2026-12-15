@@ -216,6 +216,12 @@ pub async fn run() -> Result<()> {
             "--ready-file applies to a non-interactive run (--load, --server, --client or a \
              prompt); the interactive dashboard never writes it"
         );
+    } else if args.export_rules.is_some() || args.synthesize_script.is_some() {
+        anyhow::bail!(
+            "--export-rules and --synthesize-script apply to a non-interactive server run \
+             (--load, --server or a prompt); in the dashboard use \"rules from model answers\", \
+             over MCP export_rules / synthesize_script"
+        );
     } else if args.is_interactive() {
         // Interactive TUI mode - no prompt and terminal is available
         debug!("Entering interactive TUI mode");
@@ -372,6 +378,14 @@ pub async fn run() -> Result<()> {
 /// the flag rather than leave a fixture waiting on a file that cannot appear.
 #[cfg(not(target_arch = "wasm32"))]
 fn prepare_ready_file(args: &Args) -> Result<()> {
+    if (args.export_rules.is_some() || args.synthesize_script.is_some())
+        && (args.mcp_stdio || args.mcp_http.is_some())
+    {
+        anyhow::bail!(
+            "--export-rules and --synthesize-script apply to a non-interactive server run; over \
+             MCP use the export_rules and synthesize_script tools"
+        );
+    }
     let Some(path) = &args.ready_file else {
         return Ok(());
     };

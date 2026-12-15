@@ -129,6 +129,13 @@ fn describe_handler_type(handler: &EventHandlerType) -> String {
         EventHandlerType::Manual { timeout_secs } => {
             format!("manual (you answer via answer_intercept; fails closed after {timeout_secs}s)")
         }
+        EventHandlerType::Upstream {
+            address,
+            timeout_secs,
+        } => format!(
+            "upstream: the real server at {address} answers (recorded as \"upstream\"; fails \
+             closed after {timeout_secs}s)"
+        ),
     }
 }
 

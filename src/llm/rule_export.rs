@@ -2,7 +2,10 @@
 //! into `event_handlers`.
 //!
 //! Every event the shared model path answers is recorded in the access log with
-//! `answered_by: "model"` (or `"cache"` for a memoised replay of a model answer). Grouped by
+//! `answered_by: "model"` (or `"cache"` for a memoised replay of a model answer), and every
+//! event a real server answered through an `upstream` rule with `answered_by: "upstream"`
+//! (`crate::llm::upstream`), so a recording of a real server is exported exactly as a
+//! recording of the model is. Grouped by
 //! event type, those answers are usually a function of a few event fields — an HTTP server's
 //! of the method and path, a DNS server's of the name and type — plus per-request ids the
 //! answer echoes. [`derive_rules`] finds that function where the recording shows one and
@@ -66,6 +69,10 @@ pub enum Fallback {
     Llm,
     /// `*` → manual: anything no rule matches waits for a person at the dashboard.
     Manual,
+    /// `*` → the protocol's own fail-closed reply (a `fail` fault): anything no rule matches
+    /// is refused at once, with no model and no person — a replay that answers only what was
+    /// recorded.
+    Fail,
 }
 
 impl Fallback {
@@ -74,8 +81,10 @@ impl Fallback {
             "" | "keep" => Ok(Fallback::Keep),
             "llm" | "model" => Ok(Fallback::Llm),
             "manual" => Ok(Fallback::Manual),
+            "fail" | "refuse" => Ok(Fallback::Fail),
             other => anyhow::bail!(
-                "unknown fallback '{other}': use \"keep\" (the instance's own), \"llm\" or \"manual\""
+                "unknown fallback '{other}': use \"keep\" (the instance's own), \"llm\", \
+                 \"manual\" or \"fail\""
             ),
         }
     }
@@ -104,8 +113,11 @@ pub struct Undetermined {
 /// What [`derive_rules`] found in a recording.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct DerivedRules {
-    /// Model-authored answers read (model and memoised replays of the model).
+    /// Recorded answers read: the model's, memoised replays of the model's, and a real
+    /// server's through an `upstream` rule.
     pub recorded_answers: usize,
+    /// How many of `recorded_answers` a real server gave (`answered_by: "upstream"`).
+    pub from_upstream: usize,
     /// The rules, as `event_handlers` entries, most specific event types first in the order
     /// they were first seen.
     pub rules: Vec<Value>,
@@ -122,9 +134,11 @@ pub struct RuleExport {
     #[serde(flatten)]
     pub derived: DerivedRules,
     /// The derived rules, then the instance's existing rules (less any the derivation
-    /// reproduced), then the fallback.
+    /// reproduced, and less its `upstream` rules), then the fallback.
     pub event_handlers: Vec<Value>,
     pub fallback: Fallback,
+    /// The instance's `upstream` rules, left out of the table: a replay never forwards.
+    pub dropped_upstream_rules: usize,
 }
 
 struct Sample {
@@ -144,10 +158,16 @@ pub fn derive_rules(entries: &[AccessLogEntry]) -> DerivedRules {
 
     for entry in entries {
         let by = entry.answered_by.as_deref();
-        if by != Some(answered_by::MODEL) && by != Some(answered_by::CACHE) {
+        if by != Some(answered_by::MODEL)
+            && by != Some(answered_by::CACHE)
+            && by != Some(answered_by::UPSTREAM)
+        {
             continue;
         }
         out.recorded_answers += 1;
+        if by == Some(answered_by::UPSTREAM) {
+            out.from_upstream += 1;
+        }
         if let Some(reason) = skip_reason(entry) {
             *skipped
                 .entry((entry.event_type.clone(), reason.to_string()))
@@ -192,7 +212,9 @@ pub fn derive_rules(entries: &[AccessLogEntry]) -> DerivedRules {
     out
 }
 
-fn skip_reason(entry: &AccessLogEntry) -> Option<&'static str> {
+/// Why a recorded answer cannot become a rule (or be replayed for a synthesised script), or
+/// `None` when it can.
+pub(crate) fn skip_reason(entry: &AccessLogEntry) -> Option<&'static str> {
     let types: Vec<&str> = entry
         .response
         .iter()
@@ -564,7 +586,13 @@ pub async fn export_rules(
 
     let mut table = derived.rules.clone();
     let mut own_fallback: Option<Value> = None;
+    let mut dropped_upstream_rules = 0;
     for handler in existing.map(|c| c.handlers).unwrap_or_default() {
+        // A recording proxy's own rules: the replay answers from the recording instead.
+        if matches!(handler.handler, EventHandlerType::Upstream { .. }) {
+            dropped_upstream_rules += 1;
+            continue;
+        }
         let value = serde_json::to_value(&handler)?;
         if matches!(handler.event_pattern, EventPattern::Wildcard) && handler.data_match.is_none() {
             own_fallback.get_or_insert(value);
@@ -579,6 +607,7 @@ pub async fn export_rules(
             "event_pattern": "*",
             "handler": {"type": "manual"},
         })),
+        Fallback::Fail => table.push(fail_closed_fallback()),
     }
 
     Ok(RuleExport {
@@ -587,6 +616,18 @@ pub async fn export_rules(
         derived,
         event_handlers: table,
         fallback,
+        dropped_upstream_rules,
+    })
+}
+
+/// The `*` rule [`Fallback::Fail`] appends: answer with nothing, after a `fail` fault that
+/// always fires, so the handler never runs and the protocol answers with its own fail-closed
+/// reply (`crate::faults`).
+pub fn fail_closed_fallback() -> Value {
+    json!({
+        "event_pattern": "*",
+        "handler": {"type": "static", "actions": []},
+        "faults": {"fail": "unavailable"},
     })
 }
 
@@ -630,13 +671,26 @@ pub async fn apply_export(
 /// A plain-text account of an export, for the MCP tool and the dashboard.
 pub fn describe_export(export: &RuleExport) -> String {
     let derived = &export.derived;
-    let mut out = format!(
-        "{} ({}): {} model-authored answer(s) recorded; {} rule(s) derived.\n",
-        export.instance,
-        export.protocol,
-        derived.recorded_answers,
-        derived.rules.len()
-    );
+    let mut out = if derived.from_upstream > 0 {
+        format!(
+            "{} ({}): {} recorded answer(s) ({} from a real server, {} from the model); {} \
+             rule(s) derived.\n",
+            export.instance,
+            export.protocol,
+            derived.recorded_answers,
+            derived.from_upstream,
+            derived.recorded_answers - derived.from_upstream,
+            derived.rules.len()
+        )
+    } else {
+        format!(
+            "{} ({}): {} model-authored answer(s) recorded; {} rule(s) derived.\n",
+            export.instance,
+            export.protocol,
+            derived.recorded_answers,
+            derived.rules.len()
+        )
+    };
     for rule in &derived.rules {
         let handler: Option<crate::scripting::EventHandler> =
             serde_json::from_value(rule.clone()).ok();
@@ -681,7 +735,15 @@ pub fn describe_export(export: &RuleExport) -> String {
             Fallback::Keep => "the instance's own",
             Fallback::Llm => "the model",
             Fallback::Manual => "manual (a person answers at the dashboard)",
+            Fallback::Fail => "fail closed (the protocol's own refusal, no model)",
         }
     ));
+    if export.dropped_upstream_rules > 0 {
+        out.push_str(&format!(
+            "Left out: {} upstream rule(s); the table answers from the recording and never \
+             forwards.\n",
+            export.dropped_upstream_rules
+        ));
+    }
     out
 }

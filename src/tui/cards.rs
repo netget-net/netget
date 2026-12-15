@@ -755,6 +755,11 @@ fn rule_rows(instance: InstanceRef<'_>, state: &CardState, rows: &mut Vec<Row>) 
                     Tone::Warn,
                     format!("you answer · {timeout_secs}s"),
                 ),
+                EventHandlerType::Upstream { address, .. } => (
+                    "UPSTREAM",
+                    Tone::Good,
+                    format!("real server {address} · recorded"),
+                ),
             };
             let mut row = Row::new(Some(key), 2);
             row.spans = vec![

@@ -276,6 +276,20 @@ with `--llm-queue-timeout` and `--llm-max-queued` bounding the wait. Do **not** 
 about this from `--ollama-lock` — that flag is accepted and inert, and its plumbing was
 deleted. Keep-alive avoids repeated TCP handshakes. Everything is buffered in memory.
 
+## Recording a real server (`upstream.rs`)
+
+`Server::upstream_event_types()` returns `http_request`, so an `upstream` rule may forward it to
+a real HTTP server (`src/llm/upstream.rs`, user guide `docs/guides/RECORD_AND_REPLAY.md`).
+`upstream.rs` replays the request with one process-wide `reqwest` client (no redirects
+followed, no proxy, `Accept-Encoding: identity`; hop-by-hop, `Host` and `Content-Length`
+request headers dropped) and turns the answer into one `send_http_response {status, headers,
+body}`. It refuses, so the request fails closed and nothing is recorded: a request whose
+`body_is_binary`, a response body over `MAX_REQUEST_BODY_BYTES` or not UTF-8, and a response
+setting `Set-Cookie` more than once. Other repeated response headers are folded with `, `;
+`Date`, `Content-Length` and hop-by-hop response headers are not recorded. Tests:
+`tests/record_replay_test.rs`, `tests/record_replay_cli_test.rs` (Python's `http.server` as
+the real server).
+
 ## Not implemented
 
 WebSocket upgrade · streaming/chunked responses · request-body streaming ·

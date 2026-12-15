@@ -216,6 +216,10 @@ pub struct StartServerParams {
     ///   - {"type":"llm","instruction":"..."} — fall back to the LLM (reasoning).
     ///   - {"type":"manual","timeout_secs":300} — park the event for YOU: list_intercepts
     ///     shows it, answer_intercept answers it; unanswered, it fails closed at the timeout.
+    ///   - {"type":"upstream","address":"127.0.0.1:6379","timeout_secs":10} — a real server
+    ///     of the same protocol answers (a recording proxy; http and redis): the answer is
+    ///     logged answered_by "upstream", and export_rules turns the recording into static
+    ///     rules that replay it with no model and no upstream.
     ///
     /// FAULT INJECTION: a rule may also carry "faults" to make the server misbehave on
     /// purpose, whoever answers the event (static, script, manual or the model via an llm
@@ -506,11 +510,34 @@ pub struct ExportRulesParams {
     #[serde(default)]
     pub apply: bool,
     /// What answers events no derived rule matches: "keep" (default: the instance's own
-    /// `*` rule, if any), "llm" (the model), or "manual" (a person at the dashboard).
+    /// `*` rule, if any, unless it is an upstream rule), "llm" (the model), "manual" (a person
+    /// at the dashboard), or "fail" (the protocol's own fail-closed reply, no model at all).
     #[serde(default)]
     pub fallback: Option<String>,
     /// Also write the instance, with the resulting table as its event_handlers, to this
     /// `.netget` file; `netget --load <file>` then replays the traffic without a model.
+    #[serde(default)]
+    pub save_to: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SynthesizeScriptParams {
+    /// The server whose recorded model answers the script must reproduce.
+    #[serde(deserialize_with = "deserialize_u32_flexible")]
+    pub server_id: u32,
+    /// "python" (default) or "javascript".
+    #[serde(default)]
+    pub language: Option<String>,
+    /// How many scripts the model may write, each checked and the next told what disagreed:
+    /// 1 to 4, default 2. Each is one model call.
+    #[serde(default)]
+    pub attempts: Option<u64>,
+    /// Install the script on the running server (connections preserved) — only when it agrees
+    /// with every recorded answer.
+    #[serde(default)]
+    pub apply: bool,
+    /// Also write the server, with the script installed, to this `.netget` file — only when it
+    /// agrees with every recorded answer.
     #[serde(default)]
     pub save_to: Option<String>,
 }
@@ -2313,6 +2340,85 @@ impl NetGetMcpService {
             }
         }
         let table = serde_json::to_string_pretty(&export.event_handlers)
+            .unwrap_or_else(|_| "[]".to_string());
+        out.push_str(&format!("\nevent_handlers:\n```json\n{table}\n```\n"));
+        Ok(CallToolResult::success(vec![Content::text(out)]))
+    }
+
+    #[tool(
+        description = "Turn an instruction into a script: the model writes one script handler (python or javascript) that reproduces what a server answered under its natural-language instruction, and NetGet checks it before it may answer anything. The script is run on every recorded model answer in the server's access log (the ones shown to the model and the ones it was not) and its actions compared exactly; the agreement rate is reported, seen and unseen. A disagreeing script is sent back with what differed, up to `attempts` times. FAIL CLOSED: only a script that agrees with every recorded answer is installed (apply=true) or saved (save_to); otherwise nothing changes. Let the server answer representative traffic first."
+    )]
+    async fn synthesize_script(
+        &self,
+        Parameters(params): Parameters<SynthesizeScriptParams>,
+    ) -> Result<CallToolResult, McpError> {
+        use crate::llm::script_synthesis as synthesis;
+        let language = match synthesis::parse_language(params.language.as_deref()) {
+            Ok(language) => language,
+            Err(e) => return Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+        };
+        let attempts = match synthesis::parse_attempts(params.attempts) {
+            Ok(attempts) => attempts,
+            Err(e) => return Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+        };
+        let app_state = &self.state.app_state;
+        let report = match synthesis::synthesize_script(
+            app_state,
+            &self.state.llm_client,
+            params.server_id,
+            language,
+            attempts,
+        )
+        .await
+        {
+            Ok(report) => report,
+            Err(e) => return Ok(CallToolResult::error(vec![Content::text(error_text(&e))])),
+        };
+        let mut out = synthesis::describe_synthesis(&report);
+        if !report.installable {
+            if params.apply || params.save_to.is_some() {
+                out.push_str("Nothing was applied or saved.\n");
+            }
+            if let Some(script) = &report.script {
+                out.push_str(&format!(
+                    "\nThe last script (not installed):\n```{}\n{}\n```\n",
+                    report.language, script
+                ));
+            }
+            return Ok(CallToolResult::error(vec![Content::text(out)]));
+        }
+        if let Some(path) = params.save_to.as_deref() {
+            match crate::utils::save_load::save_with_handlers(
+                app_state,
+                crate::state::AccessLogOwner::Server(params.server_id),
+                &report.event_handlers,
+                path,
+            )
+            .await
+            {
+                Ok(written) => out.push_str(&format!(
+                    "Saved to {} (replay with `netget --load {}`).\n",
+                    written.display(),
+                    written.display()
+                )),
+                Err(e) => {
+                    return Ok(CallToolResult::error(vec![Content::text(format!(
+                        "{out}Saving failed: {e:#}"
+                    ))]))
+                }
+            }
+        }
+        if params.apply {
+            match synthesis::apply_synthesis(app_state, &report).await {
+                Ok(outcome) => out.push_str(&format!("Applied: {}\n", outcome.summary)),
+                Err(e) => {
+                    return Ok(CallToolResult::error(vec![Content::text(format!(
+                        "{out}Applying failed: {e:#}"
+                    ))]))
+                }
+            }
+        }
+        let table = serde_json::to_string_pretty(&report.event_handlers)
             .unwrap_or_else(|_| "[]".to_string());
         out.push_str(&format!("\nevent_handlers:\n```json\n{table}\n```\n"));
         Ok(CallToolResult::success(vec![Content::text(out)]))

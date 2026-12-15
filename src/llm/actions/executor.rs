@@ -181,7 +181,8 @@ impl ExecutionResult {
     }
 
     /// The `decision=` word for a reply these actions produced: `model_answer`,
-    /// `rule_answer`, `cache_answer`, or `fault_answer` where an injected fault replaced the
+    /// `rule_answer`, `cache_answer`, `upstream_answer` (a real server's, through an
+    /// `upstream` rule), or `fault_answer` where an injected fault replaced the
     /// answer. A result whose source was not recorded reads as the model's, which is what
     /// every such path is.
     pub fn answer_decision(&self) -> &'static str {
@@ -190,6 +191,7 @@ impl ExecutionResult {
             Some(answered_by::RULE) => "rule_answer",
             Some(answered_by::CACHE) => "cache_answer",
             Some(answered_by::FAULT) => "fault_answer",
+            Some(answered_by::UPSTREAM) => "upstream_answer",
             _ => "model_answer",
         }
     }

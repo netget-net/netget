@@ -215,6 +215,54 @@ pub struct Args {
     )]
     pub ready_file: Option<std::path::PathBuf>,
 
+    /// Non-interactive only: when the run ends, export its server's recorded answers as rules.
+    #[clap(
+        help_heading = "Non-interactive run",
+        long = "export-rules",
+        value_name = "PATH",
+        help = "At the end, write the server's recorded answers as rules to PATH",
+        long_help = "Non-interactive mode, one server: when the run ends (--run-for, --exit-after-events, Ctrl+C), turn the server's recorded answers — the model's, or a real server's through an `upstream` rule — into static rules, as the MCP tool export_rules does, and write the server with them to PATH; `netget --load PATH` replays them. Upstream rules are left out of the file. Exits non-zero, writing nothing, when no rule could be derived."
+    )]
+    pub export_rules: Option<std::path::PathBuf>,
+
+    /// What answers events no exported rule matches.
+    #[clap(
+        help_heading = "Non-interactive run",
+        long = "export-fallback",
+        value_name = "KIND",
+        value_parser = ["keep", "llm", "manual", "fail"],
+        default_value = "keep",
+        hide_possible_values = true,
+        hide_default_value = true,
+        help = "With --export-rules: keep|llm|manual|fail for unmatched events",
+        long_help = "With --export-rules: what answers events no exported rule matches — keep (the server's own `*` rule, unless it is an upstream rule), llm (the model), manual (a person at the dashboard), or fail (the protocol's own fail-closed reply, so the replay needs no model)"
+    )]
+    pub export_fallback: String,
+
+    /// Non-interactive only: when the run ends, have the model write a script and check it.
+    #[clap(
+        help_heading = "Non-interactive run",
+        long = "synthesize-script",
+        value_name = "PATH",
+        help = "At the end, write a checked script of the model's answers to PATH",
+        long_help = "Non-interactive mode, one server: when the run ends, ask the model for one script handler that reproduces every answer the model gave under the server's instruction, run it on each recorded exchange, and report the agreement rate (as the MCP tool synthesize_script does). Only a script that agrees with every recorded answer is written, installed in the server, to PATH; otherwise nothing is written and the run exits non-zero."
+    )]
+    pub synthesize_script: Option<std::path::PathBuf>,
+
+    /// The language of a synthesised script.
+    #[clap(
+        help_heading = "Non-interactive run",
+        long = "script-language",
+        value_name = "LANG",
+        value_parser = ["python", "javascript"],
+        default_value = "python",
+        hide_possible_values = true,
+        hide_default_value = true,
+        help = "With --synthesize-script: python (default) or javascript",
+        long_help = "With --synthesize-script: the script's language, python (default) or javascript"
+    )]
+    pub script_language: String,
+
     /// Path to mock LLM configuration file (for testing)
     #[clap(
         long = "mock-config-file",

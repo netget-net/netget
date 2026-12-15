@@ -15,6 +15,10 @@ use crate::scripting::{EventHandlerConfig, EventHandlerType};
 use crate::state::app_state::AppState;
 use crate::tui::app::UiKey;
 
+/// Why an `upstream` rule (a real server answers) opens no editor here.
+const UPSTREAM_NOT_EDITABLE: &str = "an upstream rule (a real server answers) is set over MCP or \
+     --server-handlers; here it can be moved or deleted";
+
 /// Handler kinds, in the order the segmented control shows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HandlerKind {
@@ -268,6 +272,11 @@ impl HandlerDraft {
                 draft.kind = HandlerKind::Manual;
                 draft.timeout_secs = timeout_secs.to_string();
             }
+            // Not editable here (`RoutingModel::edit_selected` refuses before a draft exists);
+            // a draft built anyway says so instead of posing as another kind.
+            EventHandlerType::Upstream { .. } => {
+                draft.error = Some(UPSTREAM_NOT_EDITABLE.to_string());
+            }
         }
         draft
     }
@@ -458,6 +467,10 @@ impl RoutingModel {
 
     pub fn edit_selected(&mut self) {
         if let Some(handler) = self.handlers.get(self.selected) {
+            if matches!(handler.handler, EventHandlerType::Upstream { .. }) {
+                self.error = Some(UPSTREAM_NOT_EDITABLE.to_string());
+                return;
+            }
             self.draft = Some(Box::new(HandlerDraft::from_handler(handler)));
             self.draft_is_new = false;
         }
@@ -571,6 +584,9 @@ impl RoutingModel {
                     }
                     EventHandlerType::Manual { timeout_secs } => {
                         format!("MANUAL — you answer each one at the dashboard ({timeout_secs}s)")
+                    }
+                    EventHandlerType::Upstream { address, .. } => {
+                        format!("UPSTREAM — the real server at {address} answers")
                     }
                 };
                 match h.fault_marker() {

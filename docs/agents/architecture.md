@@ -137,7 +137,11 @@ async actions (user-triggered) and sync actions (network-event-triggered), in
    rule a person would be asked about every connection before its first message. `tcp` and
    `tls` raise their connect event only with `send_first`: raising it everywhere was measured to
    cost a model call per connection and to make a small model greet clients nobody asked it to.
-4. **LLM** — one model round-trip per event (the fallback when no rule matches)
+4. **Upstream** — the event goes to a real server of the same protocol and its answer,
+   translated exactly into the protocol's actions, goes to the peer (`src/llm/upstream.rs`;
+   servers only, where `Server::upstream_event_types()` names the event — HTTP and Redis
+   today). Logged `answered_by: "upstream"`, so `export_rules` turns it into static rules.
+5. **LLM** — one model round-trip per event (the fallback when no rule matches)
 
 Scripts and static handlers are the right default for deterministic behavior (echo, canned
 responses, routing). Reserve the LLM for responses that genuinely require reasoning.

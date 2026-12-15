@@ -24,7 +24,9 @@ pub mod rate_limiter; // Rate limiting for LLM calls (concurrency + token thrott
 pub mod reference_parser; // XML reference parser for large content blocks
 pub mod response_handler;
 pub mod rule_export; // Turning the access log's model answers into event_handlers
+pub mod script_synthesis; // Turning an instruction's recorded answers into a checked script handler
 pub mod template_engine; // Handlebars template engine // Model selection utilities // Keep the old client module for reference
+pub mod upstream; // Recording a real server: the `upstream` handler
 
 // Embedded LLM inference (feature-gated)
 #[cfg(feature = "embedded-llm")]
