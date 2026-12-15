@@ -370,6 +370,9 @@ impl Protocol for IpmiProtocol {
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(623))
             .well_known_udp_port(623)
+            // ipmitool's default cipher suite (17) is one the server negotiates; the user and
+            // password are whichever the handler accepts (these are the ones its example uses).
+            .connect_hint("ipmitool -I lanplus -H {host} -p {port} -U admin -P changeme mc info")
             // A failed session decision is RAKP 2 with a refusal status; a failed command is
             // its completion code (C0h node busy when overloaded, FFh otherwise).
             .answers_on_failure()

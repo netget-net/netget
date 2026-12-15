@@ -263,6 +263,8 @@ impl Protocol for MpdProtocol {
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(6600)
+            // mpc with no command prints the player's status.
+            .connect_hint("mpc --host {host} --port {port}")
             .implementation("Hand-written MPD line protocol over Tokio TCP: the OK MPD greeting, MPD's tokenizer (bare and quoted arguments with escapes), command_list_begin/command_list_ok_begin/command_list_end with list_OK and ACK [code@index], ping, close, idle/noidle with changes pushed per connection, binary responses")
             .llm_control("Every other command's response fields or ACK error: status, currentsong, the queue, the library, playback control, password, outputs, stickers")
             .e2e_testing("tests/server/mpd: raw-socket wire and bound tests; mpc (libmpdclient) and python-mpd2 as independent clients; mocked e2e")

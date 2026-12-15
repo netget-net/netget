@@ -191,6 +191,7 @@ impl Protocol for Iso8583Protocol {
         ProtocolMetadataV2::builder()
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
+            .no_connect_hint("ISO 8583 has no standard command-line client: acquirers and test tools embed a library (jPOS, pyiso8583) that frames each message behind the length header their network uses")
             .implementation("ISO 8583:1987 over Tokio TCP, hand-written codec: the iso8583-1987-ascii element table (pyiso8583's default_ascii: ASCII MTI, hex or binary primary and secondary bitmaps, fixed, LLVAR and LLLVAR elements, binary elements as hex digits), behind a 2-byte binary or 4-byte ASCII length header. Every element is checked against its length and character class; field 65 (tertiary bitmap) is refused")
             .llm_control("The response code and returned elements for every request or advice (0100, 0200, 0400, 0420, ...); the response MTI and the echoed elements are NetGet's")
             .e2e_testing("tests/server/iso8583: hand-encoded frames (primary and secondary bitmaps, both length headers, both bitmap encodings, the message and element bounds, masking, format errors, fail-closed codes) and a mocked-model e2e; pyiso8583 as an independent codec for interop. No ISO 8583 implementation with its own channel (jPOS) is exercised")

@@ -257,6 +257,8 @@ impl Protocol for IcecastProtocol {
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(8000)
+            // Rust builds the status from the live mounts, without asking the handler.
+            .connect_hint("curl http://{addr}/status-json.xsl")
             .implementation("Hand-written HTTP/ICE heads over Tokio TCP: SOURCE (ICE/1.0) and PUT (with Expect: 100-continue) ingest with Basic auth, a bounded in-memory relay to listeners with icy-metaint metadata interleaving, /admin/metadata?mode=updinfo title updates and /status-json.xsl")
             .llm_control("Whether a source may stream to a mount and its first title; for each listener: relay the live source, serve a stream the handler supplies (utf8 or hex, up to 1 MiB, with its own title), or refuse with a status")
             .e2e_testing("tests/server/icecast: raw-socket heads, relay, ICY framing and bounds; ffmpeg as source (icecast:// PUT) and as ICY listener, ezstream (libshout) as a second source with metadata updates; mocked e2e")

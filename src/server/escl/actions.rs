@@ -237,6 +237,8 @@ impl Protocol for EsclProtocol {
         ProtocolMetadataV2::builder()
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
+            // Rust serves the capabilities, without asking the handler.
+            .connect_hint("curl http://{addr}/eSCL/ScannerCapabilities")
             .implementation("hyper HTTP/1.1 under /eSCL: Rust serves ScannerCapabilities (platen and optional feeder; PDF, JPEG, PNG; 75-600 dpi; three colour modes), ScannerStatus with the job list, ScanImageInfo and job DELETE; POST ScanJobs parses and checks ScanSettings with quick-xml (64 KiB, depth 16, 4096 elements) before the handler decides; NextDocument pages come from the handler, text rendered into a one-page PDF")
             .llm_control("Whether each scan job starts, and the content of every page a job produces, until the handler says there are no more")
             .e2e_testing("tests/server/escl: hand-written HTTP for every resource, both sides of the body, depth and page bounds, the rendered PDF's cross-reference table, refusals and fail-closed paths; a mocked-model e2e. No third-party eSCL client runs here (sane-airscan needs sane-backends)")
