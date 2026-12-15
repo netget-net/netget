@@ -31,6 +31,9 @@ async fn peer(addr: SocketAddr, args: &[&str]) -> Value {
             .arg("127.0.0.1")
             .arg(&port)
             .args(args)
+            // cargo sets this for test binaries on macOS, and a set value replaces the search
+            // path Homebrew's Python would use to find libopus for pymumble's opuslib.
+            .env_remove("DYLD_FALLBACK_LIBRARY_PATH")
             .kill_on_drop(true)
             .output(),
     )
@@ -113,5 +116,7 @@ async fn pymumble_sees_a_refused_login_as_rejected() {
             .contains("Team members only"),
         "{result}"
     );
-    wait_log(&s.logs, "decision=model_reject").await;
+    // The operator's line; the decision tag itself is a DEBUG line, which reaches the log file
+    // but not the status channel.
+    wait_log(&s.logs, "refused mallory: Team members only").await;
 }
