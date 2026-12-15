@@ -1,13 +1,14 @@
-//! The landing page's protocol table lists every protocol, and this keeps it that way.
+//! The landing page's protocol groups list every protocol, and this keeps it that way.
 //!
-//! `site/index.html` lists every protocol in a hand-grouped table. It drifts silently — a
+//! `site/protocol_groups.json` sorts every protocol into the hand-made groups the landing
+//! page's protocol list offers as one of its orderings. It drifts silently — a
 //! protocol lands in the registries and nobody thinks of the website — so this walks the files
 //! a visitor's claims rest on: every registered protocol is on the page, and nothing on the
 //! page is a protocol that no longer exists. Whole-tree source scan.
 //!
 //! A protocol's identity on the page is its id in `scripts/site_protocol_ids.json`, one entry
 //! per `register()` call in either registry. Protocols are not Cargo features, so that file is
-//! where the id lives; a new protocol adds its registrations there and its link here.
+//! where the id lives; a new protocol adds its registrations there and its entry in a group.
 //!
 //! The same number is the headline: every "<N> Protocols" / "<N> network protocols" /
 //! "<N> protocol features" on the page and in the README must be exactly the count of
@@ -78,51 +79,37 @@ fn every_registration_has_a_site_id() {
     );
 }
 
-/// Every token in the page's protocol table.
+/// Every protocol id in `site/protocol_groups.json`, the landing page's groups (its list's
+/// Group ordering, drawn by `site/js/catalog.js` from what `site/build_catalog.py` reads there).
 fn page_tokens() -> BTreeSet<String> {
-    let page = fs::read_to_string("site/index.html").expect("site/index.html");
+    let groups: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string("site/protocol_groups.json").expect("site/protocol_groups.json"),
+    )
+    .expect("site/protocol_groups.json is JSON");
     let mut all = BTreeSet::new();
-    let mut rest = page.as_str();
-    while let Some(i) = rest.find("<span class=\"proto-list\">") {
-        let after = &rest[i + "<span class=\"proto-list\">".len()..];
-        let end = after.find("</span>").expect("proto-list closes");
-        let inner = &after[..end];
-        let mut links = inner;
-        while let Some(start) = links.find("<a ") {
-            let link = &links[start..];
-            let tag_end = link.find('>').expect("protocol anchor opens");
-            let tag = &link[..tag_end];
+    for group in groups.as_array().expect("a list of groups") {
+        let heading = group["group"].as_str().expect("a group heading");
+        assert!(!heading.trim().is_empty(), "a group without a heading");
+        for protocol in group["protocols"].as_array().expect("a group's protocols") {
+            let id = protocol["id"].as_str().expect("a protocol id");
+            // The page the protocol links to; site/build_catalog.py fails on a slug with no
+            // page, and its link check (run by site/deploy.sh) on a link that does not resolve.
+            let slug = protocol["slug"].as_str().expect("a catalogue slug");
             assert!(
-                tag.contains("href=\"https://en.wikipedia.org/wiki/"),
-                "Wikipedia link: {tag}"
+                !slug.is_empty()
+                    && slug
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+                "catalogue slug of {id}: {slug:?}"
             );
-            assert!(tag.contains("target=\"_blank\""), "opens a new tab: {tag}");
-            assert!(
-                tag.contains("rel=\"noopener noreferrer\""),
-                "safe external link: {tag}"
-            );
-            let (_, feature) = tag
-                .split_once(" · protocol: ")
-                .expect("protocol identity in title");
-            let feature = feature.split('"').next().unwrap();
-            assert!(
-                all.insert(feature.to_string()),
-                "duplicate protocol: {feature}"
-            );
-            let close = link.find("</a>").expect("protocol anchor closes");
-            assert!(
-                !link[tag_end + 1..close].trim().is_empty(),
-                "display name: {feature}"
-            );
-            links = &link[close + 4..];
+            assert!(all.insert(id.to_string()), "duplicate protocol: {id}");
         }
-        rest = &after[end..];
     }
     all
 }
 
 #[test]
-fn every_protocol_feature_is_on_the_landing_page_and_nothing_else_is() {
+fn every_protocol_feature_is_in_the_landing_page_groups_and_nothing_else_is() {
     let features = protocol_features();
     let on_page = page_tokens();
     assert!(
@@ -134,8 +121,8 @@ fn every_protocol_feature_is_on_the_landing_page_and_nothing_else_is() {
     let stale: Vec<_> = on_page.difference(&features).cloned().collect();
     assert!(
         missing.is_empty() && stale.is_empty(),
-        "site/index.html's protocol table drifted from scripts/site_protocol_ids.json.\n  missing from the page: {missing:?}\n  on the page but not a protocol: {stale:?}\n\
-         Add each missing protocol to the fitting row of the table, and remove stale ones."
+        "site/protocol_groups.json drifted from scripts/site_protocol_ids.json.\n  missing from the groups: {missing:?}\n  in the groups but not a protocol: {stale:?}\n\
+         Add each missing protocol to the fitting group, with the slug of its catalogue page, and remove stale ones."
     );
 }
 

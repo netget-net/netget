@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""Generate netget.net's protocol catalogue: one page per protocol, an index and the sitemap.
+"""Generate netget.net's protocol catalogue: one page per protocol, the landing page's protocol
+list (protocols/index.json and two marked regions of index.html) and the sitemap.
 
 The input is the JSON `netget --dump-protocol-catalog <dir>` writes (`src/protocol/catalog.rs`),
-so every page says what the registry of that binary says. Nothing here is written by hand
-per protocol, and nothing here reads Rust.
+so every page says what the registry of that binary says. Two files are written by hand:
+`protocol_about.json` (what each protocol is, and its Wikipedia article) and
+`protocol_groups.json` (the landing page's groups). Rust source is read only for what a binary
+cannot say: the declared rating of a protocol it does not compile, and the registries' names
+for `--check`.
 
     site/build_catalog.py --netget target/release/netget   # dump with that binary, then build
     site/build_catalog.py --catalog /tmp/c/catalog.json    # build from an existing dump
     site/build_catalog.py --check                          # is what is in site/ fit to deploy?
     site/build_catalog.py --check-links DIR                # link-check any staged copy of the site
 
-`--out DIR` writes somewhere other than site/ (DIR/protocols/*.html and DIR/sitemap.xml).
+`--out DIR` writes somewhere other than site/ (DIR/protocols/, DIR/sitemap.xml, and the regions
+of DIR/index.html when there is one).
 
-Output is not committed (see .gitignore); site/deploy.sh refuses to run without it and runs
-`--check` first. Only the standard library is used.
+The pages, index.json and the sitemap are not committed (see .gitignore); site/deploy.sh
+refuses to run without them and runs `--check` first. The regions of index.html are committed
+with the page. Only the standard library is used.
 """
 
 import argparse
@@ -32,6 +38,12 @@ ROOT = SITE.parent
 SITE_URL = "https://netget.net"
 REPO_URL = "https://github.com/netget-net/netget"
 SCHEMA_VERSION = 2
+# What each protocol is, in reference prose, and its Wikipedia article: the one thing on these
+# pages written by hand, since the registry says what NetGet does with a protocol, not what the
+# protocol is. Keyed by page slug: {"about": "...", "wikipedia": "https://en.wikipedia.org/..." | null}.
+ABOUT_FILE = SITE / "protocol_about.json"
+# The groups of the landing page's protocol list, in order, each protocol by site id and slug.
+GROUPS_FILE = SITE / "protocol_groups.json"
 # Pages of the site that exist without this script, for the sitemap.
 STATIC_PAGES = ["", "demo.html"]
 
@@ -54,18 +66,6 @@ MATURITY_MEANING = {
     ("Incomplete", "client"): "Not functional yet, and hidden from the model.",
 }
 MATURITY_ORDER = ["Stable", "Beta", "Experimental", "Incomplete"]
-FAMILY_LABELS = [
-    ("tcp", "TCP"),
-    ("udp", "UDP"),
-    ("http", "HTTP"),
-    ("quic", "QUIC"),
-    ("sctp", "SCTP"),
-    ("ip", "Raw IP"),
-    ("link", "Link layer"),
-    ("usb", "USB"),
-    ("bluetooth", "Bluetooth"),
-    ("other", "Local and other"),
-]
 
 
 # --- text helpers ---------------------------------------------------------------------------
@@ -106,9 +106,19 @@ def human_bytes(n):
     return f"{n:,} bytes"
 
 
+# What each rating means, shown when the pointer rests on its badge.
+RATING_HINTS = {
+    "Experimental": "Protocol passes integration tests.",
+    "Beta": "Server/client protocol confirmed against corresponding real client/server.",
+    "Stable": "Comprehensive real client/server test, packet inspection, and integration tests.",
+}
+
+
 def badge(state):
     cls = re.sub(r"[^a-z0-9]+", "-", state.lower())
-    return f'<span class="badge badge-{cls}">{esc(state)}</span>'
+    hint = RATING_HINTS.get(state)
+    title = f' title="{esc(hint)}"' if hint else ""
+    return f'<span class="badge badge-{cls}"{title}>{esc(state)}</span>'
 
 
 def table(headers, rows, cls=""):
@@ -191,7 +201,7 @@ def page_shell(title, description, canonical, body, depth_prefix="../", scripts=
     <nav class="nav" aria-label="Main navigation">
         <a class="logo" href="{depth_prefix}index.html" aria-label="NetGet home"><svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true"><rect class="lm-top" x="4" y="5" width="56" height="13" rx="4"/><rect class="lm-layer" x="4" y="22" width="56" height="13" rx="4"/><rect class="lm-layer" x="4" y="39" width="56" height="13" rx="4" opacity=".65"/><rect class="lm-layer" x="4" y="55" width="56" height="5" rx="2.5" opacity=".35"/></svg><span class="logo-word">net<span>get</span></span></a>
         <div class="nav-right">
-            <a class="nav-link" href="index.html">Protocols</a>
+            <a class="nav-link" href="{depth_prefix}index.html#protocols">Protocols</a>
             <a class="nav-link" href="{REPO_URL}">GitHub ↗</a>
             <a class="button button-small" href="{depth_prefix}demo.html">Demo</a>
             <button class="theme-btn" hidden id="theme-toggle" aria-label="Toggle color theme">◐</button>
@@ -202,7 +212,7 @@ def page_shell(title, description, canonical, body, depth_prefix="../", scripts=
 {body}
     </main>
     <footer class="footer">
-        <a href="index.html">Protocols</a>
+        <a href="{depth_prefix}index.html#protocols">Protocols</a>
         <span class="sep">/</span>
         <a href="{REPO_URL}">GitHub</a>
         <span class="sep">/</span>
@@ -538,7 +548,7 @@ def role_html(role, side, slug):
     title = "Server" if role == "server" else "Client"
     if not side["compiled"]:
         return (
-            f'<section class="section" id="{role}"><h2>{title} {badge("Not in this build")}</h2>'
+            f'<section class="section" id="{role}"><h2>{title} {badge(maturity_state(role, side))}</h2>'
             f'<div class="prose"><p>NetGet has a {esc(side["name"])} {role}, but the build this '
             f'catalogue was generated from does not include it: it needs {rich(side["requires"] or "another platform")}. '
             "Its events and actions are therefore not listed here. A build that includes it prints "
@@ -560,6 +570,27 @@ def role_html(role, side, slug):
     return "".join(parts)
 
 
+_DECLARED = {}
+
+
+def maturity_state(role, side):
+    """The side's maturity. A protocol the dumping binary does not compile (FUSE on macOS) has
+    no metadata in the dump, so its rating is read from its source: the `actions.rs` whose
+    `protocol_name()` is this name, and the `DevelopmentState` it declares."""
+    if side["compiled"]:
+        return side["maturity"]["state"]
+    if role not in _DECLARED:
+        found = {}
+        for path in sorted((ROOT / "src" / role).rglob("actions.rs")):
+            source = path.read_text()
+            names = re.findall(r'fn protocol_name\(&self\)[^{]*\{\s*"([^"]+)"', source)
+            states = re.findall(r"DevelopmentState::(\w+)", source)
+            if len(names) == 1 and len(set(states)) == 1:
+                found[names[0]] = states[0]
+        _DECLARED[role] = found
+    return _DECLARED[role].get(side["name"], "Unknown")
+
+
 def roles_of(entry):
     return [(role, entry[role]) for role in ("server", "client") if entry.get(role)]
 
@@ -575,22 +606,26 @@ def summary_of(entry):
     return " ".join(described)
 
 
+_ABOUT = None
+
+
+def about_of(entry):
+    """{"about": ..., "wikipedia": ...} for this protocol, or {} when nobody has written it."""
+    global _ABOUT
+    if _ABOUT is None:
+        _ABOUT = json.loads(ABOUT_FILE.read_text()) if ABOUT_FILE.is_file() else {}
+    return _ABOUT.get(entry["slug"]) or {}
+
+
+def first_sentence(text):
+    return re.split(r"(?<=[a-z0-9)][.!?])\s+(?=[A-Z])", text.strip(), maxsplit=1)[0]
+
+
 def what_this_is(entry):
-    name = entry["name"]
-    sides = roles_of(entry)
-    compiled = [role for role, side in sides if side["compiled"]]
-    roles = " and ".join(f"a {role}" for role, _ in sides)
-    lede = [f"NetGet speaks {esc(name)} as {roles}."]
-    summary = summary_of(entry)
-    if summary:
-        lede.append(rich(summary))
-    if compiled:
-        lede.append(
-            "NetGet owns the socket and the framing; what goes on the wire is decided per event "
-            "by a static rule, a script, a person at the dashboard or a model. This page lists "
-            "the events it raises, the actions that answer them and the parameters it starts with."
-        )
-    return " ".join(lede)
+    """The page's opening: what the protocol is. Without a written description, what NetGet's
+    implementation of it is."""
+    about = about_of(entry).get("about")
+    return esc(about) if about else rich(summary_of(entry))
 
 
 def meta_description(entry):
@@ -598,7 +633,7 @@ def meta_description(entry):
         f'{role} {side["maturity"]["state"]}' for role, side in roles_of(entry) if side["compiled"]
     )
     text = f'{entry["name"]} in NetGet'
-    summary = summary_of(entry)
+    summary = about_of(entry).get("about") or summary_of(entry)
     if summary:
         text += ": " + summary
     else:
@@ -622,11 +657,12 @@ def protocol_page(entry):
     for _, side in sides:
         if side["compiled"] and side["stack"] not in stacks:
             stacks.append(side["stack"])
-    badges = " ".join(
-        f'<a class="role-chip" href="#{role}">{role} '
-        + (badge(side["maturity"]["state"]) if side["compiled"] else badge("Not in this build"))
-        + "</a>"
-        for role, side in sides
+    wikipedia = about_of(entry).get("wikipedia")
+    wiki_line = (
+        f'<p class="wiki-link"><a href="{esc(wikipedia)}" target="_blank" '
+        'rel="noopener noreferrer">Wikipedia ↗</a></p>'
+        if wikipedia
+        else ""
     )
     stack_line = (
         '<p class="proto-stack">' + " &nbsp;·&nbsp; ".join(f"<code>{esc(s)}</code>" for s in stacks) + "</p>"
@@ -634,9 +670,9 @@ def protocol_page(entry):
         else ""
     )
     body = [
-        f'        <p class="crumbs"><a href="index.html">Protocols</a> <span aria-hidden="true">/</span> {esc(entry["name"])}</p>',
+        f'        <p class="crumbs"><a href="../index.html#protocols">Protocols</a> <span aria-hidden="true">/</span> {esc(entry["name"])}</p>',
         f'        <header class="proto-head"><h1>{esc(entry["name"])}</h1>{stack_line}'
-        f'<p class="role-chips">{badges}</p>'
+        f"{wiki_line}"
         f'<p class="lede">{what_this_is(entry)}</p></header>',
     ]
     for role, side in sides:
@@ -649,146 +685,286 @@ def protocol_page(entry):
     )
 
 
-def index_row(entry):
+# --- the index: one list, three orderings ---------------------------------------------------
+
+def described_side(entry):
+    """The side whose description and stack the index shows: the server's, else the client's."""
     sides = dict(roles_of(entry))
-    families, states, roles, words = [], [], [], [entry["name"], entry["slug"]]
-    cells = {}
     for role in ("server", "client"):
         side = sides.get(role)
-        if not side:
-            cells[role] = '<span class="none">—</span>'
-            continue
-        roles.append(role)
+        if side and side.get("stack"):
+            return side
+    return next(iter(sides.values()))
+
+
+def search_words(entry):
+    words = [entry["name"], entry["slug"]]
+    for _, side in roles_of(entry):
         words.append(side["name"])
-        if not side["compiled"]:
-            cells[role] = badge("Not in this build")
+        words.extend(side.get("aliases", []))
+        words.extend(side.get("search_terms", []))
+        words.append(side.get("stack") or "")
+        words.append(side.get("group") or "")
+    words.append(index_summary(entry))
+    return " ".join(" ".join(words).lower().split())
+
+
+def index_summary(entry):
+    about = about_of(entry).get("about")
+    if about:
+        return first_sentence(about)
+    side = described_side(entry)
+    if side.get("compiled") and side.get("description"):
+        return sentence(side["description"])
+    needs = next((s["requires"] for _, s in roles_of(entry) if s.get("requires")), None)
+    return f"Not in the build this catalogue was generated from: needs {needs}." if needs else ""
+
+
+def segment_key(segment):
+    """One layer of a stack, spelled the way every protocol spells it: `HTTP/2` and `HTTP2`,
+    `gRPC` and `GRPC`, `IP(89)` and `IP` are one layer."""
+    text = re.sub(r"\(.*?\)", "", segment).strip().upper()
+    if "TCP" in text and "UDP" in text:
+        # Either transport (TCP|UDP, TCP/UDP): the tree files it under the first named.
+        text = "TCP" if text.index("TCP") < text.index("UDP") else "UDP"
+    key = re.sub(r"[^A-Z0-9]", "", text)
+    return {"IPV6": "IP", "WS": "WEBSOCKET", "LLCSNAP": "LLC"}.get(key, key)
+
+
+def segment_label(segment):
+    return re.sub(r"\(.*?\)", "", segment).replace("_", " ").strip()
+
+
+def stack_paths(entries):
+    """Each entry's place in the stack tree: its stack as a list of (key, label) layers."""
+    paths = {}
+    for entry in entries:
+        stack = described_side(entry).get("stack")
+        if not stack:
+            paths[entry["slug"]] = [("OTHER", "Other")]
             continue
-        state = side["maturity"]["state"]
-        states.append(f"{role}:{state.lower()}")
-        cells[role] = badge(state)
-        words.extend(side["aliases"])
-        words.extend(side["search_terms"])
-        words.append(side["stack"])
-        words.append(side["group"])
-        for family in side["transport_families"]:
-            if family not in families:
-                families.append(family)
-    described = next((s for s in sides.values() if s["compiled"]), None)
-    stack = described["stack"] if described else ""
-    port = next(
-        (
-            f'{s["well_known_port"]["port"]}/{s["well_known_port"]["transport"]}'
-            for s in sides.values()
-            if s["compiled"] and s.get("well_known_port")
-        ),
-        "",
-    )
-    summary = summary_of(entry)
-    if not summary:
-        needs = next((s["requires"] for s in sides.values() if s.get("requires")), None)
-        summary = f"Not in the build this catalogue was generated from: needs {needs}." if needs else ""
-    words.append(summary)
-    attrs = {
-        "data-search": " ".join(" ".join(words).lower().split()),
-        "data-roles": " ".join(roles),
-        "data-maturity": " ".join(states),
-        "data-families": " ".join(families),
-        "data-server": sides["server"]["name"] if "server" in sides else "",
-        "data-client": sides["client"]["name"] if "client" in sides else "",
-    }
-    attr_text = " ".join(f'{k}="{esc(v)}"' for k, v in attrs.items())
-    return (
-        f"<tr {attr_text}>"
-        f'<td><a href="{esc(entry["slug"])}.html">{esc(entry["name"])}</a></td>'
-        f'<td>{cells["server"]}</td><td>{cells["client"]}</td>'
-        f'<td><code>{esc(stack)}</code></td><td>{esc(port)}</td>'
-        f"<td>{rich(summary)}</td></tr>"
-    )
+        layers = [(segment_key(s), segment_label(s)) for s in stack.split(">") if s.strip()]
+        # A stack that names the protocol and then what it carries (ETH>EAPOL>EAP, ETH>PPPoE>PPP)
+        # places the protocol at its own name.
+        names = {re.sub(r"[^A-Z0-9]", "", n.upper()) for n in (entry["name"], entry["slug"])}
+        named = [i for i, (key, _) in enumerate(layers) if key in names]
+        if named:
+            layers = layers[: named[-1] + 1]
+        if layers[0][0] == "IP":
+            layers.insert(0, ("ETH", "ETH"))
+        paths[entry["slug"]] = layers
+    # A one-layer stack named after another one-layer stack (BLUETOOTH_BLE_BATTERY after
+    # BLUETOOTH_BLE, "USB FIDO2/U2F Security Key" after USB) goes under it.
+    single = {p[0][0]: p[0] for p in paths.values() if len(p) == 1}
+    for slug, path in paths.items():
+        if len(path) != 1:
+            continue
+        parents = [k for k in single if k != path[0][0] and path[0][0].startswith(k)]
+        if parents:
+            paths[slug] = [single[max(parents, key=len)], path[0]]
+    return paths
 
 
-def index_page(catalog):
+def stack_tree(entries):
+    """The stack tree. Every row is a protocol: a layer is shown as the protocol that is that
+    layer (TCP, HTTP, and DataLink for ETH), wherever another protocol's stack names it, and a
+    layer no protocol is (LLC, TPKT, USB HID) is left out, its protocols going to the nearest
+    layer above that is one."""
+    by_slug = {entry["slug"]: entry for entry in entries}
+    paths = {slug: [key for key, _ in path] for slug, path in stack_paths(entries).items()}
+
+    def named(entry, key):
+        names = {entry["name"], entry["slug"]} | {side["name"] for _, side in roles_of(entry)}
+        return key in {re.sub(r"[^A-Z0-9]", "", n.upper()) for n in names}
+
+    def owners(paths):
+        """{layer path: the protocol that is that layer}"""
+        exact = {}
+        for slug, path in paths.items():
+            exact.setdefault(tuple(path), []).append(slug)
+        found = {}
+        for path, slugs in exact.items():
+            by_name = [s for s in slugs if named(by_slug[s], path[-1])]
+            if by_name:
+                found[path] = by_name[0]
+            elif len(slugs) == 1:
+                found[path] = slugs[0]
+        return found
+
+    # Where each layer that is a protocol lives: one place per layer name. A protocol that
+    # names the layer outranks one that merely has that stack; then the shorter path.
+    home = {}
+    for path, slug in sorted(owners(paths).items(), key=lambda kv: (not named(by_slug[kv[1]], kv[0][-1]), len(kv[0]))):
+        home.setdefault(path[-1], path)
+    # Hang every stack from the home of the deepest layer it names (etcd's TCP>gRPC goes under
+    # gRPC, which lives at TCP>HTTP2>gRPC).
+    for slug, path in paths.items():
+        for i in range(len(path) - 2, -1, -1):
+            if path[i] in home:
+                paths[slug] = list(home[path[i]]) + path[i + 1 :]
+                break
+
+    owner_of = owners(paths)
+    # Each protocol's parent: the protocol that is the nearest layer above it.
+    children = {}
+    roots = []
+    for slug, path in paths.items():
+        key = tuple(path)
+        if owner_of.get(key) not in (None, slug):
+            parent = owner_of[key]
+        else:
+            parent = next((owner_of[key[:i]] for i in range(len(key) - 1, 0, -1) if key[:i] in owner_of), None)
+        if parent:
+            children.setdefault(parent, []).append(slug)
+        else:
+            roots.append(slug)
+
+    def node(slug):
+        """[slug, children]: the protocols under it that hold none first, by name, then the
+        ones that hold others, by name; a folded item names the first and lists the second."""
+        kids = sorted(children.get(slug, []), key=lambda s: by_slug[s]["name"].casefold())
+        kids.sort(key=lambda s: bool(children.get(s)))
+        return [slug, [node(kid) for kid in kids]]
+
+    # Ethernet first (almost everything sits on it), then the rest by name.
+    roots.sort(key=lambda s: (paths[s][0] != "ETH", by_slug[s]["name"].casefold()))
+    return [node(slug) for slug in roots]
+
+
+def landing_groups():
+    """The groups of the landing page's protocol list: [(heading, [catalogue slugs])], in order.
+    `protocol_groups.json` names each protocol by its site id (scripts/site_protocol_ids.json,
+    which tests/site_protocol_list_test.rs holds to the registries) and its page slug."""
+    groups = []
+    for group in json.loads(GROUPS_FILE.read_text()):
+        slugs = []
+        for protocol in group["protocols"]:
+            if protocol["slug"] not in slugs:
+                slugs.append(protocol["slug"])
+        groups.append((group["group"], slugs))
+    return groups
+
+
+def group_view(entries):
+    by_slug = {entry["slug"]: entry for entry in entries}
+    groups = landing_groups()
+    unknown = sorted({s for _, slugs in groups for s in slugs} - set(by_slug))
+    if unknown:
+        raise SystemExit(f"{GROUPS_FILE.name} names protocols with no catalogue entry: {unknown}")
+    placed = {s for _, slugs in groups for s in slugs}
+    # A protocol the landing page does not name (one of several sharing a module, like inetd's
+    # services) goes with a protocol from its own module.
+    module_group = {}
+    for heading, slugs in groups:
+        for slug in slugs:
+            for _, side in roles_of(by_slug[slug]):
+                module_group.setdefault(side.get("source_module"), heading)
+    other = []
+    for entry in entries:
+        if entry["slug"] in placed:
+            continue
+        heading = next(
+            (module_group[s.get("source_module")] for _, s in roles_of(entry) if s.get("source_module") in module_group),
+            None,
+        )
+        target = next((g for g in groups if g[0] == heading), None)
+        if target:
+            target[1].append(entry["slug"])
+        else:
+            other.append(entry["slug"])
+    if other:
+        groups.append(("other", other))
+    return [[heading, slugs] for heading, slugs in groups if slugs]
+
+
+INDEX_VIEWS = ("stack", "group", "name")
+
+
+def index_data(catalog):
+    """protocols/index.json: what the landing page's protocol list (js/catalog.js) draws, once
+    for all three orderings, and what --check reads back."""
     entries = catalog["protocols"]
-    counts = catalog["counts"]
-    seen_families = {
-        family
-        for entry in entries
-        for _, side in roles_of(entry)
-        if side["compiled"]
-        for family in side["transport_families"]
-    }
-    seen_states = {
-        side["maturity"]["state"] for entry in entries for _, side in roles_of(entry) if side["compiled"]
-    }
-    family_options = "".join(
-        f'<option value="{key}">{esc(label)}</option>' for key, label in FAMILY_LABELS if key in seen_families
-    )
-    state_options = "".join(
-        f'<option value="{s.lower()}">{s}</option>' for s in MATURITY_ORDER if s in seen_states
-    )
-    legend = "".join(
-        f"<dt>{badge(state)}</dt><dd>{esc(MATURITY_MEANING[(state, 'server')])}</dd>"
-        for state in MATURITY_ORDER
-        if state in seen_states
-    )
-    missing = (counts["servers"] - counts["servers_compiled"]) + (
-        counts["clients"] - counts["clients_compiled"]
-    )
-    missing_note = (
-        f" {missing} of them are not in the build this catalogue was generated from "
-        f'({esc(catalog["build"]["os"])}/{esc(catalog["build"]["arch"])}); their pages say what a build needs.'
-        if missing
-        else ""
-    )
-    rows = "\n".join("            " + index_row(entry) for entry in entries)
-    # What --check reads back: which binary wrote this, and the names it knew.
-    meta = {
+    return {
         "netget_version": catalog["netget_version"],
-        "schema_version": catalog["schema_version"],
-        "build": catalog["build"],
-        "counts": counts,
-        "names": {
-            role: sorted({entry[role]["name"] for entry in entries if entry.get(role)})
-            for role in ("server", "client")
+        "servers": catalog["counts"]["servers"],
+        "clients": catalog["counts"]["clients"],
+        "protocols": {
+            entry["slug"]: {
+                "name": entry["name"],
+                "about": index_summary(entry),
+                "search": search_words(entry),
+            }
+            for entry in entries
         },
-        "known_names_without_an_entry": catalog["known_names_without_an_entry"],
+        "stack": stack_tree(entries),
+        "group": group_view(entries),
+        "name": [e["slug"] for e in sorted(entries, key=lambda e: e["name"].casefold())],
+        # Which binary wrote this, and the names it knew.
+        "meta": {
+            "netget_version": catalog["netget_version"],
+            "schema_version": catalog["schema_version"],
+            "build": catalog["build"],
+            "counts": catalog["counts"],
+            "names": {
+                role: sorted({entry[role]["name"] for entry in entries if entry.get(role)})
+                for role in ("server", "client")
+            },
+            "known_names_without_an_entry": catalog["known_names_without_an_entry"],
+        },
     }
-    meta_json = json.dumps(meta, ensure_ascii=False).replace("<", "\\u003c")
-    body = f"""        <header class="proto-head">
-            <h1>Protocol catalogue</h1>
-            <p class="lede">Every protocol NetGet speaks, generated from the registry of NetGet {esc(catalog["netget_version"])}: {counts["servers"]} server and {counts["clients"]} client implementations on {len(entries)} pages.{missing_note} Each page has the protocol's maturity and what that rating rests on, a quick start to copy, and its events, actions and parameters.</p>
-        </header>
-        <section class="section" aria-label="Maturity levels">
-            <dl class="facts legend">{legend}</dl>
-        </section>
-        <section class="section" aria-label="Protocols">
-            <form class="cat-filters" id="catalog-filters" hidden role="search" aria-label="Filter protocols">
-                <label>Search <input type="search" id="filter-q" name="q" placeholder="name, alias, stack…" autocomplete="off"></label>
-                <label>Role <select id="filter-role" name="role"><option value="">any</option><option value="server">server</option><option value="client">client</option><option value="both">server and client</option></select></label>
-                <label>Maturity <select id="filter-maturity" name="maturity"><option value="">any</option>{state_options}</select></label>
-                <label>Transport <select id="filter-family" name="family"><option value="">any</option>{family_options}</select></label>
-                <output id="filter-count" for="filter-q filter-role filter-maturity filter-family" aria-live="polite"></output>
-            </form>
-            <div class="cat-table-wrap"><table class="cat-table cat-index" id="catalog-table">
-            <thead><tr><th scope="col">Protocol</th><th scope="col">Server</th><th scope="col">Client</th><th scope="col">Stack</th><th scope="col">Port</th><th scope="col">What it is</th></tr></thead>
-            <tbody>
-{rows}
-            </tbody></table></div>
-            <p class="caption" id="filter-empty" hidden>No protocol matches. Clear a filter to see more.</p>
-            <script type="application/json" id="catalog-meta">{meta_json}</script>
-        </section>"""
-    return page_shell(
-        "Protocol catalogue | NetGet",
-        f'Every network protocol NetGet speaks as a server or a client, {len(entries)} pages: '
-        "maturity, well-known port, events, actions, parameters and a copy-paste quick start for each.",
-        f"{SITE_URL}/protocols/index.html",
-        body,
-        scripts=("catalog.js",),
+
+
+# Regions of the landing page this script writes, between `<!-- catalog:NAME -->` and
+# `<!-- /catalog:NAME -->`: the sentence over the protocol list, and the list as plain links in
+# A-Z order, which is what a reader without JavaScript (or a crawler) sees and what
+# js/catalog.js replaces with the three orderings.
+def landing_regions(data):
+    links = ",\n".join(
+        f'                <a href="protocols/{slug}.html">{esc(data["protocols"][slug]["name"])}</a>'
+        for slug in data["name"]
     )
+    return {
+        "lede": f'<p class="cat-lede">{data["servers"]} server and {data["clients"]} client protocols '
+        f'NetGet supports on version {esc(data["netget_version"])}.</p>',
+        "static": f'<p class="cat-static">\n{links}\n            </p>',
+    }
+
+
+def with_landing_regions(page, data):
+    """The landing page with its generated regions rewritten; raises when a marker is missing."""
+    for name, html in landing_regions(data).items():
+        start_marker, end_marker = f"<!-- catalog:{name} -->", f"<!-- /catalog:{name} -->"
+        start, end = page.find(start_marker), page.find(end_marker)
+        if start < 0 or end < start:
+            raise SystemExit(f"index.html has no {start_marker} ... {end_marker} markers")
+        page = page[:start] + f"{start_marker}\n            {html}\n            " + page[end:]
+    return page
+
+
+def redirect_page():
+    """protocols/index.html sends a visitor to the list on the landing page, keeping a search
+    or view the link carried."""
+    target = "../index.html#protocols"
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Protocols | NetGet</title>
+    <meta name="description" content="Every protocol NetGet speaks is listed on the NetGet home page.">
+    <meta name="robots" content="noindex">
+    <link rel="canonical" href="{SITE_URL}/#protocols">
+    <meta http-equiv="refresh" content="0; url={target}">
+    <script>location.replace('../' + location.search + '#protocols');</script>
+</head>
+<body>
+    <p>The protocol list is on the <a href="{target}">NetGet home page</a>.</p>
+</body>
+</html>
+"""
 
 
 def sitemap(entries):
     urls = [f"{SITE_URL}/{page}" for page in STATIC_PAGES]
-    urls.append(f"{SITE_URL}/protocols/index.html")
     urls.extend(f'{SITE_URL}/protocols/{entry["slug"]}.html' for entry in entries)
     body = "".join(f"  <url><loc>{esc(u)}</loc></url>\n" for u in urls)
     return (
@@ -829,7 +1005,12 @@ def build(catalog, out):
     for stale in pages.glob("*.html"):
         if stale.name not in wanted:
             stale.unlink()
-    (pages / "index.html").write_text(index_page(catalog))
+    (pages / "index.html").write_text(redirect_page())
+    data = index_data(catalog)
+    (pages / "index.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    landing = out / "index.html"
+    if landing.is_file():
+        landing.write_text(with_landing_regions(landing.read_text(), data))
     missing_docs = []
     for entry in entries:
         (pages / f'{entry["slug"]}.html').write_text(protocol_page(entry))
@@ -839,9 +1020,15 @@ def build(catalog, out):
     (out / "sitemap.xml").write_text(sitemap(entries))
     total = sum(f.stat().st_size for f in pages.glob("*.html"))
     print(
-        f"Protocol catalogue: {len(entries)} protocol pages + index in {pages} "
-        f"({total / 1e6:.1f} MB), sitemap with {len(entries) + 1 + len(STATIC_PAGES)} URLs"
+        f"Protocol catalogue: {len(entries)} protocol pages + index.json in {pages} "
+        f"({total / 1e6:.1f} MB), sitemap with {len(entries) + len(STATIC_PAGES)} URLs"
     )
+    unwritten = [entry["slug"] for entry in entries if not about_of(entry).get("about")]
+    if unwritten:
+        print(
+            f"  note: {len(unwritten)} protocols have no description in {ABOUT_FILE.name} and open with "
+            "NetGet's own: " + ", ".join(unwritten[:8]) + (" …" if len(unwritten) > 8 else "")
+        )
     if missing_docs:
         print(
             f"  note: {len(missing_docs)} roles have no AGENTS.md to link: " + ", ".join(missing_docs[:8])
@@ -868,8 +1055,8 @@ class PageScan(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.links, self.ids, self.problems, self.stack = [], [], [], []
-        self.title, self.description, self.rows, self.meta = "", None, [], ""
-        self._in_title = self._in_meta = False
+        self.title, self.description = "", None
+        self._in_title = False
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -880,12 +1067,8 @@ class PageScan(HTMLParser):
                 self.links.append(attrs[key])
         if tag == "meta" and attrs.get("name") == "description":
             self.description = attrs.get("content", "")
-        if tag == "tr" and "data-roles" in attrs:
-            self.rows.append(attrs)
         if tag == "title":
             self._in_title = True
-        if tag == "script" and attrs.get("id") == "catalog-meta":
-            self._in_meta = True
         if tag in BLOCK and "p" in self.stack:
             self.problems.append(f"<{tag}> inside <p>")
         if tag == "a" and "a" in self.stack:
@@ -901,8 +1084,6 @@ class PageScan(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self._in_title = False
-        if tag == "script":
-            self._in_meta = False
         if tag in VOID:
             return
         if not self.stack or self.stack[-1] != tag:
@@ -916,8 +1097,6 @@ class PageScan(HTMLParser):
     def handle_data(self, data):
         if self._in_title:
             self.title += data
-        if self._in_meta:
-            self.meta += data
 
 
 def scan(path):
@@ -998,26 +1177,43 @@ def normalise(name):
 def check(out):
     """Is the generated catalogue under `out` fit to deploy? Raises SystemExit when not."""
     out = Path(out)
-    index = out / "protocols" / "index.html"
+    index = out / "protocols" / "index.json"
     how = "site/build_catalog.py --netget <path to a netget built from this tree>"
     if not index.is_file():
         raise SystemExit(f"{index} is missing: run {how}")
-    scanned = scan(index)
-    rows = scanned.rows
     problems = []
     try:
-        meta = json.loads(scanned.meta)
-    except ValueError:
-        raise SystemExit(f"{index} carries no catalogue metadata: run {how}")
+        data = json.loads(index.read_text())
+        meta = data["meta"]
+    except (ValueError, KeyError):
+        raise SystemExit(f"{index} is not a catalogue index: run {how}")
     pages = {p.stem for p in (out / "protocols").glob("*.html")} - {"index"}
-    slugs = listed = set(re.findall(r'<td><a href="([a-z0-9-]+)\.html">', index.read_text()))
-    if pages != listed:
+    slugs = set(data["protocols"])
+    if slugs != pages:
         problems.append(
-            f"pages and index disagree: only on disk {sorted(pages - listed)[:5]}, "
-            f"only in the index {sorted(listed - pages)[:5]}"
+            f"pages and the index disagree: only on disk {sorted(pages - slugs)[:5]}, "
+            f"only in the index {sorted(slugs - pages)[:5]}"
         )
-    if len(rows) != len(listed):
-        problems.append(f"{len(rows)} index rows for {len(listed)} links")
+
+    # Each ordering lists every page; the stack tree and A-Z list each exactly once.
+    def flatten(nodes):
+        for slug, kids in nodes:
+            yield slug
+            yield from flatten(kids)
+
+    listed = {
+        "stack": list(flatten(data["stack"])),
+        "group": [slug for _, group in data["group"] for slug in group],
+        "name": data["name"],
+    }
+    landing = out / "index.html"
+    if landing.is_file() and with_landing_regions(landing.read_text(), data) != landing.read_text():
+        problems.append("index.html's protocol count or plain protocol list does not match protocols/index.json")
+    for key in INDEX_VIEWS:
+        if set(listed[key]) != slugs:
+            problems.append(f"the index's {key} ordering does not list exactly the protocols")
+        if key != "group" and len(listed[key]) != len(set(listed[key])):
+            problems.append(f"the index's {key} ordering lists a protocol twice")
 
     # The catalogue was generated by some binary. It is stale when the tree has since gained
     # or lost a protocol, which the registries' own name tables say without building anything.
@@ -1039,7 +1235,7 @@ def check(out):
         problems.append("sitemap.xml is missing")
     else:
         in_sitemap = set(re.findall(r"<loc>" + re.escape(SITE_URL) + r"/protocols/([a-z0-9-]+)\.html</loc>", sitemap_file.read_text()))
-        if in_sitemap - {"index"} != slugs:
+        if in_sitemap != slugs:
             problems.append("sitemap.xml does not list exactly the protocol pages")
 
     _, _, link_problems = check_links(out / "protocols") if not (out / "css").is_dir() else check_links(out)

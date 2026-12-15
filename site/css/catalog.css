@@ -7,9 +7,9 @@
 .proto-head { padding: 1rem 0 0.5rem; }
 .proto-head h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); }
 .proto-stack { margin-top: 0.5rem; font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
-.role-chips { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin-top: 0.8rem; font-size: 0.82rem; }
-.role-chip { color: var(--text); text-decoration: none; }
-.role-chip:hover { color: var(--green); }
+.wiki-link { margin-top: 0.8rem; font-size: 0.82rem; }
+.wiki-link a { color: var(--muted); text-decoration: none; }
+.wiki-link a:hover { color: var(--green); }
 .lede { margin-top: 1rem; font-size: 0.92rem; }
 .catalog h2 { margin-bottom: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
 .catalog .section:first-of-type h2 { border-top: 0; }
@@ -22,7 +22,8 @@
 .badge-stable { color: var(--green); }
 .badge-beta { color: var(--cyan); }
 .badge-experimental { color: var(--yellow); }
-.badge-incomplete, .badge-not-in-this-build { color: var(--muted); }
+.badge-incomplete { color: var(--muted); }
+.badge[title] { cursor: help; }
 .catalog h2 .badge { margin-left: 0.4rem; }
 .facts { display: grid; grid-template-columns: 11rem 1fr; margin: 0.6rem 0; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); font-size: 0.8rem; overflow: hidden; }
 .facts dt, .facts dd { margin: 0; padding: 0.55rem 0.8rem; border-top: 1px solid var(--border); }
@@ -30,8 +31,6 @@
 .facts dt { color: var(--cyan); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.03em; border-right: 1px solid var(--border); }
 .facts dd { overflow-wrap: anywhere; }
 .facts dd p + p { margin-top: 0.5rem; }
-.facts.legend { grid-template-columns: 8rem 1fr; }
-.facts.legend dt { text-transform: none; }
 .cat-table-wrap { margin-block: 0.6rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); overflow-x: auto; }
 .cat-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
 .cat-table th, .cat-table td { padding: 0.5rem 0.7rem; border-top: 1px solid var(--border); text-align: left; vertical-align: top; }
@@ -41,24 +40,70 @@
 .cat-table td:last-child { min-width: 14rem; overflow-wrap: anywhere; }
 .cat-table a { text-decoration: none; }
 .cat-table a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.cat-index td:nth-child(4) { color: var(--muted); }
-.cat-index td:nth-child(5) { white-space: nowrap; font-family: var(--mono); font-size: 0.72rem; }
-.cat-index .none { color: var(--border); }
 .eg { color: var(--muted); }
 .eg-label { margin-top: 0.7rem; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
 .catalog .code-block pre { max-height: 26rem; overflow: auto; white-space: pre; line-height: 1.6; }
 .links { margin: 0.6rem 0; padding-left: 1.2rem; font-size: 0.84rem; }
 .links li + li { margin-top: 0.3rem; }
-.cat-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.7rem 1rem; margin-bottom: 0.8rem; font-size: 0.74rem; color: var(--muted); }
-.cat-filters label { display: grid; gap: 0.2rem; }
-.cat-filters input, .cat-filters select { padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--text); font-size: 0.82rem; }
-.cat-filters input { width: min(18rem, 70vw); }
-.cat-filters output { margin-left: auto; padding-bottom: 0.45rem; font-family: var(--mono); }
+.catalog .section + .section { padding-top: 0; }
+#protocols h2 { margin-bottom: 0.4rem; }
+.cat-lede { margin-bottom: 0.8rem; font-size: 0.86rem; color: var(--muted); }
+.cat-static { margin: 0; padding: 0.8rem 1rem; font-size: 0.82rem; line-height: 1.7; color: var(--muted); }
+.cat-static a { text-decoration: none; }
+.cat-static a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.cat-empty { margin-top: 0.6rem; font-size: 0.82rem; color: var(--muted); }
+.cat-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 1rem; margin-bottom: 0.8rem; font-size: 0.74rem; color: var(--muted); }
+.cat-filters input { width: min(20rem, 100%); padding: 0.45rem 0.7rem; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--text); font-size: 0.82rem; }
+.cat-views { display: inline-flex; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+.cat-views button { padding: 0.4rem 0.8rem; border: 0; background: var(--panel); color: var(--muted); font: inherit; font-size: 0.78rem; cursor: pointer; }
+.cat-views button + button { border-left: 1px solid var(--border); }
+.cat-views button[aria-pressed="true"] { background: var(--panel-2); color: var(--text); font-weight: 600; }
+.cat-filters output { margin-left: auto; font-family: var(--mono); }
+/* The index: nested lists drawn as one table. The lists themselves add no margin, border or
+   padding: every row spans the full width, indents by padding (--d levels of --indent), and
+   narrows its name column by the same amount, so all descriptions start at the same x. Tree
+   guides are drawn inside each row, one line per level, just left of the parent's name, so
+   they join up row to row. */
+.cat-list-wrap { --indent: 1.1rem; --name: 14rem; --pad: 0.5rem; --slot: 0.5rem; margin-block: 0.6rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); overflow: hidden; }
+.cat-list, .cat-children { margin: 0; padding: 0; list-style: none; }
+/* Every item that holds others is folded (the generator marks it): it names the protocols
+   under it that hold no others in place of its description, and shows each that holds others
+   as its own row, folded the same way. A search keeps this layout and fades what does not
+   match. */
+.cat-chips { display: none; }
+.cat-folded > .cat-row > .cat-chips { display: block; }
+.cat-folded > .cat-row > .cat-what { display: none; }
+.cat-folded > .cat-children > .cat-leaf { display: none; }
+.cat-chips { margin: 0; font-size: 0.82rem; line-height: 1.7; color: var(--muted); }
+.cat-chips a { text-decoration: none; white-space: nowrap; }
+.cat-chips a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.cat-searching .cat-chips a { font-weight: 600; }
+.cat-searching .cat-chips a.cat-miss { font-weight: 400; opacity: 0.35; }
+.cat-row {
+    display: grid; grid-template-columns: calc(var(--name) - var(--d, 0) * var(--indent)) minmax(0, 1fr); gap: 0.3rem 1.2rem;
+    padding: 0.6rem 1rem 0.6rem calc(var(--pad) + var(--d, 0) * var(--indent));
+    border-top: 1px solid var(--border);
+    background-image: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px var(--indent));
+    background-size: calc(var(--d, 0) * var(--indent)) 100%;
+    background-position: calc(var(--pad) + var(--slot) / 2) 0;
+    background-repeat: no-repeat;
+}
+.cat-list > .cat-item:first-child > .cat-row { border-top: 0; }
+.cat-name { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; gap: 0.25rem 0.4rem; min-width: 0; padding-left: var(--slot); }
+.cat-name a, .cat-label { font-size: 0.88rem; font-weight: 600; overflow-wrap: anywhere; }
+.cat-name a { text-decoration: none; }
+.cat-name a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.cat-label { color: var(--cyan); font-family: var(--mono); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.03em; }
+.cat-what { margin: 0; font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+/* js/catalog.js sets --name on each list to fit its widest name at its depth. */
+.cat-context > .cat-row .cat-name, .cat-context > .cat-row .cat-what { opacity: 0.35; }
 @media (max-width: 600px) {
     .catalog-page .nav, .catalog-page main, .catalog-page .footer { width: calc(100% - 2.5rem); }
-    .facts, .facts.legend { grid-template-columns: 1fr; }
+    .facts { grid-template-columns: 1fr; }
     .facts dt { border-right: 0; padding-bottom: 0; }
     .facts dt + dd { border-top: 0; padding-top: 0.2rem; }
     .cat-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
     .cat-filters output { margin-left: 0; }
+    .cat-list-wrap { --indent: 0.9rem; --pad: 0.3rem; }
+    .cat-row { grid-template-columns: 1fr; }
 }

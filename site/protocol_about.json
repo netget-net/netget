@@ -1,0 +1,1278 @@
+{
+ "9p": {
+  "about": "9P is a network file protocol developed for the Plan 9 from Bell Labs operating system, where every resource is presented as a file. Clients attach to a server's file tree and walk, open, read, write, create, remove and stat files through a small set of messages. The 9P2000 revision is also used by Inferno (as Styx), QEMU's VirtFS and WSL.",
+  "wikipedia": "https://en.wikipedia.org/wiki/9P_(protocol)"
+ },
+ "a2a": {
+  "about": "Agent2Agent (A2A) is an open protocol for communication between AI agents built by different vendors. An agent publishes an Agent Card describing its skills and endpoint, and clients exchange messages and manage long-running tasks with it over JSON-RPC on HTTP, with streamed updates. Google introduced it in 2025 and it is now a Linux Foundation project.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Agent2Agent"
+ },
+ "a2s": {
+  "about": "A2S is the Valve server query protocol used by Steam and Source engine game servers. Server browsers and monitoring tools send small UDP requests to learn a server's name, map and player count (A2S_INFO), the list of connected players (A2S_PLAYER) and its configuration variables (A2S_RULES), with challenge numbers to limit spoofed queries.",
+  "wikipedia": null
+ },
+ "acme": {
+  "about": "ACME (Automatic Certificate Management Environment) is a protocol for automating the issuance, renewal and revocation of X.509 certificates. A client creates an account, places an order, proves control of each domain through challenges such as http-01 or dns-01, then submits a CSR. Defined in RFC 8555, it is the protocol used by Let's Encrypt.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Automatic_Certificate_Management_Environment"
+ },
+ "activitypub": {
+  "about": "ActivityPub is a W3C Recommendation for decentralized social networking. Servers exchange ActivityStreams 2.0 JSON activities, such as posts, follows and likes, by delivering them to actors' inboxes, with a client-to-server API alongside. It is the federation protocol of Mastodon and other fediverse software, which typically pair it with WebFinger lookups and HTTP signatures.",
+  "wikipedia": "https://en.wikipedia.org/wiki/ActivityPub"
+ },
+ "adb": {
+  "about": "Android Debug Bridge (ADB) is the protocol Android's development tools use to communicate with a device. The adb host tool connects to the adbd daemon on a phone, emulator or other Android device to run shell commands, transfer files, install apps and forward ports. It ships with Google's Android SDK platform tools.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Android_Debug_Bridge"
+ },
+ "adc": {
+  "about": "Advanced Direct Connect (ADC) is a text-based protocol for peer-to-peer file sharing communities, designed as a successor to the original Direct Connect (NMDC) protocol. Clients log in to a hub, which relays chat, searches and user information, and then connect to each other directly to transfer files identified by Tiger tree hashes.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Advanced_Direct_Connect"
+ },
+ "adc-peer": {
+  "about": "ADC peer connections are the client-to-client side of Advanced Direct Connect, a text-based peer-to-peer file sharing protocol and successor to NMDC. After two clients coordinate through a hub, one connects directly to the other to identify itself and request file lists, files or file segments.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Advanced_Direct_Connect"
+ },
+ "afp": {
+  "about": "The Apple Filing Protocol is Apple's proprietary file-sharing protocol for classic Mac OS and macOS, carried over TCP by the Data Stream Interface (DSI). It serves volumes, directories and files with Mac-specific metadata such as resource forks. Apple has deprecated it in favour of SMB, and netatalk provides an open-source implementation.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apple_Filing_Protocol"
+ },
+ "amqp": {
+  "about": "The Advanced Message Queuing Protocol (AMQP) is an open wire protocol for message-oriented middleware. Clients publish messages to exchanges on a broker, which routes them to queues for consumers. Version 0-9-1 is the dialect RabbitMQ implements; the later AMQP 1.0, an OASIS and ISO standard, uses a different model.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Advanced_Message_Queuing_Protocol"
+ },
+ "amqp1": {
+  "about": "AMQP 1.0 is the OASIS and ISO/IEC standard version of the Advanced Message Queuing Protocol, a binary wire protocol for exchanging messages between applications and brokers. It defines connections, sessions and links with flow control by credit, message transfer and settlement, and is used by brokers and services such as Apache ActiveMQ Artemis, Apache Qpid and Azure Service Bus.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Advanced_Message_Queuing_Protocol"
+ },
+ "anthropic": {
+  "about": "The Anthropic Messages API is the HTTP JSON API for Anthropic's Claude models. Clients send a conversation as a list of messages, optionally with a system prompt and tool definitions, and receive the model's reply either whole or streamed as server-sent events. Related endpoints count tokens and list available models.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Anthropic"
+ },
+ "apache-pulsar": {
+  "about": "Apache Pulsar is an open-source distributed publish-subscribe messaging and streaming platform, originally developed at Yahoo and now an Apache Software Foundation project. Producers and consumers talk to Pulsar brokers over a binary protocol built on Protocol Buffers, publishing to topics and receiving messages through named subscriptions with acknowledgements.",
+  "wikipedia": null
+ },
+ "arp": {
+  "about": "The Address Resolution Protocol (ARP) maps IPv4 addresses to link-layer hardware addresses, such as Ethernet MAC addresses, on a local network. A host broadcasts a request asking which machine holds an IP address, and the owner replies with its MAC address. Defined in RFC 826.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Address_Resolution_Protocol"
+ },
+ "bacnet-ip": {
+  "about": "BACnet is the data communication protocol for building automation and control networks, standardized as ASHRAE 135 and ISO 16484-5. BACnet/IP carries it over UDP so controllers, sensors and workstations can discover each other with Who-Is/I-Am and read or write properties of objects such as temperature inputs, setpoints and schedules.",
+  "wikipedia": "https://en.wikipedia.org/wiki/BACnet"
+ },
+ "beanstalkd": {
+  "about": "Beanstalkd is a simple work queue server with a text protocol over TCP. Producers put jobs with a priority and delay into named tubes; workers reserve jobs, then delete, release or bury them when done. It is used to run slow or background tasks asynchronously.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Message_queue"
+ },
+ "bfd": {
+  "about": "Bidirectional Forwarding Detection is a lightweight protocol that detects failures in the forwarding path between two routers within milliseconds. Peers exchange periodic Control packets and declare the session down when they stop arriving, prompting routing protocols such as BGP and OSPF to react. Defined in RFC 5880, with UDP encapsulation for single-hop and multihop sessions in RFC 5881 and RFC 5883.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bidirectional_Forwarding_Detection"
+ },
+ "bgp": {
+  "about": "The Border Gateway Protocol (BGP) is the inter-domain routing protocol of the Internet. Routers in different autonomous systems establish sessions over TCP and exchange reachability information for IP prefixes, with path attributes used for routing policy. The current version, BGP-4, is defined in RFC 4271.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Border_Gateway_Protocol"
+ },
+ "bitcoin": {
+  "about": "The Bitcoin JSON-RPC interface is the remote procedure call API exposed over HTTP by a Bitcoin Core node. Wallets, explorers and scripts use it to query the blockchain, blocks, transactions and mempool, and to manage wallet keys, balances and payments.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bitcoin_Core"
+ },
+ "bitcoin-p2p": {
+  "about": "The Bitcoin peer-to-peer protocol is how Bitcoin nodes find each other and propagate transactions and blocks. Peers exchange binary messages such as version, verack, inv, getdata, tx, block and headers, each framed with a network magic value, command name and checksum.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bitcoin_network"
+ },
+ "bluetooth-ble": {
+  "about": "Bluetooth Low Energy is the low-power wireless technology in the Bluetooth specification, maintained by the Bluetooth SIG, aimed at sensors, wearables and other battery-powered devices. A peripheral exposes its data through the Generic Attribute Profile (GATT) as services and characteristics, which a central device discovers, reads, writes and subscribes to.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-battery": {
+  "about": "The Battery Service is a Bluetooth Low Energy GATT service, defined by the Bluetooth SIG, that exposes a device's battery level as a percentage. Phones and computers read the Battery Level characteristic, or subscribe to its notifications, to show the charge of headphones, keyboards, sensors and other peripherals.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-beacon": {
+  "about": "A Bluetooth Low Energy beacon is a device that repeatedly broadcasts small advertising packets without accepting connections. Formats such as Apple's iBeacon and Google's Eddystone encode identifiers, URLs or telemetry in these packets so that nearby phones and receivers can detect proximity and trigger location-based behaviour.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy_beacon"
+ },
+ "bluetooth-ble-cycling": {
+  "about": "The Cycling Speed and Cadence Service is a Bluetooth SIG GATT service used by bicycle sensors. It reports cumulative wheel and crank revolution counts with event timestamps, from which a bike computer or fitness app calculates speed, distance and pedalling cadence.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-data-stream": {
+  "about": "A custom, non-standard GATT service over Bluetooth Low Energy that streams real-time sensor or telemetry readings from a peripheral to a connected central, typically as characteristic notifications. Unlike the Bluetooth SIG's adopted services, its characteristics and data layout are defined by the application rather than by a published specification.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-environmental": {
+  "about": "The Environmental Sensing Service is a Bluetooth Low Energy GATT service, defined by the Bluetooth SIG, for devices that report environmental measurements. It exposes characteristics such as temperature, humidity and pressure that a phone or gateway can read or subscribe to, and is used by weather stations and indoor climate sensors.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-file-transfer": {
+  "about": "This entry is a custom GATT service, not a Bluetooth SIG standard, for moving files or firmware images over Bluetooth Low Energy. A client writes commands to a control-point characteristic and the file content moves in chunks through a separate data characteristic, the pattern many vendors use for over-the-air updates.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-gamepad": {
+  "about": "A Bluetooth LE gamepad uses the HID over GATT Profile, which carries USB-style Human Interface Device reports over the GATT HID Service. The device publishes a report descriptor describing its buttons and axes, then sends input reports as the controls change.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-heart-rate": {
+  "about": "The Heart Rate Service is a Bluetooth SIG-adopted GATT service (UUID 0x180D) used by chest straps, watches and other fitness sensors. It reports heart rate measurements in beats per minute through notifications, optionally with energy expended and RR intervals, and exposes the sensor's body location.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-keyboard": {
+  "about": "HID over GATT (HOGP) is the Bluetooth Low Energy profile, defined by the Bluetooth SIG, that carries Human Interface Device reports through the HID Service. A BLE keyboard uses it to describe itself with a report map and send key presses to a paired computer, phone or tablet, which treats it like a wired USB keyboard.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-mouse": {
+  "about": "A Bluetooth Low Energy mouse uses HID over GATT, the Bluetooth SIG profile that carries USB-style Human Interface Device reports through the HID Service. The device exposes a report map describing its buttons, motion and wheel, and sends input reports as notifications to the connected computer or phone.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-presenter": {
+  "about": "A Bluetooth LE presentation clicker is a HID over GATT keyboard device. It exposes the GATT HID Service and sends key reports such as Page Up and Page Down, so presentation software on the paired host advances or goes back through slides.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-proximity": {
+  "about": "The Bluetooth SIG's Proximity and Find Me profiles use Bluetooth Low Energy to raise an alert when a device moves out of range or to make it signal on request. They build on the Immediate Alert, Link Loss and Tx Power GATT services, which let a client trigger an alert, set the alert level used on disconnection and estimate distance from transmit power.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-remote": {
+  "about": "A Bluetooth Low Energy media remote uses the HID over GATT profile with consumer control reports, the HID usage page for media keys. Through the HID Service the paired host receives play, pause, volume and track-skip commands, as it would from the media keys of a keyboard.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-running": {
+  "about": "The Running Speed and Cadence Service is a Bluetooth SIG GATT service for foot pods and other running sensors. It reports instantaneous speed and cadence, and optionally stride length, total distance and whether the user is walking or running, as notifications to a watch, phone or fitness app.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-thermometer": {
+  "about": "The Health Thermometer Service is a Bluetooth SIG GATT service for thermometers. Its Temperature Measurement characteristic reports readings in Celsius or Fahrenheit, optionally with a timestamp and temperature type (such as body site), and devices can also send intermediate readings while measuring.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bluetooth-ble-weight-scale": {
+  "about": "The Weight Scale Service is a Bluetooth SIG-adopted GATT service (UUID 0x181D) for body weight scales. It sends weight measurements, optionally with a timestamp, user ID, BMI and height, as indications, and describes the scale's supported features and measurement resolution.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+ },
+ "bmp": {
+  "about": "The BGP Monitoring Protocol (BMP) lets routers stream their BGP state to a monitoring station. A router opens a session to a collector and reports peer up and down events, the routes received from each peer, and statistics, giving operators visibility without peering with the router. Defined in RFC 7854.",
+  "wikipedia": "https://en.wikipedia.org/wiki/BGP_Monitoring_Protocol"
+ },
+ "bolt": {
+  "about": "Bolt is the binary client-server protocol of the Neo4j graph database. Drivers and tools such as cypher-shell use it to authenticate, send Cypher queries with parameters and stream back result records, with messages encoded in the PackStream serialization format. Other graph databases, such as Memgraph, also implement it.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bolt_(network_protocol)"
+ },
+ "bootp": {
+  "about": "BOOTP (Bootstrap Protocol) lets a network client, typically a diskless workstation, obtain its IP address, the address of a boot server and the name of a boot file to load, usually via TFTP. Defined in RFC 951, it is the predecessor of DHCP, which extends its message format.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Bootstrap_Protocol"
+ },
+ "caldav": {
+  "about": "CalDAV is an extension of WebDAV for accessing and managing calendar data on a server, defined in RFC 4791. Clients discover calendar collections and create, read, update, delete and query events and tasks stored as iCalendar objects, which lets calendars be shared and synchronised across devices and applications.",
+  "wikipedia": "https://en.wikipedia.org/wiki/CalDAV"
+ },
+ "can": {
+  "about": "Controller Area Network (CAN) is a serial bus standard that lets electronic control units in vehicles and industrial equipment exchange short, prioritised frames without a host computer. Standardised as ISO 11898, it underlies higher-layer protocols such as OBD-II diagnostics and SAE J1939; CAN FD extends it with larger payloads and a faster data phase.",
+  "wikipedia": "https://en.wikipedia.org/wiki/CAN_bus"
+ },
+ "cap-n-proto-rpc": {
+  "about": "Cap'n Proto RPC is the remote procedure call protocol of Cap'n Proto, a data interchange format created by Kenton Varda. It is a capability-based system: peers call methods on object references passed between them, defined by a schema, and promise pipelining lets a client call methods on results before they arrive to save round trips.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Cap%27n_Proto"
+ },
+ "carddav": {
+  "about": "CardDAV is an extension of WebDAV for accessing, managing and sharing contact information. Address books are WebDAV collections of vCard resources, which clients discover, create, update, delete and search with REPORT queries. It is defined in RFC 6352.",
+  "wikipedia": "https://en.wikipedia.org/wiki/CardDAV"
+ },
+ "cassandra": {
+  "about": "Apache Cassandra is an open-source distributed wide-column NoSQL database. Clients connect with the CQL native binary protocol to run Cassandra Query Language statements, a SQL-like language for keyspaces and tables, and receive typed result rows. ScyllaDB implements the same protocol.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_Cassandra"
+ },
+ "cdp": {
+  "about": "Cisco Discovery Protocol (CDP) is Cisco's proprietary layer-2 protocol for discovering directly connected network devices. Devices periodically multicast advertisements carrying their hostname, platform, software version, interface and addresses, which neighbours keep in a table used for network mapping and troubleshooting.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Cisco_Discovery_Protocol"
+ },
+ "chargen": {
+  "about": "The Character Generator Protocol (CHARGEN) is a simple Internet service defined in RFC 864. Over TCP the server sends a continuous stream of printable ASCII characters until the client disconnects; over UDP it answers each datagram with a datagram of characters. It was used for testing and measurement and is now mostly disabled because it can be abused for amplification attacks.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Character_Generator_Protocol"
+ },
+ "chrome-devtools": {
+  "about": "The Chrome DevTools Protocol lets tools instrument, inspect, debug and automate Chromium-based browsers. Clients connect over WebSocket to the browser's remote debugging port and exchange JSON commands and events grouped into domains such as Page, Runtime and Network. Puppeteer, Playwright and the DevTools front end use it.",
+  "wikipedia": null
+ },
+ "chromecast": {
+  "about": "Google Cast is Google's protocol for sending media and app sessions from a phone, browser or computer to a receiver such as a Chromecast or smart TV. Senders connect to the receiver over TLS and exchange length-prefixed protobuf messages on named namespaces (CASTV2) to launch receiver applications and control media playback.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Chromecast"
+ },
+ "clickhouse": {
+  "about": "ClickHouse is an open-source column-oriented database for analytical (OLAP) queries. Its native protocol is a binary TCP protocol used by clickhouse-client and client drivers to send SQL queries, receive results and insert data as compressed blocks of columns; the server also offers an HTTP interface.",
+  "wikipedia": "https://en.wikipedia.org/wiki/ClickHouse"
+ },
+ "coap": {
+  "about": "The Constrained Application Protocol (CoAP) is a lightweight web transfer protocol for low-power devices and lossy networks, defined in RFC 7252. It follows a REST model similar to HTTP, with GET, PUT, POST and DELETE on resources, but uses a compact binary format over UDP and supports observing resources for change notifications.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Constrained_Application_Protocol"
+ },
+ "connectrpc": {
+  "about": "Connect is an RPC protocol from Buf that works over HTTP/1.1 and HTTP/2 using Protocol Buffers service definitions. Unary calls are ordinary HTTP POST requests and streaming calls use length-prefixed envelopes, and Connect implementations can also speak gRPC and gRPC-Web.",
+  "wikipedia": "https://en.wikipedia.org/wiki/GRPC"
+ },
+ "consul": {
+  "about": "Consul is HashiCorp's tool for service discovery, health checking and distributed configuration. Its agents expose an HTTP API through which clients register services, query the service catalog and health checks, and read and write a hierarchical key-value store.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Consul_(software)"
+ },
+ "couchdb": {
+  "about": "Apache CouchDB is an open-source document database that stores JSON documents and exposes them through an HTTP API. Clients create, read, update and delete documents with ordinary HTTP methods, query them through views and Mango queries, and replicate databases between servers.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_CouchDB"
+ },
+ "d-bus": {
+  "about": "D-Bus is an inter-process communication system from freedesktop.org, used mainly on Linux desktops and systems. Processes connect to a message bus, usually the system bus or a per-user session bus, to call methods on objects exported by other processes, read properties and receive signals, using a typed binary message format.",
+  "wikipedia": "https://en.wikipedia.org/wiki/D-Bus"
+ },
+ "dap": {
+  "about": "The Debug Adapter Protocol, created by Microsoft for Visual Studio Code, standardizes communication between a development tool and a debugger through a debug adapter. Content-Length-framed JSON messages cover launching or attaching, breakpoints, stepping, threads, stack frames, scopes, variables and program output.",
+  "wikipedia": null
+ },
+ "datalink": {
+  "about": "Raw Ethernet framing at the data link layer (layer 2): frames carrying destination and source MAC addresses, an EtherType or length field and a payload, sent and received directly on a network interface without an IP stack in between. Raw frame access is used for custom layer 2 protocols, network testing and packet injection.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Ethernet_frame"
+ },
+ "daytime": {
+  "about": "The Daytime Protocol is a simple Internet service that returns the current date and time as a human-readable line of text. A client connects over TCP or sends a UDP datagram, and the server replies with the time in no fixed format. Defined in RFC 867, it is now used mainly for testing and debugging.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Daytime_Protocol"
+ },
+ "db2": {
+  "about": "IBM Db2 is a family of relational database products from IBM. Its clients talk to the server using DRDA (Distributed Relational Database Architecture), an Open Group standard wire protocol for connecting, authenticating and running SQL statements, which Apache Derby's network server also implements.",
+  "wikipedia": "https://en.wikipedia.org/wiki/IBM_Db2"
+ },
+ "dc": {
+  "about": "Direct Connect (NMDC) is a peer-to-peer file sharing protocol in which clients connect to a central hub for chat, user lists and file searches, while files are transferred directly between clients. DC++ is a widely used client.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Direct_Connect_(protocol)"
+ },
+ "devp2p": {
+  "about": "devp2p is the peer-to-peer networking stack used by Ethereum execution clients. Nodes, identified by enode URLs, connect over the encrypted RLPx transport, exchange Hello messages to agree on capabilities, and then run subprotocols such as the eth wire protocol to exchange chain status, block headers and bodies, and transactions.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Ethereum"
+ },
+ "dhcp": {
+  "about": "The Dynamic Host Configuration Protocol (DHCP) automatically assigns IP addresses and network settings, such as the subnet mask, default gateway and DNS servers, to hosts joining a network. A client broadcasts a discover message and completes an offer, request and acknowledge exchange with a server. DHCP for IPv4 is defined in RFC 2131.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Dynamic_Host_Configuration_Protocol"
+ },
+ "dhcpv6": {
+  "about": "DHCPv6 is the Dynamic Host Configuration Protocol for IPv6, defined in RFC 8415. Clients use it to obtain IPv6 addresses and configuration such as DNS servers, and routers use it to request delegated prefixes for downstream networks. It complements or replaces stateless address autoconfiguration on IPv6 networks.",
+  "wikipedia": "https://en.wikipedia.org/wiki/DHCPv6"
+ },
+ "diameter": {
+  "about": "Diameter is an authentication, authorization and accounting (AAA) protocol and the successor to RADIUS. Messages carry attribute-value pairs (AVPs) between peers, and applications such as NASREQ build on the base protocol. Defined in RFC 6733, it is widely used in mobile core networks such as LTE and IMS.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Diameter_(protocol)"
+ },
+ "dicom": {
+  "about": "DICOM (Digital Imaging and Communications in Medicine) is the international standard for storing and exchanging medical images and related data, published by NEMA. Its network services (DIMSE) let devices such as scanners and PACS archives negotiate an association and then verify connectivity (C-ECHO), store images (C-STORE) and query for studies (C-FIND).",
+  "wikipedia": "https://en.wikipedia.org/wiki/DICOM"
+ },
+ "dict": {
+  "about": "The DICT protocol is a TCP-based query and response protocol for looking up word definitions on dictionary servers. Clients list the available databases, search for matching words with strategies such as exact or prefix match, and retrieve definitions. Defined in RFC 2229, it is served by public servers such as dict.org.",
+  "wikipedia": "https://en.wikipedia.org/wiki/DICT"
+ },
+ "discard": {
+  "about": "The Discard Protocol is a simple Internet service defined in RFC 863. The server throws away any data it receives over TCP or UDP and never replies. It serves as a sink for testing, debugging and measuring network connections.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Discard_Protocol"
+ },
+ "dnp3": {
+  "about": "DNP3 (Distributed Network Protocol 3) is a SCADA protocol used mainly by electric and water utilities for communication between control-centre masters and field outstations. Masters poll outstations for event classes and typed data points and issue control operations. It is standardized as IEEE 1815.",
+  "wikipedia": "https://en.wikipedia.org/wiki/DNP3"
+ },
+ "dns": {
+  "about": "The Domain Name System is the Internet's hierarchical, distributed naming system, translating domain names into IP addresses and other records such as mail exchangers and text records. Clients send queries, usually over UDP, to resolvers and authoritative name servers. Its core protocol is defined in RFC 1034 and RFC 1035.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Domain_Name_System"
+ },
+ "docker": {
+  "about": "The Docker Engine API is the REST API served by the Docker daemon (dockerd), usually over a Unix domain socket. The docker command-line tool and other clients use it to create, start, stop and inspect containers, manage images, networks and volumes, and stream logs and events.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Docker_(software)"
+ },
+ "doh": {
+  "about": "DNS over HTTPS (DoH) carries DNS queries and responses inside HTTPS requests, as defined in RFC 8484. Encrypting lookups this way keeps them private from on-path observers and makes them indistinguishable from other web traffic. Web browsers and operating systems use it to reach public and private recursive resolvers.",
+  "wikipedia": "https://en.wikipedia.org/wiki/DNS_over_HTTPS"
+ },
+ "doq": {
+  "about": "DNS over QUIC (DoQ) carries DNS messages over QUIC connections, giving encrypted, authenticated DNS transport. Each query and response uses its own QUIC stream, so one slow answer does not block others. It is defined in RFC 9250.",
+  "wikipedia": "https://en.wikipedia.org/wiki/DNS_over_QUIC"
+ },
+ "dot": {
+  "about": "DNS over TLS carries ordinary DNS queries and responses over a TLS-encrypted TCP connection, protecting them from eavesdropping and tampering between client and resolver. Defined in RFC 7858, it is offered by public resolvers and used by operating systems such as Android for private DNS.",
+  "wikipedia": "https://en.wikipedia.org/wiki/DNS_over_TLS"
+ },
+ "dynamodb": {
+  "about": "Amazon DynamoDB is a managed NoSQL key-value and document database from Amazon Web Services. Its API is JSON over HTTPS, with requests signed using AWS credentials, through which clients create tables and put, get, query, scan, update and delete items.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Amazon_DynamoDB"
+ },
+ "eapol": {
+  "about": "EAPOL (EAP over LAN) is the encapsulation defined in IEEE 802.1X for carrying the Extensible Authentication Protocol directly in Ethernet or Wi-Fi frames. It is used for port-based network access control: a switch or access point blocks a port until the connecting device authenticates, usually against a RADIUS server, and in WPA it also carries the key handshake.",
+  "wikipedia": "https://en.wikipedia.org/wiki/IEEE_802.1X"
+ },
+ "echo": {
+  "about": "The Echo Protocol is a simple Internet service that sends back to the client any data it receives, over TCP or UDP. It is used for testing, debugging and measuring round-trip times. It is defined in RFC 862.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Echo_Protocol"
+ },
+ "elasticsearch": {
+  "about": "Elasticsearch is a distributed search and analytics engine built on Apache Lucene and developed by Elastic. Clients use its JSON REST API over HTTP to index documents, run full-text and structured searches and aggregations, and manage indices. OpenSearch, a fork, exposes a largely compatible API.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Elasticsearch"
+ },
+ "epp": {
+  "about": "The Extensible Provisioning Protocol (EPP) is the XML-based protocol domain registrars use to manage objects at a registry. Over a TLS session a registrar logs in and checks, creates, renews, transfers, updates and deletes domain names, name server hosts and contacts. Defined in RFC 5730, with its TCP transport in RFC 5734.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Extensible_Provisioning_Protocol"
+ },
+ "escl": {
+  "about": "eSCL is an HTTP and XML based protocol for network scanning, used by Apple AirScan and by Mopria-certified scanners. A client reads the scanner's capabilities and status, posts a scan job with settings such as resolution, colour mode and source, then downloads the resulting pages as images or PDF.",
+  "wikipedia": null
+ },
+ "est": {
+  "about": "EST (Enrollment over Secure Transport) is a certificate management protocol that runs over HTTPS. Clients retrieve CA certificates, request certificate attributes, and submit certificate signing requests to enroll or re-enroll, authenticating with TLS client certificates or HTTP credentials. It is defined in RFC 7030.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Enrollment_over_Secure_Transport"
+ },
+ "etcd": {
+  "about": "etcd is a strongly consistent distributed key-value store that uses the Raft consensus algorithm, best known as the store for Kubernetes cluster state. Its v3 API is served over gRPC and provides key ranges, transactions, leases and watches that notify clients of changes.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Etcd"
+ },
+ "ethercat": {
+  "about": "EtherCAT is a real-time industrial Ethernet fieldbus for automation, developed by Beckhoff and standardised in IEC 61158. A master sends frames that pass through every slave device on the segment, each reading and inserting its process data on the fly, which gives short, deterministic cycle times. It is maintained by the EtherCAT Technology Group.",
+  "wikipedia": "https://en.wikipedia.org/wiki/EtherCAT"
+ },
+ "ethernet-ip": {
+  "about": "EtherNet/IP is an industrial Ethernet protocol that adapts the Common Industrial Protocol (CIP) to standard Ethernet and TCP/IP, managed by ODVA. Controllers, drives and I/O devices use it for device discovery, explicit messaging to read and write CIP object attributes, and implicit cyclic I/O exchange.",
+  "wikipedia": "https://en.wikipedia.org/wiki/EtherNet/IP"
+ },
+ "fastcgi": {
+  "about": "FastCGI is a binary protocol connecting a web server to application processes. Unlike CGI, which starts a new process per request, it keeps application processes running and multiplexes requests to them as typed records carrying parameters, the request body and the response. PHP-FPM is a common FastCGI application server.",
+  "wikipedia": "https://en.wikipedia.org/wiki/FastCGI"
+ },
+ "finger": {
+  "about": "Finger is a simple protocol for retrieving information about users on a remote host, such as login name, real name, login status and plan file. The client sends a single line naming a user, or an empty line for everyone logged in, and the server replies with plain text. Defined in RFC 1288.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Finger_(protocol)"
+ },
+ "fix": {
+  "about": "The Financial Information eXchange (FIX) protocol is a messaging standard for electronic trading. Its session layer handles logon, sequence numbers, heartbeats and resending lost messages, while application messages carry orders, executions, cancels and market data as tag=value fields between investment firms, brokers and exchanges. It is maintained by the FIX Trading Community.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Financial_Information_eXchange"
+ },
+ "fluentforward": {
+  "about": "The Fluent Forward protocol is the MessagePack-based transport used by Fluentd and Fluent Bit to send log events between agents and aggregators. Each event carries a tag, a timestamp and a record, and senders can request acknowledgements so that delivery can be confirmed before data is discarded.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Fluentd"
+ },
+ "ftp": {
+  "about": "FTP (File Transfer Protocol) transfers files between a client and server using a text command connection and separate data connections for file contents and directory listings. It supports login, directory navigation, upload, download, rename and delete. It is defined in RFC 959.",
+  "wikipedia": "https://en.wikipedia.org/wiki/File_Transfer_Protocol"
+ },
+ "fuse": {
+  "about": "Filesystem in Userspace (FUSE) is a mechanism in Linux and other Unix-like systems that lets an ordinary user-space program implement a file system. The kernel forwards operations on the mounted path, such as lookup, read, write and readdir, to the program through the FUSE device and returns its answers to applications.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Filesystem_in_Userspace"
+ },
+ "gdb": {
+  "about": "The GDB Remote Serial Protocol is the protocol GDB uses to debug programs running on another system or an embedded target. The debugger exchanges short ASCII packets with a stub such as gdbserver, LLDB's debugserver or an emulator to read and write registers and memory, set breakpoints, and continue or single-step execution.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Gdbserver"
+ },
+ "gearman": {
+  "about": "Gearman is an application framework and protocol for distributing work to other machines or processes. Clients submit jobs by function name to a job server, which hands them to registered workers and relays their results back, either synchronously or as background jobs.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Gearman"
+ },
+ "gelf": {
+  "about": "GELF (Graylog Extended Log Format) is a JSON-based structured log message format defined by Graylog. Each message has standard fields such as host, short message, timestamp and level plus custom fields, and is sent over UDP, optionally compressed and chunked, or over TCP.",
+  "wikipedia": null
+ },
+ "gemini": {
+  "about": "Gemini is a lightweight application protocol for serving documents, launched in 2019 as a deliberately simple alternative to the web. A client sends a single URL over a mandatory TLS connection and receives a status line followed by content, typically gemtext, a minimal line-oriented markup format. Gemini sites are known as capsules.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Gemini_(protocol)"
+ },
+ "git": {
+  "about": "Git's transfer protocols move commits and other objects between repositories. Over smart HTTP, a client first discovers the references a server holds, then negotiates which objects are missing and transfers them as a packfile; this is how clone, fetch, pull and push work against Git hosting services.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Git"
+ },
+ "gnmi": {
+  "about": "gNMI (gRPC Network Management Interface) is a protocol from the OpenConfig project for configuring and monitoring network devices over gRPC. Clients use Get and Set to read and change configuration and state expressed as paths in a YANG data model, and Subscribe to stream telemetry from routers and switches.",
+  "wikipedia": null
+ },
+ "gnutella": {
+  "about": "Gnutella is a decentralized peer-to-peer file sharing protocol introduced in 2000. Peers connect to each other without a central server, forward search queries across the network and return matches, then transfer files directly over HTTP. Later versions organize the network into ultrapeers and leaf nodes.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Gnutella"
+ },
+ "gopher": {
+  "about": "Gopher is a menu-driven protocol for distributing and retrieving documents, developed at the University of Minnesota in 1991 and defined in RFC 1436. A client sends a selector string and receives either a menu of typed items linking to documents, search services and other servers, or the document itself.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Gopher_(protocol)"
+ },
+ "gpsd": {
+  "about": "gpsd is a service daemon that reads GPS and other GNSS receivers, typically their NMEA 0183 output, and shares the data with applications. Clients connect over TCP and use its JSON protocol to watch or poll reports such as time-position-velocity (TPV), satellite (SKY) and device objects.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Gpsd"
+ },
+ "graphite": {
+  "about": "The Graphite plaintext protocol is the line-based format used to send metrics to Carbon, the ingestion daemon of the Graphite monitoring system. Each line carries a dotted metric path, a numeric value and a Unix timestamp; Carbon stores the data points for graphing and querying.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Graphite_(software)"
+ },
+ "graphql": {
+  "about": "GraphQL is a query language and runtime for APIs, developed at Facebook and now maintained by the GraphQL Foundation. Clients send queries, mutations or subscriptions against a typed schema and receive exactly the fields they request, typically as JSON over HTTP, with subscriptions often carried over WebSocket.",
+  "wikipedia": "https://en.wikipedia.org/wiki/GraphQL"
+ },
+ "gre": {
+  "about": "Generic Routing Encapsulation is a tunnelling protocol, developed by Cisco, that wraps packets of one network protocol inside IP packets (IP protocol 47) to carry them between two endpoints. It is used for site-to-site tunnels and VPNs, and a variant carrying Ethernet frames, often called gretap, bridges layer 2 networks. Defined in RFC 2784.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Generic_Routing_Encapsulation"
+ },
+ "grpc": {
+  "about": "gRPC is an open-source remote procedure call framework that runs over HTTP/2. Services and messages are defined in Protocol Buffers, and clients call methods as single requests or as client, server or bidirectional streams. Originally developed at Google, it is a Cloud Native Computing Foundation project.",
+  "wikipedia": "https://en.wikipedia.org/wiki/GRPC"
+ },
+ "grpc-web": {
+  "about": "gRPC-Web is a variant of the gRPC protocol that lets browser applications call gRPC services over plain HTTP/1.1 or HTTP/2 requests, without the HTTP/2 framing features browsers do not expose. It supports unary and server-streaming calls with Protocol Buffers payloads and is usually served through a proxy or a server with native support.",
+  "wikipedia": "https://en.wikipedia.org/wiki/GRPC"
+ },
+ "gtp": {
+  "about": "The GPRS Tunnelling Protocol is a 3GPP protocol family used in GPRS, UMTS and LTE core networks. GTP-C is the control plane that creates, modifies and deletes subscriber sessions between core nodes, while GTP-U tunnels the subscribers' user IP traffic between them.",
+  "wikipedia": "https://en.wikipedia.org/wiki/GPRS_Tunnelling_Protocol"
+ },
+ "guacamole": {
+  "about": "Apache Guacamole is a clientless remote desktop gateway that gives web browsers access to VNC, RDP and SSH sessions. Its Guacamole protocol is a text-based display and input protocol spoken between clients and the guacd proxy daemon, which translates it to and from the underlying remote desktop protocols.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_Guacamole"
+ },
+ "h323": {
+  "about": "H.323 is an ITU-T recommendation for audio, video and data communication over packet networks, long used for VoIP and video conferencing. It combines H.225.0 RAS for registration and admission with a gatekeeper, H.225.0 call signalling based on Q.931, and H.245 for negotiating the media channels, which are carried over RTP.",
+  "wikipedia": "https://en.wikipedia.org/wiki/H.323"
+ },
+ "h323-gatekeeper": {
+  "about": "An H.323 gatekeeper is the optional control entity of an ITU-T H.323 voice and video network. Endpoints talk to it using the H.225.0 RAS (Registration, Admission and Status) protocol to discover it, register their aliases, request admission and bandwidth for calls, and resolve the addresses of other endpoints.",
+  "wikipedia": "https://en.wikipedia.org/wiki/H.323"
+ },
+ "hdfs": {
+  "about": "HDFS (Hadoop Distributed File System) is the distributed file system of Apache Hadoop. A NameNode holds the namespace and block locations, while DataNodes store the file blocks. Clients use Hadoop RPC to the NameNode for metadata operations and stream block data to and from DataNodes.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_Hadoop#Hadoop_distributed_file_system"
+ },
+ "hl7": {
+  "about": "HL7 Version 2 is a messaging standard from Health Level Seven International for exchanging clinical and administrative data between healthcare systems, such as admissions (ADT) and observation results (ORU). Messages are pipe-delimited segments, usually sent over TCP using the Minimal Lower Layer Protocol (MLLP), and receivers reply with acknowledgment messages.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Health_Level_7"
+ },
+ "hls": {
+  "about": "HTTP Live Streaming (HLS) is an adaptive streaming protocol developed by Apple. Media is split into short segments listed in M3U8 playlists served over ordinary HTTP; a master playlist offers variants at different bitrates, and players fetch segments in order, switching variants as bandwidth changes. It handles on-demand and live streams and is published as RFC 8216.",
+  "wikipedia": "https://en.wikipedia.org/wiki/HTTP_Live_Streaming"
+ },
+ "hsrp": {
+  "about": "The Hot Standby Router Protocol (HSRP) is a Cisco first-hop redundancy protocol, described in RFC 2281. Routers in a group share a virtual IP and MAC address used as the hosts' default gateway; they exchange hello messages to elect an active and a standby router, and the standby takes over if the active one fails.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Hot_Standby_Router_Protocol"
+ },
+ "http": {
+  "about": "HTTP (Hypertext Transfer Protocol) is the request-response application protocol of the World Wide Web. Clients send requests with a method, target, headers and optional body, and servers return a status code, headers and content. Its semantics are defined by the IETF in RFC 9110, with HTTP/1.1, HTTP/2 and HTTP/3 as wire versions.",
+  "wikipedia": "https://en.wikipedia.org/wiki/HTTP"
+ },
+ "http2": {
+  "about": "HTTP/2 is the second major version of the Hypertext Transfer Protocol, defined in RFC 9113 (originally RFC 7540). It keeps HTTP's semantics but uses a binary framing layer that multiplexes many concurrent request and response streams over one connection, with HPACK header compression and flow control.",
+  "wikipedia": "https://en.wikipedia.org/wiki/HTTP/2"
+ },
+ "http3": {
+  "about": "HTTP/3 is the third major version of HTTP, carrying requests and responses over QUIC instead of TCP. QUIC provides encrypted, multiplexed streams over UDP, so a lost packet does not stall unrelated requests, and HTTP/3 uses QPACK for header compression. Defined in RFC 9114.",
+  "wikipedia": "https://en.wikipedia.org/wiki/HTTP/3"
+ },
+ "icap": {
+  "about": "The Internet Content Adaptation Protocol (ICAP) is an HTTP-like protocol defined in RFC 3507. Proxies and gateways use it to hand HTTP requests and responses to an external server for modification or inspection, typically for virus scanning, content filtering or data loss prevention, through REQMOD and RESPMOD requests.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Internet_Content_Adaptation_Protocol"
+ },
+ "icecast": {
+  "about": "Icecast is an open-source streaming media server from the Xiph.Org Foundation, used mainly for internet radio. Source clients push audio streams to named mount points over HTTP, and listeners fetch them over HTTP, optionally with interleaved ICY metadata carrying the current track title.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Icecast"
+ },
+ "icmp": {
+  "about": "The Internet Control Message Protocol is a companion to IP used by hosts and routers to report errors and exchange diagnostic information, such as destination unreachable and time exceeded messages. Its echo request and reply messages underlie ping, and traceroute relies on its time exceeded replies. Defined in RFC 792 for IPv4.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Internet_Control_Message_Protocol"
+ },
+ "ident": {
+  "about": "The Ident protocol lets a server ask the host at the other end of a TCP connection which user owns that connection. The client sends the connection's pair of port numbers and the remote identd replies with a user identifier or an error. Defined in RFC 1413, it is still queried by some IRC servers.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Ident_protocol"
+ },
+ "iec-60870-5-104": {
+  "about": "IEC 60870-5-104 is an international standard for telecontrol in electric power systems and other utilities, carrying the IEC 60870-5-101 application layer over TCP/IP. Control centres use it to communicate with substations and remote terminal units: interrogating measured values and status points, receiving spontaneous updates and issuing commands.",
+  "wikipedia": "https://en.wikipedia.org/wiki/IEC_60870-5"
+ },
+ "igmp": {
+  "about": "IGMP (Internet Group Management Protocol) is used by IPv4 hosts and adjacent routers to manage multicast group memberships. Hosts report the groups they want to receive, routers periodically query for members, and hosts send leave messages when they stop listening. IGMPv3 is defined in RFC 3376.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Internet_Group_Management_Protocol"
+ },
+ "imap": {
+  "about": "The Internet Message Access Protocol lets an email client access and manage messages kept on a mail server, with folders, flags, server-side search and partial fetches, so several clients can work on the same mailbox. The current version, IMAP4rev2, is defined in RFC 9051.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Internet_Message_Access_Protocol"
+ },
+ "influxdb": {
+  "about": "InfluxDB is an open-source time-series database. Its version 2 HTTP API accepts points written in line protocol and answers queries written in Flux or InfluxQL, and is used to store metrics, sensor readings and events sent by collectors such as Telegraf.",
+  "wikipedia": "https://en.wikipedia.org/wiki/InfluxDB"
+ },
+ "ipfix": {
+  "about": "IP Flow Information Export (IPFIX) is an IETF protocol, defined in RFC 7011, for exporting network flow records from routers, switches and probes to collectors. It is based on Cisco NetFlow version 9 and uses templates that describe the fields of each record, so exporters can send flexible sets of information elements.",
+  "wikipedia": "https://en.wikipedia.org/wiki/IP_Flow_Information_Export"
+ },
+ "ipmi": {
+  "about": "IPMI (Intelligent Platform Management Interface) is a specification for out-of-band management of servers through a baseboard management controller, independent of the host CPU and operating system. Over the network it runs on RMCP and RMCP+, letting administrators control power, read sensors and event logs, and query hardware.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Intelligent_Platform_Management_Interface"
+ },
+ "ipp": {
+  "about": "The Internet Printing Protocol is a standard for submitting and managing print jobs over a network, carried over HTTP. Clients query printer capabilities and status, submit jobs and check or cancel them. Developed by the Printer Working Group and defined in RFC 8010 and RFC 8011, it underlies CUPS and driverless printing such as AirPrint and IPP Everywhere.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Internet_Printing_Protocol"
+ },
+ "ipsec-ikev2": {
+  "about": "IPsec is a suite of protocols that authenticates and encrypts IP packets, widely used for VPNs. Internet Key Exchange version 2 (IKEv2), defined in RFC 7296, is its key-management protocol: two peers exchange IKE_SA_INIT and IKE_AUTH messages over UDP to authenticate each other and negotiate the security associations that protect their traffic.",
+  "wikipedia": "https://en.wikipedia.org/wiki/IPsec"
+ },
+ "irc": {
+  "about": "Internet Relay Chat (IRC) is a text-based chat protocol in which clients connect to networks of servers to join channels and exchange messages, originally described in RFC 1459. It supports group conversation in channels, private messages between users, and channel operators who manage membership and modes.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Internet_Relay_Chat"
+ },
+ "iscsi": {
+  "about": "iSCSI carries SCSI storage commands over TCP/IP, letting an initiator use block storage on a remote target as if it were a local disk. Sessions start with a login phase, optionally with CHAP authentication, and targets expose logical units (LUNs). It is defined in RFC 7143 and is widely used in storage area networks.",
+  "wikipedia": "https://en.wikipedia.org/wiki/ISCSI"
+ },
+ "isis": {
+  "about": "Intermediate System to Intermediate System is a link-state interior gateway routing protocol, standardised by ISO as ISO/IEC 10589 and adapted for IP routing in RFC 1195. Routers exchange hello and link-state PDUs directly over the data link layer rather than over IP, and compute shortest paths with Dijkstra's algorithm. It is widely used in service provider networks.",
+  "wikipedia": "https://en.wikipedia.org/wiki/IS-IS"
+ },
+ "iso8583": {
+  "about": "ISO 8583 is the international standard for messages exchanged in card payment systems. Acquirers, card networks and issuers use it for authorisation, financial, reversal and network-management requests and responses, each identified by a message type indicator and a bitmap of the data elements present. Framing on the wire, such as a length prefix over TCP, varies between networks.",
+  "wikipedia": "https://en.wikipedia.org/wiki/ISO_8583"
+ },
+ "jetdirect": {
+  "about": "JetDirect, also called AppSocket or raw printing, is a method of printing in which a client opens a TCP connection to a network printer and sends the print job data directly. It originated with HP's JetDirect print servers; printers also accept Printer Job Language (PJL) commands on the same connection for job control and status queries.",
+  "wikipedia": "https://en.wikipedia.org/wiki/JetDirect"
+ },
+ "jmap": {
+  "about": "JMAP (JSON Meta Application Protocol) is an IETF protocol for synchronizing mail and other data between clients and servers using JSON over HTTP. Clients fetch a session resource, then send batches of method calls in a single request. The core is defined in RFC 8620 and the mail extension in RFC 8621.",
+  "wikipedia": "https://en.wikipedia.org/wiki/JSON_Meta_Application_Protocol"
+ },
+ "json-rpc": {
+  "about": "JSON-RPC is a lightweight, transport-agnostic remote procedure call protocol encoded in JSON. A client sends a request object naming a method, its parameters and an id, and the server returns a result or an error object carrying the same id; notifications omit the id and get no response. Version 2.0 is the current specification.",
+  "wikipedia": "https://en.wikipedia.org/wiki/JSON-RPC"
+ },
+ "kafka": {
+  "about": "Apache Kafka is a distributed event-streaming platform. Its binary protocol over TCP lets producers append records to partitioned topics on brokers and consumers fetch them by offset, with further requests for cluster metadata, offset commits and consumer-group coordination. It is developed by the Apache Software Foundation.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_Kafka"
+ },
+ "kerberos": {
+  "about": "Kerberos is a network authentication protocol that uses tickets and symmetric-key cryptography to let clients and services prove their identity to each other, developed at MIT and defined as version 5 in RFC 4120. A Key Distribution Center issues ticket-granting tickets and service tickets, and it is the default authentication protocol of Microsoft Active Directory.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Kerberos_(protocol)"
+ },
+ "kmip": {
+  "about": "KMIP (Key Management Interoperability Protocol) is an OASIS standard for communication between key management servers and clients that use cryptographic keys. Requests and responses are encoded in a tag-type-length-value (TTLV) format over TLS and cover creating, registering, retrieving, locating and destroying keys, certificates and other managed objects.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Key_Management_Interoperability_Protocol"
+ },
+ "knx-ip": {
+  "about": "KNX is an open standard for home and building automation, managed by the KNX Association and standardised as EN 50090 and ISO/IEC 14543. KNXnet/IP carries KNX telegrams over IP networks: tunnelling connections let a client read and write group addresses on a KNX bus through an IP interface, and routing links KNX lines over IP multicast.",
+  "wikipedia": "https://en.wikipedia.org/wiki/KNX"
+ },
+ "kubernetes": {
+  "about": "The Kubernetes API is the REST API served by kube-apiserver at the centre of a Kubernetes cluster's control plane. kubectl and other clients use it to create, read, update, delete and watch resources such as pods, deployments, services and config maps, which describe the cluster's desired state.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Kubernetes"
+ },
+ "ldap": {
+  "about": "The Lightweight Directory Access Protocol (LDAP) is an open protocol for accessing and maintaining distributed directory information services, defined in RFC 4511. Applications use it to search, read and modify entries such as users, groups and devices, and to authenticate users by binding to a directory such as OpenLDAP or Active Directory.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Lightweight_Directory_Access_Protocol"
+ },
+ "libp2p": {
+  "about": "libp2p is a modular peer-to-peer networking stack originally developed for IPFS. Peers are identified by public keys and connect over transports such as TCP or QUIC, negotiating protocols with multistream-select, securing connections with Noise or TLS and multiplexing streams with yamux. IPFS and Ethereum consensus clients use it.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Libp2p"
+ },
+ "lldp": {
+  "about": "The Link Layer Discovery Protocol is a vendor-neutral layer 2 protocol, standardised as IEEE 802.1AB, with which network devices advertise their identity, capabilities and port information to directly connected neighbours. Each device stores what it receives, and management systems use that information to map network topology.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Link_Layer_Discovery_Protocol"
+ },
+ "llmnr": {
+  "about": "Link-Local Multicast Name Resolution (LLMNR) lets hosts on the same local link resolve each other's names when no DNS server is available. A host multicasts a query in DNS message format and the host owning the name answers directly. Defined in RFC 4795, it is used mainly by Windows.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Link-Local_Multicast_Name_Resolution"
+ },
+ "lmtp": {
+  "about": "The Local Mail Transfer Protocol (LMTP) is a variant of SMTP, defined in RFC 2033, for delivering mail to a local mailbox store when the receiver has no mail queue. It replaces EHLO with LHLO and returns a separate status for each recipient after the message data, so the sender knows exactly which deliveries succeeded.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Local_Mail_Transfer_Protocol"
+ },
+ "loki": {
+  "about": "Grafana Loki is a log aggregation system from Grafana Labs that indexes logs by labels rather than by content. Agents send log streams, each identified by a set of key-value labels, to its HTTP push API as JSON or as Snappy-compressed Protocol Buffers, and users query them with LogQL.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Grafana"
+ },
+ "lorawan": {
+  "about": "LoRaWAN is a low-power wide-area networking protocol from the LoRa Alliance for battery-powered devices communicating over LoRa radio. Gateways relay device uplinks and downlinks to a network server, which handles device joins, encryption and message integrity; the Semtech UDP packet forwarder protocol is a common way for gateways to reach the network server.",
+  "wikipedia": "https://en.wikipedia.org/wiki/LoRa"
+ },
+ "lpd": {
+  "about": "The Line Printer Daemon protocol (LPD) is a network printing protocol that originated in Berkeley Unix. Clients such as lpr, lpq and lprm submit print jobs as a control file and data file, list a printer's queue, and remove jobs. It is documented in RFC 1179.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Line_Printer_Daemon_protocol"
+ },
+ "lsp": {
+  "about": "The Language Server Protocol (LSP) is a JSON-RPC based protocol, originally developed by Microsoft for Visual Studio Code, between source code editors and language servers. It lets one language server provide features such as completion, hover information, go to definition, diagnostics and refactoring to any editor that implements the protocol.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Language_Server_Protocol"
+ },
+ "lwm2m": {
+  "about": "LwM2M (Lightweight Machine to Machine) is a device management protocol for constrained IoT devices, published by OMA SpecWorks and carried over CoAP. Devices register with a server and expose objects and resources that the server can read, write, execute and observe, covering tasks such as configuration, monitoring and firmware updates.",
+  "wikipedia": "https://en.wikipedia.org/wiki/OMA_LWM2M"
+ },
+ "m-bus": {
+  "about": "Meter-Bus (M-Bus) is a European standard (EN 13757) for remotely reading utility meters such as electricity, gas, water and heat meters. A master polls meters on a two-wire bus by primary or secondary address and receives their readings as data records; M-Bus/IP gateways make the bus reachable over a network.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Meter-Bus"
+ },
+ "m3ua": {
+  "about": "M3UA (MTP3 User Adaptation Layer) is a SIGTRAN protocol that carries SS7 signalling over IP networks using SCTP. It lets an application server exchange SCCP traffic, and the TCAP, MAP and CAMEL messages above it, with a signalling gateway, so mobile network functions such as HLRs can be reached over IP. Defined in RFC 4666.",
+  "wikipedia": "https://en.wikipedia.org/wiki/M3UA"
+ },
+ "managesieve": {
+  "about": "ManageSieve is a text protocol, defined in RFC 5804, for managing Sieve mail filtering scripts on a mail server. Clients authenticate and then list, upload, check, activate, rename and delete the scripts that decide how incoming mail is filed, forwarded or rejected.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Sieve_(mail_filtering_language)"
+ },
+ "matrix": {
+  "about": "Matrix is an open standard for decentralized, real-time communication such as chat and VoIP signaling. Users connect to a homeserver through a JSON-over-HTTP client-server API to log in, join rooms and send and sync messages, and homeservers federate rooms with each other. The specification is maintained by the Matrix.org Foundation.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Matrix_(protocol)"
+ },
+ "maven": {
+  "about": "A Maven repository is an HTTP-served store of Java build artifacts, such as JARs and their POM metadata files, laid out by group, artifact and version. Apache Maven, Gradle and other build tools resolve and download dependencies from repositories such as Maven Central, and publish artifacts to them.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_Maven"
+ },
+ "mcp": {
+  "about": "The Model Context Protocol (MCP) is an open protocol for connecting AI applications to external tools and data sources. A client connects to an MCP server over stdio or HTTP and uses JSON-RPC messages to list and call tools, read resources and fetch prompt templates. It was introduced by Anthropic in 2024.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Model_Context_Protocol"
+ },
+ "mdns": {
+  "about": "Multicast DNS (mDNS), defined in RFC 6762, resolves host names to addresses on a local network without a DNS server by sending DNS-format queries to a multicast address. Together with DNS-Based Service Discovery it underlies zero-configuration networking such as Apple Bonjour and Avahi, using names under the .local domain.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Multicast_DNS"
+ },
+ "memcached": {
+  "about": "Memcached is a distributed in-memory key-value caching system used to speed up applications by caching database and API results. Clients talk to it with a simple text protocol of commands such as get, set, add, delete and incr, with each item carrying flags and an expiration time.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Memcached"
+ },
+ "mercurial": {
+  "about": "Mercurial is a distributed version control system. Its HTTP wire protocol lets hg clients clone from, pull from and push to a remote repository by issuing commands such as capabilities, heads and getbundle as HTTP requests, exchanging changesets in bundles.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Mercurial"
+ },
+ "messagepack-rpc": {
+  "about": "MessagePack-RPC is a remote procedure call protocol that encodes requests, responses and notifications as MessagePack arrays, a compact binary serialisation format. Each request carries a message ID, a method name and parameters. Neovim uses it for its API, letting plugins and graphical front ends control the editor.",
+  "wikipedia": "https://en.wikipedia.org/wiki/MessagePack"
+ },
+ "milter": {
+  "about": "Milter (mail filter) is an extension protocol introduced by Sendmail and also supported by Postfix, through which a mail transfer agent passes a message to external filter programs at each stage of the SMTP transaction. Filters can accept, reject, discard or quarantine messages and add or change headers, and are used for spam, virus and policy checks.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Milter"
+ },
+ "minecraft": {
+  "about": "The Minecraft Java Edition protocol is the network protocol between Minecraft game clients and servers, developed by Mojang. A connection begins with a handshake, after which a client can request the server's status (version, player count and message of the day) through Server List Ping, or log in to play.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Minecraft"
+ },
+ "modbus": {
+  "about": "Modbus is a request-response protocol for industrial devices, first published by Modicon in 1979 for its programmable logic controllers and now maintained by the Modbus Organization. A client reads and writes coils, discrete inputs and registers on a server using function codes; Modbus TCP carries these messages over TCP/IP.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Modbus"
+ },
+ "mongodb": {
+  "about": "MongoDB is a document-oriented NoSQL database that stores BSON documents in collections. Drivers and the mongosh shell talk to the server over its binary wire protocol, sending commands to insert, find, update, delete and aggregate documents.",
+  "wikipedia": "https://en.wikipedia.org/wiki/MongoDB"
+ },
+ "mpd": {
+  "about": "The Music Player Daemon (MPD) protocol is the line-based text protocol used to control MPD, a server-side music player. Clients such as mpc and ncmpcpp use it to browse the music database, manage the playback queue and playlists, control playback and volume, and read player status.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Music_Player_Daemon"
+ },
+ "mqtt": {
+  "about": "MQTT is a lightweight publish-subscribe messaging protocol designed for constrained devices and unreliable networks, widely used in IoT. Clients connect to a broker, publish messages to topics and subscribe to topic filters, with three quality-of-service levels. Versions 3.1.1 and 5.0 are OASIS standards.",
+  "wikipedia": "https://en.wikipedia.org/wiki/MQTT"
+ },
+ "mqtt-sn": {
+  "about": "MQTT-SN (MQTT for Sensor Networks) is a variant of MQTT designed for constrained devices on non-TCP networks such as UDP or Zigbee. It replaces topic names with short topic IDs, supports sleeping clients that receive buffered messages when they wake, and reaches MQTT brokers through gateways.",
+  "wikipedia": "https://en.wikipedia.org/wiki/MQTT"
+ },
+ "mssql": {
+  "about": "Microsoft SQL Server is Microsoft's relational database. Clients and drivers communicate with it using the Tabular Data Stream (TDS) protocol, which carries login, SQL batches, remote procedure calls and tabular result sets between client and server.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Microsoft_SQL_Server"
+ },
+ "mumble": {
+  "about": "Mumble is a free, open-source, low-latency voice chat system. Clients connect to a Mumble server over a TLS control channel carrying Protocol Buffers messages for authentication, channel lists, user state and text chat, while voice audio travels over UDP or tunnelled through the TLS connection.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Mumble_(software)"
+ },
+ "mysql": {
+  "about": "The MySQL client/server protocol is the wire protocol used between MySQL clients and servers. After a server greeting and authentication handshake, the client sends commands such as SQL queries and prepared statements, and the server returns result sets, row counts or errors. MariaDB and other compatible databases also use it.",
+  "wikipedia": "https://en.wikipedia.org/wiki/MySQL"
+ },
+ "named-pipe": {
+  "about": "A named pipe, or FIFO, is a Unix inter-process communication mechanism: a special file created with mkfifo that processes open by path, with bytes written by one process read in order by another. Unlike an anonymous pipe it has a name in the file system, so unrelated processes can use it.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Named_pipe"
+ },
+ "nat-pmp": {
+  "about": "NAT Port Mapping Protocol (NAT-PMP) lets a host behind a NAT router learn the router's external IP address and request port mappings so inbound connections can reach it. Developed by Apple and documented in RFC 6886, it was succeeded by the Port Control Protocol (PCP, RFC 6887), which extends the same idea.",
+  "wikipedia": "https://en.wikipedia.org/wiki/NAT_Port_Mapping_Protocol"
+ },
+ "nats": {
+  "about": "NATS is an open-source messaging system and its text-based client protocol, a CNCF project. Clients connect to a NATS server to publish messages on subjects, subscribe to subjects with wildcards, and use request-reply and queue groups for load-balanced consumers.",
+  "wikipedia": "https://en.wikipedia.org/wiki/NATS_Messaging"
+ },
+ "nbd": {
+  "about": "NBD (Network Block Device) is a protocol for accessing a block device over a network. A server exports disk images or devices, and a client, such as the Linux nbd driver or QEMU, negotiates an export and then issues read, write, flush and trim requests against it as if it were a local disk.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Network_block_device"
+ },
+ "ndp": {
+  "about": "The Neighbor Discovery Protocol is the IPv6 protocol, carried in ICMPv6 messages, that nodes use to resolve link-layer addresses, find routers, detect duplicate addresses and check that neighbours are reachable. Routers send Router Advertisements with prefixes and other configuration, such as DNS servers in the RDNSS option, for stateless autoconfiguration. Defined in RFC 4861.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Neighbor_Discovery_Protocol"
+ },
+ "netbios-ns": {
+  "about": "The NetBIOS Name Service maps NetBIOS computer and workgroup names to IP addresses on networks running NetBIOS over TCP/IP. Hosts register their names and resolve others by broadcast or by querying a WINS server, and a node status query lists the names a host holds. Defined in RFC 1001 and RFC 1002.",
+  "wikipedia": "https://en.wikipedia.org/wiki/NetBIOS_over_TCP/IP"
+ },
+ "netconf": {
+  "about": "The Network Configuration Protocol (NETCONF) is an IETF protocol, defined in RFC 6241, for installing, manipulating and deleting the configuration of network devices. It uses XML-encoded remote procedure calls, usually over SSH, on datastores such as running and candidate, with data modelled in YANG.",
+  "wikipedia": "https://en.wikipedia.org/wiki/NETCONF"
+ },
+ "netflowv9": {
+  "about": "NetFlow version 9 is Cisco's template-based format for exporting IP traffic flow records. Exporters such as routers send UDP packets containing templates that describe record layouts, followed by flow records summarizing traffic by addresses, ports and byte counts, to a collector. It is documented in RFC 3954 and is the basis of IPFIX.",
+  "wikipedia": "https://en.wikipedia.org/wiki/NetFlow"
+ },
+ "nfc": {
+  "about": "Near-field communication is a set of short-range wireless standards for contactless exchange between a reader and a card, tag or phone. NFC Forum Type 4 tags and contactless smart cards are addressed with ISO/IEC 7816-4 APDU commands, typically to select an application and read NDEF data; on computers, readers are usually accessed through the PC/SC interface.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Near-field_communication"
+ },
+ "nfs": {
+  "about": "The Network File System (NFS) is a distributed file system protocol, originally developed by Sun Microsystems, that lets a client mount directories from a remote server and access their files as if they were local. It is built on ONC RPC; NFSv3 is defined in RFC 1813 and NFSv4 in RFC 7530.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Network_File_System"
+ },
+ "ngap": {
+  "about": "NG Application Protocol (NGAP) is the 3GPP signalling protocol, specified in TS 38.413, on the N2 interface between a 5G base station (gNB) and the Access and Mobility Management Function (AMF) of the 5G core. It handles interface setup, UE context management, NAS message transport, PDU session resource setup and handovers, carried over SCTP.",
+  "wikipedia": null
+ },
+ "nis": {
+  "about": "NIS (Network Information Service), originally called Yellow Pages, is a Sun Microsystems directory service for distributing system configuration such as user accounts, groups and host names across Unix machines. Clients query NIS servers for entries in named maps through ONC RPC.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Network_Information_Service"
+ },
+ "nmdc-peer": {
+  "about": "NMDC (Neo-Modus Direct Connect) is the original protocol of the Direct Connect peer-to-peer file-sharing network. Users meet on hubs, and the client-to-client part of the protocol connects two peers directly to negotiate who uploads and to transfer file lists and files.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Direct_Connect_(protocol)"
+ },
+ "nntp": {
+  "about": "The Network News Transfer Protocol (NNTP) is used to read and post Usenet articles and to transfer them between news servers. A newsreader selects a newsgroup, lists and retrieves articles, and posts new ones through text commands over TCP. Defined in RFC 3977.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Network_News_Transfer_Protocol"
+ },
+ "nostr": {
+  "about": "Nostr (Notes and Other Stuff Transmitted by Relays) is an open protocol for decentralized social networking. Clients publish events signed with the user's public key to relays over WebSocket and subscribe to events from relays using filters, as described in NIP-01; identity does not depend on any single server.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Nostr"
+ },
+ "npm": {
+  "about": "The npm registry API is the HTTP JSON interface used by the npm command-line tool and other JavaScript package managers. Clients fetch package metadata documents listing versions, dependencies and tarball URLs, download package tarballs, and publish new versions.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Npm"
+ },
+ "nsq": {
+  "about": "NSQ is an open-source distributed messaging platform written in Go, originally developed at Bitly. Producers publish messages to topics on nsqd daemons over a TCP protocol, and consumers subscribe to channels on those topics, acknowledging or requeuing each message; nsqlookupd provides discovery.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Message_queue"
+ },
+ "ntp": {
+  "about": "The Network Time Protocol (NTP) synchronises computer clocks over packet networks. A client exchanges timestamped UDP packets with one or more servers to estimate its clock offset and the round-trip delay, and servers form a hierarchy of strata below reference clocks. NTPv4 is defined in RFC 5905.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Network_Time_Protocol"
+ },
+ "nts": {
+  "about": "Network Time Security (NTS), defined in RFC 8915, adds cryptographic authentication to the Network Time Protocol. A client first runs the NTS Key Establishment protocol over TLS 1.3 to obtain keys and cookies, then sends NTP requests that carry authenticated extension fields, so time responses cannot be forged by an on-path attacker.",
+  "wikipedia": "https://en.wikipedia.org/wiki/NTP#Network_Time_Security"
+ },
+ "nut": {
+  "about": "NUT (Network UPS Tools) defines a text protocol over TCP for monitoring and managing uninterruptible power supplies. Clients connect to the upsd daemon to list UPS units, read variables such as battery charge and status, and, after authenticating, run instant commands or set values. It is documented in RFC 9271.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Network_UPS_Tools"
+ },
+ "nvme-tcp": {
+  "about": "NVMe over TCP is a transport binding of NVMe over Fabrics, specified by NVM Express, that carries NVMe commands and data between a host and a remote storage target over TCP/IP. Hosts read a discovery log, connect to subsystems identified by NQN, and read and write their namespaces as if they were local NVMe drives.",
+  "wikipedia": "https://en.wikipedia.org/wiki/NVM_Express#NVMe-oF"
+ },
+ "oauth2": {
+  "about": "OAuth 2.0 is an authorisation framework that lets an application obtain limited access to an HTTP service, on behalf of a user or on its own behalf. Clients get access tokens from an authorisation server through grant types such as authorisation code, client credentials and refresh token, then present them to resource servers. Defined in RFC 6749.",
+  "wikipedia": "https://en.wikipedia.org/wiki/OAuth"
+ },
+ "oci-registry": {
+  "about": "The OCI Distribution Specification, from the Open Container Initiative, defines the HTTP API for container image registries, derived from the Docker Registry HTTP API V2. Clients such as Docker, Podman and containerd use it to pull and push image manifests and content-addressed blobs, list tags and authenticate with bearer tokens.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Open_Container_Initiative"
+ },
+ "ocpp": {
+  "about": "OCPP (Open Charge Point Protocol) is an open protocol from the Open Charge Alliance for communication between electric vehicle charging stations and a central management system. In OCPP-J, JSON messages over WebSocket carry operations such as boot notification, authorization, starting and stopping transactions, meter values and remote commands.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Open_Charge_Point_Protocol"
+ },
+ "ocsp": {
+  "about": "The Online Certificate Status Protocol lets a client ask a certificate authority's responder whether an X.509 certificate is good, revoked or unknown, as an alternative to downloading certificate revocation lists. Requests and signed responses are usually carried over HTTP. Defined in RFC 6960.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Online_Certificate_Status_Protocol"
+ },
+ "ollama": {
+  "about": "The Ollama API is the HTTP API served by Ollama, a tool for running large language models locally. Clients use it to generate completions and chat responses, usually streamed, compute embeddings, and list, pull and manage the models installed on the machine.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Ollama"
+ },
+ "onvif": {
+  "about": "ONVIF (Open Network Video Interface Forum) is an industry standard for interoperability of IP-based security products such as network cameras and video recorders. Devices expose SOAP web services for discovery, device management, media profiles and stream URIs, pan-tilt-zoom control, events, imaging settings and recording search and replay.",
+  "wikipedia": "https://en.wikipedia.org/wiki/ONVIF"
+ },
+ "opc-ua": {
+  "about": "OPC UA (OPC Unified Architecture) is a platform-independent machine-to-machine communication standard for industrial automation, maintained by the OPC Foundation and published as IEC 62541. Servers expose an address space of nodes that clients browse, read, write, call methods on and monitor through subscriptions, commonly over a binary TCP protocol.",
+  "wikipedia": "https://en.wikipedia.org/wiki/OPC_Unified_Architecture"
+ },
+ "openai": {
+  "about": "The OpenAI API is OpenAI's HTTP and JSON interface to its language, embedding, image and audio models. Clients send requests to endpoints such as chat completions and embeddings and receive generated output, optionally streamed as server-sent events. Many other model servers and tools implement OpenAI-compatible endpoints.",
+  "wikipedia": "https://en.wikipedia.org/wiki/OpenAI"
+ },
+ "openapi": {
+  "about": "The OpenAPI Specification is a standard, language-neutral format for describing HTTP APIs in JSON or YAML: their paths, operations, parameters, request bodies and responses. Tools use a description to generate documentation, client libraries, server stubs and tests. It grew out of Swagger and is maintained by the OpenAPI Initiative.",
+  "wikipedia": "https://en.wikipedia.org/wiki/OpenAPI_Specification"
+ },
+ "openflow": {
+  "about": "OpenFlow is a protocol that lets a software-defined networking controller program the forwarding tables of switches remotely, maintained by the Open Networking Foundation. The controller installs flow entries that match packets and specify actions, and switches send it packets that match no entry along with statistics and port status.",
+  "wikipedia": "https://en.wikipedia.org/wiki/OpenFlow"
+ },
+ "openid": {
+  "about": "OpenID Connect is an identity layer on top of OAuth 2.0, maintained by the OpenID Foundation, that lets applications verify a user's identity through an identity provider. The provider authenticates the user and issues an ID token, a signed JWT, alongside OAuth tokens, and publishes discovery metadata and a userinfo endpoint.",
+  "wikipedia": "https://en.wikipedia.org/wiki/OpenID_Connect"
+ },
+ "openvpn": {
+  "about": "OpenVPN is an open-source virtual private network system that builds encrypted tunnels using its own protocol based on TLS. A control channel carries the TLS handshake for authentication and key exchange inside reliably delivered packets, while a separate data channel carries the tunnelled IP or Ethernet traffic over UDP or TCP.",
+  "wikipedia": "https://en.wikipedia.org/wiki/OpenVPN"
+ },
+ "ospf": {
+  "about": "Open Shortest Path First (OSPF) is a link-state interior gateway routing protocol. Routers discover neighbours with Hello packets, flood link-state advertisements describing their links, and each computes shortest paths with Dijkstra's algorithm. OSPFv2 for IPv4 is defined in RFC 2328 and OSPFv3 in RFC 5340.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Open_Shortest_Path_First"
+ },
+ "otlp": {
+  "about": "The OpenTelemetry Protocol (OTLP) is the native protocol of the OpenTelemetry project for transmitting traces, metrics and logs. Instrumented applications and agents export telemetry with Protocol Buffers encoding over gRPC or HTTP to collectors and observability backends, which acknowledge or partially reject each export.",
+  "wikipedia": "https://en.wikipedia.org/wiki/OpenTelemetry"
+ },
+ "pfcp": {
+  "about": "PFCP (Packet Forwarding Control Protocol) is a 3GPP protocol, defined in TS 29.244, between control-plane and user-plane functions in mobile core networks, such as the SMF and UPF on the 5G N4 interface. The control plane establishes associations and sessions that install rules telling the user plane how to detect, forward and report on subscriber traffic.",
+  "wikipedia": null
+ },
+ "pop3": {
+  "about": "The Post Office Protocol version 3 is a simple protocol with which an email client downloads messages from a mailbox on a mail server, often deleting them from the server afterwards. After authenticating, the client lists, retrieves and deletes messages with short text commands. Defined in RFC 1939.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Post_Office_Protocol"
+ },
+ "postgresql": {
+  "about": "PostgreSQL is an open-source relational database. Clients such as psql and language drivers talk to the server through its frontend/backend protocol, a message-based protocol over TCP or Unix domain sockets that covers startup and authentication, simple and extended queries, and result rows.",
+  "wikipedia": "https://en.wikipedia.org/wiki/PostgreSQL"
+ },
+ "pppoe": {
+  "about": "Point-to-Point Protocol over Ethernet (PPPoE), defined in RFC 2516, encapsulates PPP sessions in Ethernet frames. It is widely used by DSL and fibre providers: the client discovers an access concentrator, opens a session, then uses PPP to authenticate with PAP or CHAP and obtain an IP address.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Point-to-Point_Protocol_over_Ethernet"
+ },
+ "profinet": {
+  "about": "PROFINET is an industrial Ethernet standard from PROFIBUS and PROFINET International for automation. In PROFINET IO, controllers discover and name field devices with DCP, establish application relationships describing the device's modules, then exchange cyclic real-time IO data directly over Ethernet frames alongside acyclic reads, writes and alarms.",
+  "wikipedia": "https://en.wikipedia.org/wiki/PROFINET"
+ },
+ "prometheus": {
+  "about": "Prometheus is an open-source monitoring system and time-series database, a Cloud Native Computing Foundation project. It collects metrics by periodically scraping HTTP endpoints, conventionally /metrics, that applications and exporters serve in a plain-text exposition format, which was the basis for OpenMetrics.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Prometheus_(software)"
+ },
+ "prometheusremotewrite": {
+  "about": "Prometheus Remote Write is the protocol Prometheus and compatible agents use to push collected samples to a remote storage system. The sender POSTs batches of time series, each a set of labels with timestamped samples, as Snappy-compressed Protocol Buffers over HTTP. It is specified by the Prometheus project.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Prometheus_(software)"
+ },
+ "proxy": {
+  "about": "An HTTP proxy is an intermediary server that forwards HTTP requests from clients to other servers. Clients send requests with absolute URLs for plain HTTP and use the CONNECT method to open tunnels for HTTPS and other TCP traffic; proxies are used for caching, filtering, access control and inspecting traffic.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Proxy_server"
+ },
+ "ptp": {
+  "about": "PTP (Precision Time Protocol) synchronizes clocks across a network, typically to sub-microsecond accuracy. A grandmaster clock sends Sync and Follow_Up messages and answers Delay_Req messages so other clocks can compute their offset and path delay, with a best master clock algorithm choosing the time source. It is defined in IEEE 1588.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Precision_Time_Protocol"
+ },
+ "pty": {
+  "about": "A pseudoterminal is a pair of virtual character devices, a master and a slave, that emulate a hardware terminal. A program such as a shell runs on the slave side as if attached to a real terminal, while a terminal emulator, SSH server or automation tool on the master side supplies its input and reads its output.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Pseudoterminal"
+ },
+ "pypi": {
+  "about": "The Python Package Index (PyPI) is the official repository of Python software packages. Installers such as pip find and download packages through its Simple Repository API, defined in PEP 503, which lists each project's distribution files as HTML links; private package indexes implement the same API.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Python_Package_Index"
+ },
+ "qotd": {
+  "about": "The Quote of the Day (QOTD) protocol is a simple Internet service defined in RFC 865. When a client connects over TCP, or sends a datagram over UDP, the server replies with a short message such as a quotation and, over TCP, closes the connection. It is mainly of historical and testing interest.",
+  "wikipedia": "https://en.wikipedia.org/wiki/QOTD"
+ },
+ "quic": {
+  "about": "QUIC is a general-purpose transport protocol that runs over UDP, providing multiplexed streams, built-in TLS 1.3 encryption, low-latency connection setup and connection migration. Originally designed at Google and standardized by the IETF in RFC 9000, it is the transport for HTTP/3 and other protocols.",
+  "wikipedia": "https://en.wikipedia.org/wiki/QUIC"
+ },
+ "radius": {
+  "about": "Remote Authentication Dial-In User Service is a protocol for centralised authentication, authorization and accounting of network access. Network access servers such as VPN gateways, Wi-Fi access points and switches send Access-Request and Accounting-Request packets to a RADIUS server, authenticated with a shared secret. Defined in RFC 2865 and RFC 2866.",
+  "wikipedia": "https://en.wikipedia.org/wiki/RADIUS"
+ },
+ "radsec": {
+  "about": "RadSec carries RADIUS authentication, authorisation and accounting messages over TLS instead of UDP. Network access servers and RADIUS proxies use it to protect credentials and accounting data across untrusted networks, usually with mutual certificate authentication, as in the eduroam roaming federation. RADIUS over TLS is defined in RFC 6614.",
+  "wikipedia": "https://en.wikipedia.org/wiki/RadSec"
+ },
+ "raw-ip": {
+  "about": "Raw IP sockets let a program send and receive IP packets of any protocol number directly, bypassing the operating system's TCP and UDP handling. They are used to implement or observe protocols that run straight over IP, such as GRE, ESP, AH, SCTP or ICMP, and usually require administrator privileges.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Raw_socket"
+ },
+ "rcon": {
+  "about": "RCON is a remote console protocol defined by Valve for Source engine game servers and also adopted by Minecraft. Over TCP, a client authenticates with a password and then sends console commands, receiving their output in packets that carry a request ID, type and text body.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Source_(game_engine)"
+ },
+ "rdap": {
+  "about": "The Registration Data Access Protocol is the successor to WHOIS for looking up registration data about domain names, IP address blocks and autonomous system numbers. Clients send RESTful HTTP queries and receive structured JSON responses. It is defined by the IETF in RFC 7480, RFC 9082 and RFC 9083, among others.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Registration_Data_Access_Protocol"
+ },
+ "rdp": {
+  "about": "The Remote Desktop Protocol (RDP) is Microsoft's protocol for remote graphical access to Windows computers. A client such as mstsc or FreeRDP negotiates security, often TLS with Network Level Authentication, then receives screen updates and sends keyboard and mouse input, with virtual channels for clipboard, audio and devices. Microsoft documents it as MS-RDPBCGR.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Remote_Desktop_Protocol"
+ },
+ "redfish": {
+  "about": "Redfish is a DMTF standard RESTful API for managing servers, storage and networking hardware, intended as a modern replacement for IPMI. Management clients use HTTPS and JSON to read and change resources such as Systems, Chassis and Managers exposed by a baseboard management controller, and to invoke actions like power control.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Redfish_(specification)"
+ },
+ "redis": {
+  "about": "Redis is an in-memory key-value data store used as a database, cache and message broker. Clients talk to it with RESP (Redis Serialization Protocol), sending commands as arrays of strings and receiving typed replies such as simple strings, errors, integers, bulk strings and arrays.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Redis"
+ },
+ "restconf": {
+  "about": "RESTCONF is an HTTP-based protocol for accessing network device configuration and state data modelled in YANG, defined in RFC 8040. It maps NETCONF datastore concepts onto RESTful resources, letting clients read, create, modify and delete data and invoke operations using JSON or XML.",
+  "wikipedia": "https://en.wikipedia.org/wiki/NETCONF"
+ },
+ "reverse-shell": {
+  "about": "A reverse shell is a shell session in which the target machine connects out to a listener run by the operator, instead of the operator connecting in. Commands typed at the listener run on the target and their output is sent back, usually over a plain TCP connection. Penetration testers and attackers use it to get past firewalls that block inbound connections.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Reverse_shell"
+ },
+ "rexec": {
+  "about": "rexec is a BSD Unix remote execution service. A client sends a user name, password and command in clear text, and the server runs the command as that user and returns its output. It has been largely replaced by SSH because it is unencrypted.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Rexec"
+ },
+ "rip": {
+  "about": "RIP (Routing Information Protocol) is a distance-vector routing protocol in which routers periodically exchange their routing tables, using hop count as the metric with a maximum of 15 hops. RIP version 2, defined in RFC 2453, adds subnet masks and authentication; hosts can also request a router's table.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Routing_Information_Protocol"
+ },
+ "rlogin": {
+  "about": "rlogin is a BSD Unix remote login protocol and utility that gives an interactive terminal session on a remote host over TCP. It can trust users based on .rhosts and hosts.equiv files and sends everything, including passwords, unencrypted, so it has largely been replaced by SSH. Described in RFC 1282.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Rlogin"
+ },
+ "rpki-rtr": {
+  "about": "The RPKI to Router protocol (RPKI-RTR) lets routers obtain validated RPKI data from a trusted local cache. The cache sends Validated ROA Payloads, pairs of IP prefix and origin AS, with incremental updates tracked by serial number, and routers use them for BGP route origin validation. Version 0 is defined in RFC 6810 and version 1 in RFC 8210.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Resource_Public_Key_Infrastructure"
+ },
+ "rsh": {
+  "about": "The remote shell (rsh) is a BSD Unix service for running commands on another computer. Instead of a password it relies on host-based trust in files such as .rhosts and hosts.equiv, checking the client host and user names before running the command. It is insecure and has been replaced by SSH.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Remote_Shell"
+ },
+ "rss": {
+  "about": "RSS is an XML web feed format used to publish frequently updated content such as news articles, blog posts and podcasts. A feed describes a channel and a list of items with titles, links, descriptions and dates, and feed readers fetch it over HTTP to check for new entries.",
+  "wikipedia": "https://en.wikipedia.org/wiki/RSS"
+ },
+ "rsync": {
+  "about": "rsync is a file synchronisation utility and protocol that transfers only the differences between source and destination files, using a rolling-checksum delta algorithm. An rsync daemon serves named modules over the rsync:// protocol, which clients can list, download from and, where permitted, upload to. It is widely used for mirroring and backups.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Rsync"
+ },
+ "rtmp": {
+  "about": "The Real-Time Messaging Protocol (RTMP) is a TCP-based protocol for streaming audio, video and data, originally developed by Macromedia for Flash. It remains widely used for live-stream ingest: encoders such as OBS and FFmpeg publish streams to a server, and players can connect to play them back.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Real-Time_Messaging_Protocol"
+ },
+ "rtp": {
+  "about": "The Real-time Transport Protocol (RTP), defined in RFC 3550, carries audio and video over IP networks, usually over UDP. Each packet has a payload type, sequence number, timestamp and synchronization source identifier so receivers can reorder, time and mix streams. It is used in VoIP, video conferencing and streaming, with RTCP for reception feedback.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Real-time_Transport_Protocol"
+ },
+ "rtsp": {
+  "about": "RTSP (Real Time Streaming Protocol) is a text-based control protocol for streaming media servers, often used by IP cameras. Clients use requests such as DESCRIBE, SETUP, PLAY, PAUSE and TEARDOWN to control a session, while the media itself is usually delivered over RTP. Version 1.0 is defined in RFC 2326 and version 2.0 in RFC 7826.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Real_Time_Streaming_Protocol"
+ },
+ "s3": {
+  "about": "Amazon Simple Storage Service (S3) is Amazon Web Services' object storage service. Its REST API over HTTP lets clients create buckets and put, get, list and delete objects, with requests authenticated by AWS Signature Version 4. Many other storage systems, such as MinIO and Ceph, implement S3-compatible APIs.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Amazon_S3"
+ },
+ "s7comm": {
+  "about": "S7comm is Siemens' proprietary protocol for communicating with SIMATIC S7 programmable logic controllers. Engineering software, HMIs and other controllers use it over ISO-on-TCP (RFC 1006) to read and write data blocks, inputs, outputs and memory areas, and to query the controller's state.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Simatic"
+ },
+ "samlidp": {
+  "about": "A SAML identity provider is the party in the OASIS Security Assertion Markup Language 2.0 standard that authenticates users and issues signed XML assertions about them. Service providers redirect users to the identity provider for single sign-on and receive the assertion, typically through the HTTP Redirect or HTTP POST binding.",
+  "wikipedia": "https://en.wikipedia.org/wiki/SAML_2.0"
+ },
+ "samlsp": {
+  "about": "A SAML service provider is the application side of SAML 2.0 single sign-on, an XML-based OASIS standard. Instead of authenticating users itself, the service provider redirects them to an identity provider and accepts the signed authentication assertion returned through the browser, typically by HTTP-Redirect or HTTP-POST bindings.",
+  "wikipedia": "https://en.wikipedia.org/wiki/SAML_2.0"
+ },
+ "scep": {
+  "about": "The Simple Certificate Enrollment Protocol lets devices obtain X.509 certificates from a certificate authority over HTTP, and is widely used by network equipment and mobile device management. Clients fetch the CA certificate and capabilities and submit PKCS #10 requests wrapped in CMS messages. Originally developed at Cisco, it is documented in RFC 8894.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Simple_Certificate_Enrollment_Protocol"
+ },
+ "scim": {
+  "about": "The System for Cross-domain Identity Management (SCIM) is a REST and JSON standard for provisioning user identities between systems. Identity providers such as Okta and Microsoft Entra ID use it to create, update, deactivate and delete users and groups in applications. SCIM 2.0 is defined in RFC 7643 and RFC 7644.",
+  "wikipedia": "https://en.wikipedia.org/wiki/System_for_Cross-domain_Identity_Management"
+ },
+ "sflow": {
+  "about": "sFlow is an industry standard for sampling-based network traffic monitoring. Switches and routers send UDP datagrams to a collector containing randomly sampled packet headers and periodic interface counters, giving a statistical view of traffic at high speeds. The sFlow version 5 specification is published by sFlow.org.",
+  "wikipedia": "https://en.wikipedia.org/wiki/SFlow"
+ },
+ "sip": {
+  "about": "SIP (Session Initiation Protocol) is a text-based signaling protocol for initiating, modifying and terminating real-time sessions such as voice and video calls. Endpoints register with servers and exchange requests such as REGISTER, INVITE, ACK and BYE, usually negotiating media with SDP. It is defined in RFC 3261.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Session_Initiation_Protocol"
+ },
+ "smb": {
+  "about": "Server Message Block is a network file-sharing protocol, created at IBM and extended by Microsoft, used mainly by Windows for access to shared files, printers and named pipes. Clients negotiate a dialect, authenticate, connect to shares and open, read and write files. CIFS refers to an early dialect, and Samba implements the protocol on Unix-like systems.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Server_Message_Block"
+ },
+ "smpp": {
+  "about": "The Short Message Peer-to-Peer (SMPP) protocol exchanges SMS messages between short message service centres (SMSCs) and external applications (ESMEs). An ESME binds to an SMSC over TCP, submits messages with submit_sm, and receives delivery receipts and mobile-originated messages through deliver_sm. Version 3.4 is the most widely deployed.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Short_Message_Peer-to-Peer"
+ },
+ "smtp": {
+  "about": "The Simple Mail Transfer Protocol (SMTP) is the Internet standard for transmitting email, defined in RFC 5321. Mail clients use it to submit messages to a server, and mail servers use it to relay messages to each other, through a text dialogue of commands such as EHLO, MAIL FROM, RCPT TO and DATA.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Simple_Mail_Transfer_Protocol"
+ },
+ "snmp": {
+  "about": "SNMP (Simple Network Management Protocol) is used to monitor and manage network devices such as routers, switches and servers. Managers query agents for variables identified by OIDs in a MIB using Get, GetNext, GetBulk and Set requests, and agents can send traps or notifications. Versions in use are SNMPv1, v2c and v3.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Simple_Network_Management_Protocol"
+ },
+ "snowflake": {
+  "about": "Snowflake is a cloud data warehouse from Snowflake Inc. Its drivers and connectors talk to the service through an HTTPS REST protocol: they log in to obtain a session token, submit SQL statements and fetch result sets as JSON or Apache Arrow data.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Snowflake_Inc."
+ },
+ "socket-file": {
+  "about": "A Unix domain socket is an inter-process communication endpoint that appears as a file in the file system rather than as a network address. Processes on the same host connect to the socket's path and exchange data with stream or datagram semantics, as with network sockets but without the network stack. Services such as Docker and database servers expose local interfaces this way.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Unix_domain_socket"
+ },
+ "socket-io": {
+  "about": "Socket.IO is a library and protocol for real-time, bidirectional, event-based communication between web clients and servers. It runs on top of Engine.IO, which provides the connection over WebSocket or HTTP long-polling, and adds namespaces, named events, acknowledgements and rooms for broadcasting.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Socket.IO"
+ },
+ "socks5": {
+  "about": "SOCKS5 is a proxy protocol that relays TCP connections and UDP datagrams between a client and destination servers through a proxy server. The client negotiates an authentication method, then asks the proxy to connect, bind or associate UDP for a given address or host name. It is defined in RFC 1928.",
+  "wikipedia": "https://en.wikipedia.org/wiki/SOCKS"
+ },
+ "soulseek": {
+  "about": "Soulseek is a peer-to-peer file-sharing network and client application, popular for music. Clients log in to a central server for searches, chat rooms and peer addresses, then connect directly to each other to browse shared folders and transfer files, using a binary, length-prefixed message protocol.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Soulseek"
+ },
+ "soulseek-peer": {
+  "about": "Soulseek is a peer-to-peer file-sharing network, popular for music. Clients log in to a central server for searches, chat rooms and the addresses of other users, then connect directly to peers over its binary protocol to browse shared folders, deliver search results and transfer files.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Soulseek"
+ },
+ "spark": {
+  "about": "The Apache Spark monitoring REST API is the JSON interface exposed by Spark's web UI and history server. Tools use it to list applications and read details of their jobs, stages, tasks, executors, environment and SQL executions for monitoring and performance analysis.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_Spark"
+ },
+ "spice": {
+  "about": "SPICE (Simple Protocol for Independent Computing Environments) is a remote display protocol for virtual machines, developed by Qumranet and later Red Hat and used mainly with QEMU/KVM. A client such as remote-viewer opens separate channels for the main session, display, keyboard and mouse input, and optionally audio and USB redirection.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Simple_Protocol_for_Independent_Computing_Environments"
+ },
+ "sqs": {
+  "about": "Amazon Simple Queue Service (SQS) is Amazon Web Services' managed message queue. Clients use its HTTP API to create queues, send messages, receive them under a visibility timeout and delete them once processed, decoupling the components that produce work from those that consume it.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Amazon_Simple_Queue_Service"
+ },
+ "srt": {
+  "about": "Secure Reliable Transport (SRT) is an open-source video transport protocol for sending live streams across unreliable networks. It runs over UDP, recovers lost packets by retransmission within a configured latency window, supports AES encryption, and can select streams by a stream ID. Developed by Haivision, it is commonly used to carry MPEG-TS for broadcast contribution.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Secure_Reliable_Transport"
+ },
+ "ssdp": {
+  "about": "The Simple Service Discovery Protocol (SSDP) is the discovery part of Universal Plug and Play (UPnP). It uses HTTP-formatted messages over UDP multicast: clients send M-SEARCH requests to find devices and services, and devices answer and periodically announce themselves with NOTIFY messages pointing to their description documents.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Simple_Service_Discovery_Protocol"
+ },
+ "sse": {
+  "about": "Server-sent events (SSE) let a server push a stream of text events to a client over a long-lived HTTP response with the text/event-stream content type. Each event can carry a type, data and an ID, and browsers consume it through the EventSource API, which reconnects automatically. It is part of the WHATWG HTML standard.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Server-sent_events"
+ },
+ "ssh": {
+  "about": "Secure Shell is a cryptographic network protocol for secure remote login, command execution and other services over an untrusted network. It provides an encrypted, authenticated transport whose channels carry interactive shells, commands, port forwarding and subsystems such as SFTP for file transfer. Defined in RFC 4251 to RFC 4254.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Secure_Shell"
+ },
+ "ssh-agent": {
+  "about": "The SSH agent protocol lets SSH clients use private keys held by a separate agent process, such as OpenSSH's ssh-agent, usually reached over a Unix domain socket. Clients ask the agent to list its identities and to sign authentication challenges, so the keys never leave it, and can add or remove keys. It is documented in an IETF Internet-Draft.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Ssh-agent"
+ },
+ "statsd": {
+  "about": "StatsD is a simple text protocol, originally from Etsy, for sending application metrics such as counters, gauges, timers and sets to an aggregation daemon, usually over UDP. The daemon aggregates the values and flushes them to a backend such as Graphite; Datadog's DogStatsD extends the format with tags, events and service checks.",
+  "wikipedia": null
+ },
+ "stdio": {
+  "about": "Standard streams are the input and output channels a program receives when it starts: standard input, standard output and standard error. A program that reads data on standard input and writes results to standard output can act as a filter in a Unix pipeline, chained with other programs.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Standard_streams"
+ },
+ "stomp": {
+  "about": "STOMP (Simple, or Streaming, Text Oriented Messaging Protocol) is a text-based protocol for talking to message brokers. Frames with HTTP-like headers let clients connect, send messages to destinations, subscribe and acknowledge delivery. Brokers such as ActiveMQ and RabbitMQ support it, and version 1.2 is the current specification.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Streaming_Text_Oriented_Messaging_Protocol"
+ },
+ "stp": {
+  "about": "The Spanning Tree Protocol (STP) prevents loops in bridged Ethernet networks. Bridges exchange Bridge Protocol Data Units (BPDUs) to elect a root bridge and put redundant ports into a blocking state, leaving a loop-free tree. It is defined in IEEE 802.1D; Rapid Spanning Tree (RSTP, IEEE 802.1w) converges much faster after topology changes.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Spanning_Tree_Protocol"
+ },
+ "stratum": {
+  "about": "Stratum is a JSON-RPC based protocol used between cryptocurrency miners and mining pools, most widely for Bitcoin. Miners subscribe and authorize their workers, receive job notifications and difficulty settings from the pool, and submit shares that prove the work they have done.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Mining_pool"
+ },
+ "stratum-v2": {
+  "about": "Stratum V2 is a binary protocol for pooled cryptocurrency mining, designed as the successor to the original JSON-based Stratum protocol used with Bitcoin. It connects mining devices and proxies to pools, encrypts and authenticates connections with the Noise framework, and carries channel setup, mining jobs, difficulty targets and share submissions.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Mining_pool"
+ },
+ "stun": {
+  "about": "Session Traversal Utilities for NAT is a protocol that lets a host behind network address translation discover its public IP address and port by asking a STUN server, which reports the source address it observed. It is a building block for NAT traversal in VoIP and WebRTC, used by ICE and TURN. Defined in RFC 8489.",
+  "wikipedia": "https://en.wikipedia.org/wiki/STUN"
+ },
+ "sunrpc": {
+  "about": "ONC RPC, originally Sun RPC, is the remote procedure call protocol beneath NFS and related services. Its portmapper, also called rpcbind, tells clients which port each RPC program and version listens on and lets services register themselves; tools such as rpcinfo query it. ONC RPC is defined in RFC 5531 and rpcbind in RFC 1833.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Portmap"
+ },
+ "svn": {
+  "about": "The Subversion protocol (svn://) is the custom network protocol of Apache Subversion, a centralized version control system, served by svnserve. Clients use it to check out working copies, update, commit changes and read history and logs from a repository; Subversion can also be served over HTTP with WebDAV.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_Subversion"
+ },
+ "syslog": {
+  "about": "Syslog is a standard for sending system and application log messages to a log collector. Each message carries a facility and severity along with a timestamp, host name and text, and is commonly sent over UDP, TCP or TLS. The current format is defined in RFC 5424; the older BSD format is described in RFC 3164.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Syslog"
+ },
+ "tacacs": {
+  "about": "TACACS+ is a protocol for centralised authentication, authorization and accounting of administrative access to network devices such as routers and switches. Developed by Cisco from the older TACACS, it runs over TCP, separates the three AAA functions and obfuscates packet bodies with a shared secret. Documented in RFC 8907.",
+  "wikipedia": "https://en.wikipedia.org/wiki/TACACS"
+ },
+ "tcp": {
+  "about": "The Transmission Control Protocol (TCP) provides reliable, ordered, connection-oriented byte streams between applications over IP, handling connection setup, retransmission, flow control and congestion control. Most application protocols run on top of it, and a raw TCP endpoint can carry any custom byte format. Originally specified in RFC 793, it is now defined in RFC 9293.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Transmission_Control_Protocol"
+ },
+ "telnet": {
+  "about": "Telnet is an application protocol, defined in RFC 854, that provides a bidirectional, text-oriented terminal session with a remote host. It is used for remote login and for managing network devices, with option negotiation for features such as echo and terminal type. Because it sends everything, including passwords, in clear text, SSH has largely replaced it.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Telnet"
+ },
+ "tftp": {
+  "about": "TFTP (Trivial File Transfer Protocol) is a minimal file transfer protocol that reads and writes files in numbered blocks, each acknowledged before the next is sent, with no authentication or directory listing. It is commonly used for network booting (PXE) and for loading firmware and configuration onto network devices. It is defined in RFC 1350.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Trivial_File_Transfer_Protocol"
+ },
+ "thrift": {
+  "about": "Apache Thrift is an interface definition language and RPC framework, originally developed at Facebook, for building services that work across programming languages. Services and data types are declared in a Thrift IDL file, code is generated for many languages, and calls are serialised with protocols such as binary or compact over framed or unframed transports.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_Thrift"
+ },
+ "time": {
+  "about": "The Time Protocol is a simple Internet service that returns the current time as a 32-bit binary count of seconds since 1 January 1900. A client connects over TCP or sends a UDP datagram, and the server replies with the four-byte value. Defined in RFC 868, it was used by tools such as rdate and has largely been replaced by NTP.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Time_Protocol"
+ },
+ "tls": {
+  "about": "Transport Layer Security (TLS) is a cryptographic protocol that provides encryption, integrity and authentication for communication over a network, the successor to SSL. Defined by the IETF, with version 1.3 in RFC 8446, it secures HTTPS and many other protocols: a handshake authenticates the server with certificates and agrees on keys before application data flows.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Transport_Layer_Security"
+ },
+ "tor-relay": {
+  "about": "Tor relays are the onion routers of the Tor anonymity network, run by volunteers. Relays talk to each other and to clients over TLS using fixed-size cells, and a client builds circuits through several relays, typically a guard, a middle and an exit, wrapping its traffic in layered encryption so no single relay knows both ends.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Tor_(network)"
+ },
+ "torrent-dht": {
+  "about": "The BitTorrent Mainline DHT is a Kademlia-based distributed hash table that lets BitTorrent clients find peers for a torrent without a tracker. Nodes exchange bencoded KRPC messages over UDP, such as ping, find_node, get_peers and announce_peer, as specified in BEP 5.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Mainline_DHT"
+ },
+ "torrent-peer": {
+  "about": "The BitTorrent peer wire protocol is how BitTorrent clients exchange pieces of shared files with each other. After a handshake that identifies the torrent by its info hash, peers announce which pieces they have, signal interest and choking, and request and send blocks of data. It is specified in BEP 3.",
+  "wikipedia": "https://en.wikipedia.org/wiki/BitTorrent"
+ },
+ "torrent-tracker": {
+  "about": "A BitTorrent tracker is a server that helps peers in the BitTorrent file-sharing protocol find each other. Clients periodically announce the torrents they are downloading or seeding, identified by info hash, and receive lists of other peers; a scrape request returns seeder and leecher counts for a torrent.",
+  "wikipedia": "https://en.wikipedia.org/wiki/BitTorrent_tracker"
+ },
+ "tr-069": {
+  "about": "TR-069, the CPE WAN Management Protocol (CWMP), is a Broadband Forum standard for remote management of customer premises equipment such as home routers, modems and set-top boxes. The device opens a session to an auto-configuration server with an Inform message, and the server uses SOAP-over-HTTP RPCs to read and set parameters, download firmware or reboot.",
+  "wikipedia": "https://en.wikipedia.org/wiki/TR-069"
+ },
+ "tsa": {
+  "about": "The Time-Stamp Protocol lets a client obtain a token from a time-stamping authority proving that some data existed at a certain time. The client sends a hash of the data and the authority returns a signed token binding that hash to the time; it is used in code signing and long-term document signatures. Defined in RFC 3161.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Trusted_timestamping"
+ },
+ "tun-tap": {
+  "about": "TUN and TAP are virtual network interfaces provided by the operating system kernel and backed by a user-space program. A TUN device carries layer-3 IP packets and a TAP device layer-2 Ethernet frames: packets the system sends to the interface are read by the program, and packets the program writes appear as received. VPNs and network emulators use them.",
+  "wikipedia": "https://en.wikipedia.org/wiki/TUN/TAP"
+ },
+ "turn": {
+  "about": "Traversal Using Relays around NAT (TURN), defined in RFC 8656, is a protocol that lets a client behind a NAT or firewall obtain a relayed address on a server and exchange data with peers through it. It extends STUN and is used by ICE, notably in WebRTC and VoIP, when direct peer-to-peer connections fail.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Traversal_Using_Relays_around_NAT"
+ },
+ "udp": {
+  "about": "UDP (User Datagram Protocol) is a connectionless transport protocol that sends individual datagrams between ports on networked hosts. It adds only port numbers, a length and a checksum to IP, with no handshake, delivery guarantee, ordering or congestion control. It is defined in RFC 768 and underlies DNS, DHCP and many real-time protocols.",
+  "wikipedia": "https://en.wikipedia.org/wiki/User_Datagram_Protocol"
+ },
+ "usb": {
+  "about": "Universal Serial Bus is the standard interface for connecting peripherals to computers, maintained by the USB Implementers Forum. A host enumerates each device by reading its descriptors, then exchanges data through control, bulk, interrupt and isochronous transfers on endpoints; libraries such as libusb give applications direct access to devices from user space.",
+  "wikipedia": "https://en.wikipedia.org/wiki/USB"
+ },
+ "usb-fido2": {
+  "about": "FIDO2 lets users sign in with a hardware security key instead of, or alongside, a password. A browser or operating system uses the Client to Authenticator Protocol (CTAP), over USB HID, NFC or Bluetooth, to ask the key to create a credential or sign a challenge, usually after the user touches it; the older U2F protocol is CTAP1. It is defined by the FIDO Alliance together with the W3C WebAuthn standard.",
+  "wikipedia": "https://en.wikipedia.org/wiki/FIDO2_Project"
+ },
+ "usb-keyboard": {
+  "about": "A USB keyboard is a device of the USB Human Interface Device (HID) class. It describes itself to the host with a report descriptor and sends input reports listing modifier keys and currently pressed key codes; the boot protocol variant lets firmware use it before an operating system loads.",
+  "wikipedia": "https://en.wikipedia.org/wiki/USB_human_interface_device_class"
+ },
+ "usb-massstorage": {
+  "about": "The USB mass storage device class lets a host computer access storage devices such as flash drives, memory card readers and external disks as block devices. Most such devices use the Bulk-Only Transport, in which the host wraps SCSI commands in command blocks and the device returns data and a status block.",
+  "wikipedia": "https://en.wikipedia.org/wiki/USB_mass_storage_device_class"
+ },
+ "usb-mouse": {
+  "about": "A USB mouse is a device of the USB Human Interface Device (HID) class. It describes its data format in a HID report descriptor and sends the host periodic input reports carrying button state and relative movement over an interrupt endpoint, so standard operating system drivers work without vendor software.",
+  "wikipedia": "https://en.wikipedia.org/wiki/USB_human_interface_device_class"
+ },
+ "usb-serial": {
+  "about": "USB CDC ACM (Communications Device Class, Abstract Control Model) is the standard USB device class for virtual serial ports. A device using it appears to the host as a serial port, such as /dev/ttyACM0 on Linux or a COM port on Windows, without a vendor driver, and is common on microcontroller boards, modems and debug consoles. It is defined by the USB Implementers Forum.",
+  "wikipedia": "https://en.wikipedia.org/wiki/USB_communications_device_class"
+ },
+ "usb-smartcard": {
+  "about": "CCID (Chip Card Interface Device) is the USB device class for smart card readers. The host sends commands to the reader to power the card and exchange ISO/IEC 7816-4 APDUs with it, which lets standard PC/SC middleware work with smart cards such as PIV and other identity cards.",
+  "wikipedia": "https://en.wikipedia.org/wiki/CCID_(protocol)"
+ },
+ "vault": {
+  "about": "The HashiCorp Vault HTTP API is the interface applications and operators use to work with Vault, a secrets management system. Clients authenticate through an auth method to obtain a token, then read and write secrets; the KV version 2 secrets engine stores versioned key-value secrets with metadata. OpenBao, a fork, offers a compatible API.",
+  "wikipedia": "https://en.wikipedia.org/wiki/HashiCorp"
+ },
+ "vnc": {
+  "about": "Virtual Network Computing is a graphical desktop-sharing system built on the Remote Framebuffer (RFB) protocol, documented in RFC 6143. The server sends rectangles of screen pixels as framebuffer updates and the client sends keyboard and mouse events back, allowing remote control of another computer's desktop.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Virtual_Network_Computing"
+ },
+ "vrrp": {
+  "about": "The Virtual Router Redundancy Protocol (VRRP) lets a group of routers share a virtual IP address that hosts use as their default gateway. The master router sends periodic advertisements, and a backup takes over the address when they stop. VRRPv3 is defined in RFC 5798; CARP is a similar protocol developed for OpenBSD.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Virtual_Router_Redundancy_Protocol"
+ },
+ "vxlan": {
+  "about": "Virtual Extensible LAN (VXLAN), defined in RFC 7348, is a network virtualization technology that encapsulates Ethernet frames in UDP packets to build layer 2 overlay networks across a layer 3 infrastructure. Each overlay segment is identified by a 24-bit VXLAN network identifier; Geneve is a related, more extensible encapsulation.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Virtual_Extensible_LAN"
+ },
+ "wake-on-lan": {
+  "about": "Wake-on-LAN is a mechanism for powering on a sleeping or switched-off computer over a network. A magic packet, containing six bytes of 0xFF followed by the target network card's MAC address repeated sixteen times, is usually sent as a UDP broadcast; the network adapter recognizes it and wakes the machine.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Wake-on-LAN"
+ },
+ "wamp": {
+  "about": "The Web Application Messaging Protocol is an open protocol that combines remote procedure calls and publish-subscribe messaging, usually over WebSocket. Clients join a realm on a router and act as callers, callees, publishers or subscribers, while the router routes calls and events between them. Autobahn and Crossbar.io are well-known implementations.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Web_Application_Messaging_Protocol"
+ },
+ "webdav": {
+  "about": "WebDAV (Web Distributed Authoring and Versioning) extends HTTP so clients can manage files on a web server. It adds methods such as PROPFIND, MKCOL, COPY, MOVE and LOCK for listing collections, reading properties, creating directories and locking resources. Defined in RFC 4918, it is supported by operating-system file managers and services such as Nextcloud.",
+  "wikipedia": "https://en.wikipedia.org/wiki/WebDAV"
+ },
+ "webrtc": {
+  "about": "WebRTC (Web Real-Time Communication) is a set of W3C APIs and IETF protocols that provide browsers and applications with peer-to-peer audio, video and data. Peers exchange session descriptions through a signalling channel of their choice, use ICE to find a path, and send data channels over SCTP on DTLS and media over SRTP.",
+  "wikipedia": "https://en.wikipedia.org/wiki/WebRTC"
+ },
+ "webrtc-signaling": {
+  "about": "WebRTC signaling is the exchange of session descriptions (SDP offers and answers) and ICE candidates that two WebRTC peers need before they can connect directly. WebRTC does not define a signaling protocol, so applications typically relay these messages through their own signaling server, often over WebSocket.",
+  "wikipedia": "https://en.wikipedia.org/wiki/WebRTC"
+ },
+ "websocket": {
+  "about": "WebSocket is a protocol that provides a full-duplex, message-oriented channel over a single TCP connection, opened with an HTTP Upgrade handshake. Browsers and servers use it for real-time applications such as chat, live updates and games, optionally negotiating a subprotocol. Defined in RFC 6455.",
+  "wikipedia": "https://en.wikipedia.org/wiki/WebSocket"
+ },
+ "webtransport": {
+  "about": "WebTransport is a web API and protocol for low-latency, bidirectional communication between a client and a server. Over HTTP/3, a client opens a session with an extended CONNECT request, then exchanges reliable streams and unreliable datagrams on the underlying QUIC connection. The browser API is standardised by the W3C and the protocol by the IETF.",
+  "wikipedia": "https://en.wikipedia.org/wiki/HTTP/3"
+ },
+ "whois": {
+  "about": "WHOIS is a query and response protocol, defined in RFC 3912, for looking up registration information about domain names, IP address blocks and autonomous systems. A client sends a query line over TCP and the server returns free-form text about the registrant, registrar and dates; RDAP is its structured successor.",
+  "wikipedia": "https://en.wikipedia.org/wiki/WHOIS"
+ },
+ "wireguard": {
+  "about": "WireGuard is a VPN protocol that tunnels IP packets over UDP between peers identified by public keys. It uses a handshake based on the Noise protocol framework with Curve25519, ChaCha20-Poly1305 and BLAKE2s, and aims for a small, auditable design. It was created by Jason A. Donenfeld and is included in the Linux kernel.",
+  "wikipedia": "https://en.wikipedia.org/wiki/WireGuard"
+ },
+ "ws-discovery": {
+  "about": "Web Services Dynamic Discovery is a protocol for locating services on a local network using SOAP messages over UDP multicast. Clients multicast Probe and Resolve messages and matching services reply, while services announce themselves with Hello and Bye. It is an OASIS standard used by ONVIF cameras, WSD printers and Windows network discovery.",
+  "wikipedia": "https://en.wikipedia.org/wiki/WS-Discovery"
+ },
+ "x11": {
+  "about": "The X Window System core protocol is the network protocol between X clients, the applications, and an X server, which controls the display and input devices. Clients send requests to create windows, draw and set properties, and the server returns replies, errors and events such as key presses, pointer motion and exposures. It is maintained by the X.Org Foundation.",
+  "wikipedia": "https://en.wikipedia.org/wiki/X_Window_System_core_protocol"
+ },
+ "xml-rpc": {
+  "about": "XML-RPC is a remote procedure call protocol that encodes calls and responses in XML and sends them as HTTP POST requests. It defines simple data types such as integers, strings, booleans, dates, arrays and structs, and was a precursor of SOAP.",
+  "wikipedia": "https://en.wikipedia.org/wiki/XML-RPC"
+ },
+ "xmpp": {
+  "about": "XMPP (Extensible Messaging and Presence Protocol), originally known as Jabber, is an open protocol for instant messaging, presence and other real-time communication using streams of XML stanzas. Servers federate across domains, and extensions are published by the XMPP Standards Foundation. The core is defined in RFC 6120 and RFC 6121.",
+  "wikipedia": "https://en.wikipedia.org/wiki/XMPP"
+ },
+ "yarn": {
+  "about": "Apache Hadoop YARN (Yet Another Resource Negotiator) is the resource management and job scheduling layer of Hadoop. Its ResourceManager exposes a REST API over HTTP that clients and tools use to read cluster information and metrics, scheduler queues, applications and their attempts, and to submit or kill applications.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_Hadoop"
+ },
+ "zabbix": {
+  "about": "Zabbix is an open-source monitoring system whose components exchange data over a simple TCP protocol framed by a ZBXD header, mostly carrying JSON. The zabbix_get tool uses it to ask an agent for an item's value, and zabbix_sender to push values to trapper items on a Zabbix server or proxy.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Zabbix"
+ },
+ "zenoh": {
+  "about": "Zenoh is an open-source protocol from the Eclipse Foundation that unifies publish/subscribe, distributed queries and storage for data in motion and at rest. Applications publish and subscribe on hierarchical key expressions and run queries answered by queryables, connecting as clients, peers or through routers; it is aimed at robotics, IoT and edge systems.",
+  "wikipedia": null
+ },
+ "zeromq": {
+  "about": "ZMTP (ZeroMQ Message Transport Protocol) is the wire protocol used by ZeroMQ, a messaging library for distributed applications. Peers exchange a greeting and security handshake, then multipart messages between socket types that implement patterns such as request-reply (REQ/REP, DEALER/ROUTER), publish-subscribe (PUB/SUB) and pipelines (PUSH/PULL).",
+  "wikipedia": "https://en.wikipedia.org/wiki/ZeroMQ"
+ },
+ "zigbee": {
+  "about": "Zigbee is a low-power wireless mesh networking standard from the Connectivity Standards Alliance, based on IEEE 802.15.4 and used for home automation, lighting and sensors. Host software such as Zigbee2MQTT and Home Assistant's ZHA runs a Zigbee network through a coordinator radio, using vendor serial protocols such as Silicon Labs' EZSP over ASH framing or TI Z-Stack's MT API.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Zigbee"
+ },
+ "zipkin": {
+  "about": "Zipkin is an open-source distributed tracing system originally developed at Twitter. Instrumented services report spans, timed records of operations that share a trace ID, to a Zipkin collector, for example as JSON posted to its v2 HTTP API, and users query the stored traces to locate latency across services.",
+  "wikipedia": null
+ },
+ "zookeeper": {
+  "about": "Apache ZooKeeper is a centralized service for maintaining configuration information, naming and distributed synchronization, and its binary client protocol. Clients open sessions with an ensemble of servers to create, read and update nodes in a hierarchical namespace, set watches for changes and build primitives such as locks and leader election.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Apache_ZooKeeper"
+ }
+}

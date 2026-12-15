@@ -15,8 +15,8 @@ The generated `js/protocol-stacks.js` still comes from both
 registries and their `stack_name()` declarations, including platform-gated protocols;
 deployment refreshes it before hashing the assets. The older `js/protocol-landscape.js`
 stack renderer is no longer loaded by the landing page.
-The nav and the line under the Protocols heading link to the generated protocol catalogue
-(`protocols/index.html`); the table's own links still go to Wikipedia.
+The Protocols section lists every protocol, each linking to its own catalogue page; the nav's
+Protocols link goes to it (`#protocols`). See "The protocol catalogue" below.
 Without JavaScript, the diagram, protocol links, examples and install commands remain
 available; Copy/theme buttons are hidden until their handlers are installed. The demo's
 `noscript` preview uses actual desktop/mobile screenshots in `demo/preview*.png`.
@@ -47,10 +47,15 @@ or a name to those lists.
 
 ## The protocol catalogue
 
-`protocols/index.html` and `protocols/<slug>.html` document every protocol in both registries:
+`protocols/<slug>.html` document every protocol in both registries:
 what it is, a quick start to copy, its maturity and what the rating rests on, its well-known
 port, privilege and platform requirements, startup parameters, events and actions, and links
-to its `AGENTS.md` files on GitHub. Nobody writes them. They are generated in two steps:
+to its `AGENTS.md` files on GitHub. They are generated, except for one hand-written file:
+`protocol_about.json`, which says what each protocol *is* (the registry only says what NetGet
+does with it) and names its Wikipedia article, keyed by page slug. Each page opens with that
+description and links the article; the landing page's list shows its first sentence. A protocol missing
+from the file opens with NetGet's own description instead, and the build lists it: add an
+entry when you add a protocol. The pages are generated in two steps:
 
 1. `netget --dump-protocol-catalog <dir>` (a hidden flag; `src/protocol/catalog.rs`) writes
    `<dir>/catalog.json` from the registries of that binary: one entry per protocol, with its
@@ -58,8 +63,9 @@ to its `AGENTS.md` files on GitHub. Nobody writes them. They are generated in tw
    (`protocol::dual`). A protocol the binary does not compile is still listed, from the
    registries' `ALL_KNOWN_*` tables, with what a build needs to include it; its page says so
    in place of events and actions.
-2. `./build_catalog.py` (Python, standard library only) turns that JSON into the pages and
-   `sitemap.xml`, then checks every internal link and anchor it wrote.
+2. `./build_catalog.py` (Python, standard library only) turns that JSON into the pages,
+   `protocols/index.json`, the generated regions of `index.html` and `sitemap.xml`, then
+   checks every internal link and anchor it wrote.
 
 ```bash
 ./cargo-isolated.sh build --release                      # the default features: every protocol this platform has
@@ -70,14 +76,54 @@ to its `AGENTS.md` files on GitHub. Nobody writes them. They are generated in tw
 `--catalog <file or dir>` builds from an existing dump, and `--out <dir>` writes into a copy of
 the site instead of this directory. **Use a binary built from the tree being deployed, with
 the default features.** A build without a system-library feature (`libpcap`, `bluetooth`,
-`pcsc`, `libusb`, `libsmbclient`) produces "not in this build" pages for the protocols behind
-it. On macOS the Linux-only protocols are such pages whatever the features.
+`pcsc`, `libusb`, `libsmbclient`) produces pages without events and actions for the protocols
+behind it. On macOS the Linux-only protocols (FUSE) are such pages whatever the features. Those
+pages still show the protocol's rating, read from the `DevelopmentState` its `actions.rs`
+declares, and say what a build needs to include it.
 
 `--check` fails when the pages are missing, when the names in `ALL_KNOWN_PROTOCOLS` /
 `ALL_KNOWN_CLIENT_PROTOCOLS` differ from the ones the pages were generated for (the tree has
-gained or lost a protocol since the binary was built), when the sitemap does not list exactly
-the pages, or when a link does not resolve. It cannot see a protocol whose actions or
+gained or lost a protocol since the binary was built), when `protocols/index.json` or the
+generated regions of `index.html` do not match the pages, when the sitemap does not list
+exactly the pages, or when a link does not resolve. It cannot see a protocol whose actions or
 metadata changed since the binary was built: rebuild before generating.
+
+### The protocol list on the landing page
+
+The landing page's Protocols section is the catalogue's index. Two regions of `index.html` are
+written by `build_catalog.py`, between `<!-- catalog:NAME -->` and `<!-- /catalog:NAME -->`
+markers: `lede` ("N server and M client protocols NetGet supports on version V") and `static`,
+every protocol as a plain A-Z list of links, which is what a reader without JavaScript or a
+crawler gets. Edit around the markers, never between them; regenerating rewrites what is
+inside. The search box and the order buttons are hand-written. The list shows no roles or
+ratings; a protocol's page has them, and its rating badges explain themselves on hover
+(`RATING_HINTS` in `build_catalog.py`).
+
+`js/catalog.js` fetches `protocols/index.json` (every protocol's name, first
+sentence and search words, plus the three orderings) and replaces the plain list with three
+orderings, switched by buttons and mirrored in the URL (`?view=`, `?q=`): the stack tree
+(default), the landing page's groups, and A-Z. `protocols/index.html` is not a list: it sends
+an old link on to `/#protocols`, keeping its query.
+
+- **Stack tree.** Built from each protocol's declared stack, spelled consistently first
+  (`HTTP/2` and `HTTP2`, `gRPC` and `GRPC`, `IP(89)` and `IP` are one layer). Every row is a
+  protocol. A layer is shown as the protocol that is that layer: the one named after it (TCP,
+  HTTP), or else the only protocol whose stack is exactly that layer (DataLink is `ETH`, Raw
+  IP is `IP`). A stack that names a layer living elsewhere
+  hangs from that layer's home (etcd's `TCP>gRPC` goes under gRPC at `TCP>HTTP2>gRPC`). A
+  layer no protocol is (LLC, TPKT, USB HID) is left out, and its protocols go to the nearest
+  protocol above. The quirks this smooths over live in the protocols' `stack_name()`
+  strings; fixing one there is better than another rule here.
+- **Groups** come from `protocol_groups.json`: hand-made groups, each protocol by its site id
+  (`scripts/site_protocol_ids.json`) and its page slug. `tests/site_protocol_list_test.rs`
+  fails when a registered protocol is in no group or a group names one that is gone, and the
+  build fails on a slug with no page. A catalogue entry no group names (one of several
+  sharing a module, like inetd's services) joins the group of a protocol from its own source
+  module.
+- Every item is folded, and there is no control to unfold. An item names the protocols under
+  it that hold no others as a line of links in place of its description, and each that holds
+  others follows as its own row, folded the same way. A search keeps the layout: rows with no
+  match under them hide, and every protocol still shown that does not match fades.
 
 Each page's quick start is `netget --server <p> --port N --server-handlers '…'` (and the MCP
 `start_server` arguments) with two static rules: the protocol's first request event answered
@@ -96,14 +142,13 @@ the tcp, telnet, redis, http and dns ones from the binary on port 0 (HTTP and DN
 question).
 
 The pages use `css/style.css`, `css/catalog.css` and `js/main.js` (theme, copy buttons, the
-command line / MCP tabs); the index adds `js/catalog.js`, which filters its table by name,
-role, maturity and transport and keeps the filter in the URL. Without JavaScript the index is
-the whole table and each quick start shows both forms. They load nothing from another origin
+command line / MCP tabs); the landing page adds `css/catalog.css` and `js/catalog.js` for its
+list. Without JavaScript each quick start shows both forms. They load nothing from another origin
 beyond the fonts the landing page already uses.
 
 A protocol's page links to its notes by the Rust module of its implementing type
-(`Protocol::implementation_type_name`), so a protocol that moves keeps its links. The index's
-page count is the number of server/client pairs, which is not the landing page's headline:
+(`Protocol::implementation_type_name`), so a protocol that moves keeps its links. The catalogue's
+page count is the number of server/client pairs, which is not the Protocols heading's number:
 that one counts the ids in `scripts/site_protocol_ids.json`.
 
 ## Hosting
@@ -170,8 +215,9 @@ with `no-cache`, and synced with `--delete`, so the page of a protocol that left
 leaves the bucket. They are served at their file names: the distribution has no index
 document below the root, and its 403 → `/index.html` rule answers any missing key with the
 landing page, whose relative assets then miss too (an unstyled page and a `SyntaxError` from
-`main.js`). So every link says `protocols/index.html`, and the script also writes the catalogue
-index to the key `protocols/`, which is what `/protocols/` asks the bucket for. The root sync
+`main.js`). So every link names a file, and the script also writes `protocols/index.html` (the
+redirect to `/#protocols`) to the key `protocols/`, which is what `/protocols/` asks the
+bucket for. The root sync
 excludes that key so its `--delete` leaves it alone. `/protocols` without the slash still gets
 the landing page.
 

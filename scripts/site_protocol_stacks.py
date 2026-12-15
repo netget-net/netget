@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "site/js/protocol-stacks.js"
-# Each registration's protocol id on the site (the identity the landing page's protocol table
+# Each registration's protocol id on the site (the identity site/protocol_groups.json
 # uses). Protocols are not Cargo features, so the id is recorded here: a new protocol adds a
 # line for each of its registrations.
 IDS = ROOT / "scripts/site_protocol_ids.json"

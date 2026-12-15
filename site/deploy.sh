@@ -124,8 +124,8 @@ aws s3 sync "$stage" "s3://$BUCKET/" --delete ${DRYRUN[@]+"${DRYRUN[@]}"} \
 aws s3 sync "$stage/protocols" "s3://$BUCKET/protocols/" --delete ${DRYRUN[@]+"${DRYRUN[@]}"} \
   --cache-control "no-cache"
 # The distribution has no index document below the root, so /protocols/ asks for the key
-# "protocols/", which would otherwise miss and fall back to the landing page. Upload the
-# catalogue index there too; its ../ references resolve the same from either URL.
+# "protocols/". Upload protocols/index.html, which sends the visitor on to the protocol list
+# on the landing page, there too; its ../ links resolve the same from either URL.
 if [ "${DRY_RUN:-}" != 1 ]; then
   aws s3api put-object --bucket "$BUCKET" --key protocols/ --body "$stage/protocols/index.html" \
     --content-type "text/html" --cache-control "no-cache" > /dev/null
