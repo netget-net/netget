@@ -32,7 +32,7 @@ print(json.dumps({'actions':a}))"#;
 }
 
 /// Run a console binary to completion; whether it succeeded and what it printed.
-pub async fn run(binary: &str, install: &str, args: &[String]) -> (bool, String) {
+pub async fn run_tool(binary: &str, install: &str, args: &[String]) -> (bool, String) {
     let path = crate::helpers::real_server::find_binary(binary).unwrap_or_else(|| {
         panic!(
             "{binary} is required for this test ({install}): it is an independent IPMI \
@@ -85,7 +85,7 @@ pub async fn ipmitool(
     .map(|s| s.to_string())
     .collect();
     args.extend(command.iter().map(|s| s.to_string()));
-    run(
+    run_tool(
         "ipmitool",
         "brew install ipmitool / apt-get install ipmitool",
         &args,

@@ -7,7 +7,7 @@
 //!
 //! ipmitool: `brew install ipmitool` / `apt-get install ipmitool`. FreeIPMI: `brew install
 //! freeipmi` / `apt-get install freeipmi-tools`.
-use super::support::{bmc, ipmitool, run, PASSWORD, USER};
+use super::support::{bmc, ipmitool, run_tool, PASSWORD, USER};
 use crate::helpers::in_process::start_server;
 use serde_json::json;
 
@@ -80,24 +80,24 @@ async fn freeipmi_reads_and_controls_the_chassis() {
         a
     };
     let hint = "brew install freeipmi / apt-get install freeipmi-tools";
-    let (ok, out) = run("bmc-info", hint, &common(&["--get-device-id"])).await;
+    let (ok, out) = run_tool("bmc-info", hint, &common(&["--get-device-id"])).await;
     assert!(ok, "{out}");
     assert!(out.contains("2.07"), "firmware revision:\n{out}");
-    let (ok, out) = run(
+    let (ok, out) = run_tool(
         "ipmi-chassis",
         hint,
         &common(&["--chassis-control=power-up"]),
     )
     .await;
     assert!(ok, "{out}");
-    let (ok, out) = run("ipmi-chassis", hint, &common(&["--get-chassis-status"])).await;
+    let (ok, out) = run_tool("ipmi-chassis", hint, &common(&["--get-chassis-status"])).await;
     assert!(ok, "{out}");
     assert!(
         out.to_lowercase()
             .contains("system power                        : on"),
         "{out}"
     );
-    let (ok, out) = run(
+    let (ok, out) = run_tool(
         "ipmi-chassis",
         hint,
         &common(&["--get-chassis-status"])
