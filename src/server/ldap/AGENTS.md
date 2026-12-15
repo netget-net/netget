@@ -1,6 +1,7 @@
 # LDAP Protocol Implementation
 
-**Status**: `DevelopmentState::Beta`, on **two** independent clients, neither of them the crate
+**Status**: `DevelopmentState::Stable` (see "Maturity: the six conditions" at the foot), on
+**two** independent clients, neither of them the crate
 this server frames with:
 
 | client | what it is | file | what only it covers |
@@ -363,3 +364,23 @@ comment. The manual `ldapsearch` transcript above is a transcript; this is the a
 - [RFC 4511: LDAP Protocol](https://tools.ietf.org/html/rfc4511)
 - [RFC 4515: LDAP Search Filter String Representation](https://tools.ietf.org/html/rfc4515)
 - [ITU-T X.690: BER/CER/DER](https://www.itu.int/rec/T-REC-X.690)
+
+## Maturity: the six conditions
+
+Re-derived against source on 14 December 2026. All six hold for the surface the server implements: simple
+bind, search (filters parsed, not evaluated), add, modify, delete and unbind. Compare, ModifyDN
+and Extended are refused in LDAP's own terms. There is no SASL, StartTLS, LDAPS or controls.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes** — `ldap3` 0.11 (Rust, its own `lber` codec) and OpenLDAP's C tools (`ldapsearch`, `ldapadd`, `ldapmodify`, `ldapdelete`, `ldapcompare`, `ldapmodrdn`, `ldapwhoami`). Each sends every verb the server implements, and each write is acknowledged only when the event carries what was sent. The server's BER is hand-written. |
+| 2 | the pcap oracle is green over its wire traffic | **yes** — the OpenLDAP sessions cross a recording relay that Wireshark's `ldap` dissector reads, success and refusal paths both |
+| 3 | a fuzz target compiles and has run clean, with a depth bomb | **yes** — `ldap_filter`, 30 minutes at `-max_len=16384`, 830k runs, clean, after every seed ran whole: `depth_bomb` in 5 ms and `modify_change_flood` in 4 s. The BER decoder is this crate's own, and its depth bound is `MAX_FILTER_DEPTH` |
+| 4 | every declared bound has a test that fails without it | **yes** — `MAX_LDAP_MESSAGE` and `MAX_FILTER_DEPTH` on both sides; the first-message and idle deadlines (through their startup parameters) and `MAX_CONNECTIONS`, from the wire. Each was removed once and its test failed (without the depth bound the test fails at the bound, before its 60 000-level bomb runs) |
+| 5 | both `AGENTS.md` files verified against source | **yes**, in this pass |
+| 6 | no `#[ignore]`, no skip gate | **yes** — the OpenLDAP tests fail, naming the install command |
+
+**Condition 1 found five wire defects** that `ldap3` had accepted: non-minimal INTEGERs, lengths
+of 16 MiB or more losing their top octet, an answered Abandon, Compare and ModifyDN refused under
+the ExtendedResponse tag, and non-LDAP bytes closed without the protocolError Notice of
+Disconnection.

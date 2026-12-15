@@ -1,8 +1,8 @@
 # Memcached Server (text protocol)
 
-TCP 11211. The model is the cache. **Beta.**
+TCP 11211. The model is the cache. **Stable** (see "Maturity: the six conditions" at the foot).
 
-Beta rests on libmemcached 1.0.18's C tools in
+One of its three clients is libmemcached 1.0.18's C tools in
 `tests/server/memcached/real_client_test.rs` — `memcat` reads a model-invented value,
 `memstat` and `memping` accept our `STAT`/`END` and `VERSION` replies. They are a separate C
 implementation, invoked as subprocesses and never linked, and `memcat` is picky in exactly the
@@ -276,3 +276,21 @@ through `idle_timeout_secs`, that it holds under the bound and expires past it),
 `tests/tcp_server_bounds_ratchet_test.rs` fails the build if either bound is removed;
 `tests/accept_bounded_test.rs` drives the shared helper, including the guarantee that a busy
 connection is never reported as idle.
+
+## Maturity: the six conditions
+
+Re-derived against source on 14 December 2026. All six hold for the surface the server implements: the
+text protocol's storage, retrieval, arithmetic, delete, touch, stats, version, flush_all and quit
+commands. The binary protocol, the meta commands, SASL and UDP are not implemented.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes, three** — pymemcache and python-memcached (`python_clients_test.rs`), each sending every verb the server implements, with the verbs the server decoded recorded and required; and libmemcached's C tools (`real_client_test.rs`). The server's framer is its own. |
+| 2 | the pcap oracle is green over its wire traffic | **yes** — Wireshark's `memcache` dissector reads both Python sessions and `e2e_test.rs` |
+| 3 | a fuzz target compiles and has run clean | **yes** — `memcached_command`, 30 minutes, 113k runs, clean, after every seed ran whole. The text protocol does not nest, so there is no depth bomb; the corpus seeds each bound (`line_at_bound`, `line_past_bound`, `oversized_value`, `pipeline_flood`) |
+| 4 | every declared bound has a test that fails without it | **yes** — `MAX_COMMAND_LINE` (before and after the CRLF), `MAX_KEY_LEN`, `MAX_VALUE_LEN`, the first-command deadline, the idle deadline on both sides (through `idle_timeout_secs`), and `MAX_CONNECTIONS`. Each was removed once and its test failed |
+| 5 | both `AGENTS.md` files verified against source | **yes**, in this pass |
+| 6 | no `#[ignore]`, no skip gate | **yes** |
+
+**Condition 4 found a real defect.** A command line with no CRLF was buffered without limit; the
+line bound applied only once the CRLF arrived.

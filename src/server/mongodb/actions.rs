@@ -201,7 +201,7 @@ impl Protocol for MongodbProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
-            .state(DevelopmentState::Beta)
+            .state(DevelopmentState::Stable)
             .well_known_port(27017)
             .implementation(
                 "bson v3.0 with manual OP_MSG parsing: the kind-0 body and kind-1 document \

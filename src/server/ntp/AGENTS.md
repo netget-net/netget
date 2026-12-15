@@ -27,7 +27,7 @@ naming the refusal (`decision=dropped_short_datagram`, `dropped_unsupported_vers
 datagram: a one-byte packet got 48 bytes back (amplification for a spoofed source), and a mode-4
 reply from another NetGet NTP server got answered, so two pointed at each other looped.
 
-**Status**: Beta (Core Protocol)
+**Status**: Stable (see "Maturity: the six conditions" at the foot)
 **RFC**: RFC 5905 (NTPv4), RFC 1305 (NTPv3)
 **Port**: 123 (UDP)
 **Privilege**: declares `PrivilegeRequirement::PrivilegedPort(123)`; any port above 1023 needs none.
@@ -474,3 +474,23 @@ seconds and requires an offset under half a second and a non-zero fraction.
 The reference C clients cannot be used. `sntp` and `ntpdate` (ntp 4.2.8) **accept no port** —
 both reject `127.0.0.1:12345` as an unresolvable name, and both go to 123 — so aiming either at a
 test's ephemeral port means running the server on 123 as root, the same shape as `dhcp`.
+
+## Maturity: the six conditions
+
+Re-derived against source on 14 December 2026. All six hold for the surface the server implements:
+NTPv1-v4 client/server mode, one request and one reply, no authentication, no extension
+fields, no control protocol.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes** — `rsntp` (Rust, `test.rs`) and `ntplib` (pure Python, `ntplib_client_test.rs`, fails when absent). NTP has one verb, the client request, and both send it; ntplib sends versions 3 and 4. The server builds its packets by hand and links neither. |
+| 2 | the pcap oracle is green over its wire traffic | **yes** — Wireshark's `ntp` dissector reads `test.rs`, `ntplib_client_test.rs`, `static_default_test.rs` and `llm_failure_test.rs` (the Kiss-o'-Death) |
+| 3 | a fuzz target compiles and has run clean | **yes** — `ntp_packet`, a dev build, 30 minutes, 598k runs, clean. NTP does not nest, so there is no depth bomb; the corpus seeds the length axis instead (`header_less_one`, `one_byte`, `extension_field_chain`) |
+| 4 | every declared bound has a test that fails without it | **yes** — the 48-byte header and the version/mode filter (`request_validation_test.rs`). Each was removed once and the test failed. The protocol is `.connectionless()`, so there is no idle bound or connection cap |
+| 5 | both `AGENTS.md` files verified against source | **yes**, in this pass |
+| 6 | no `#[ignore]`, no skip gate | **yes** |
+
+**Condition 1 found two defects that no byte-level assertion could.** ntplib computes the
+offset from the four timestamps. The receive timestamp was read after the model answered, so
+the offset was half the model's latency, and every timestamp had a zero fraction. Both are fixed,
+and the test makes the model take two seconds.

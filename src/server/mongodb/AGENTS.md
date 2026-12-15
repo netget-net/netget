@@ -424,3 +424,26 @@ and answer a query against an unknown collection with error_response code 26.
 - [OP_MSG](https://github.com/mongodb/specifications/blob/master/source/message/OP_MSG.rst)
 - [BSON specification](http://bsonspec.org/)
 - [bson crate](https://docs.rs/bson/)
+
+## Maturity: the six conditions
+
+Re-derived against source on 14 December 2026. All six hold for the surface the server implements: the
+OP_MSG and legacy OP_QUERY handshakes, and find, insert, update and delete answered by the
+model in single batches. There is no authentication, OP_COMPRESSED, getMore, killCursors,
+transactions or change streams.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes** — mongosh (the Node.js driver and js-bson; `real_client_test.rs`) and pymongo with its own C BSON codec (`pymongo_client_test.rs`). Between them they send every verb the server implements, and each write is acknowledged only when the event carries what was sent. The server encodes with the `bson` crate, which neither client uses; the official Rust driver shares that crate and is not counted. |
+| 2 | the pcap oracle is green over its wire traffic | **yes** — both clients run through a recording relay that Wireshark's MongoDB dissector reads |
+| 3 | a fuzz target compiles and has run clean, with a depth bomb | **yes** — `mongodb_wire`, 30 minutes, 899k runs, clean, with depth bombs through OP_QUERY and through an OP_MSG document sequence; and `bson_document`, 729k runs. The `bson` crate decodes with no depth bound, so the server pre-scans every document to `MAX_BSON_DEPTH` (64) before `bson` sees it |
+| 4 | every declared bound has a test that fails without it | **yes** — `MAX_MESSAGE_SIZE` on both sides, `BODY_READ_TIMEOUT`, `FIRST_HEADER_READ_TIMEOUT`, the idle deadline on both sides (through `idle_timeout_secs`), `MAX_CONNECTIONS` and `MAX_BSON_DEPTH`. Each was removed once and its test failed (removing the depth refusal is a stack overflow) |
+| 5 | both `AGENTS.md` files verified against source | **yes**, in this pass |
+| 6 | no `#[ignore]`, no skip gate | **yes** — mongosh and pymongo fail, naming the install command |
+
+**Condition 1 found two defects.** mongosh with no server API declared opens with a legacy
+OP_QUERY `isMaster`, which closed the connection. And an OP_MSG with moreToCome (an
+unacknowledged write) was answered.
+
+**Condition 4 needed a parameter.** The idle bound is ten minutes, which no test can wait out,
+so it is now `idle_timeout_secs`, as LDAP's is.

@@ -297,7 +297,7 @@ impl Protocol for LdapProtocol {
         use crate::protocol::metadata::PrivilegeRequirement;
 
         ProtocolMetadataV2::builder()
-            .state(DevelopmentState::Beta)
+            .state(DevelopmentState::Stable)
             // 389 is below 1024 and is the port every LDAP client defaults to, so the
             // preflight check in server_startup.rs should fire rather than letting the bind
             // fail later with a bare EPERM.
