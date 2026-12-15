@@ -61,8 +61,14 @@ async fn probe(addr: SocketAddr, mount: &str) -> Value {
             "error".into(),
             "-icy".into(),
             "1".into(),
+            // libavformat moves an ICY block's StreamTitle into the format tags only while it
+            // reads packets, and a format-only probe stops before the first block (16000
+            // audio bytes in). Reading 200 frames (about 40 KB at 64 kbit/s) passes it; a real
+            // Icecast behaves the same.
+            "-read_intervals".into(),
+            "%+#200".into(),
             "-show_entries".into(),
-            "format_tags:stream=codec_name,sample_rate".into(),
+            "packet=size:format_tags:stream=codec_name,sample_rate".into(),
             "-of".into(),
             "json".into(),
             format!("http://{addr}{mount}"),
@@ -71,22 +77,6 @@ async fn probe(addr: SocketAddr, mount: &str) -> Value {
     .await;
     assert!(ok, "ffprobe failed: {stderr}");
     serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stdout}"))
-}
-
-/// Probe until ffprobe reports `title`. The first ICY block follows `METAINT` (16000) audio
-/// bytes, two seconds into a 64 kbit/s stream, and ffprobe stops reading once it knows the
-/// codec, so a probe of a mount that has just gone live can end before any block arrives.
-async fn probe_titled(addr: SocketAddr, mount: &str, title: &str) -> Value {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    loop {
-        let probed = probe(addr, mount).await;
-        if probed["format"]["tags"]["StreamTitle"] == title
-            || tokio::time::Instant::now() > deadline
-        {
-            return probed;
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
 }
 
 async fn decode(addr: SocketAddr, mount: &str) {
@@ -149,8 +139,8 @@ async fn ffmpeg_streams_and_listens() {
         .spawn()
         .expect("ffmpeg is required (brew install ffmpeg / apt-get install ffmpeg)");
     wait_live(addr, "/live.mp3").await;
-    let probed = probe_titled(addr, "/live.mp3", "Studio").await;
-    println!("ffprobe read: {probed}");
+    let probed = probe(addr, "/live.mp3").await;
+    println!("ffprobe read: {}", probed["format"]);
     assert_eq!(probed["streams"][0]["codec_name"], "mp3");
     assert_eq!(probed["streams"][0]["sample_rate"], "44100");
     let tags = &probed["format"]["tags"];
@@ -165,7 +155,7 @@ async fn ffmpeg_streams_and_listens() {
     )
     .await;
     assert_eq!(head[0], "HTTP/1.0 200 OK");
-    let probed = probe_titled(addr, "/live.mp3", "Second Song").await;
+    let probed = probe(addr, "/live.mp3").await;
     assert_eq!(probed["format"]["tags"]["StreamTitle"], "Second Song");
     decode(addr, "/live.mp3").await;
     let _ = source.kill().await;
@@ -235,7 +225,7 @@ async fn ezstream_streams_through_libshout() {
         .expect("ezstream is required (brew install ezstream / apt-get install ezstream)");
     wait_live(addr, "/ez.ogg").await;
     let probed = probe(addr, "/ez.ogg").await;
-    println!("ffprobe read: {probed}");
+    println!("ffprobe read: {}", probed["format"]);
     assert_eq!(probed["streams"][0]["codec_name"], "opus");
     assert_eq!(probed["format"]["tags"]["icy-name"], "Ez Radio");
     let out = tokio::time::timeout(Duration::from_secs(30), source.wait_with_output())
