@@ -18,7 +18,9 @@ declare and why.
    privilege + `well_known_port` + `history` + `batching`, see "History and batching" in `architecture.md`,
    + `.connect_hint("<client> … {host} … {port}")` checked against the client's `--help` and
    your own routing, or `.no_connect_hint("<why no client reaches it>")` —
-   `tests/connect_hint_declaration_test.rs`),
+   `tests/connect_hint_declaration_test.rs`; to run the hint end to end without a model, start
+   the server with `--port 0`, a `*` static rule and `--ready-file`, which reports the rendered
+   hint, and run that string),
    `get_startup_parameters()`, async/sync actions, `get_event_types()`, `execute_action()`
 3. `src/server/<protocol>/AGENTS.md` — implementation notes, library choice, limitations
 4. `src/server/mod.rs` — `pub mod`, with a platform gate only if it cannot build everywhere
