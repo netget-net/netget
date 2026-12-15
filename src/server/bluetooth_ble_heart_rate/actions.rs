@@ -73,7 +73,7 @@ impl Protocol for BluetoothBleHeartRateProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_HEART_RATE"
+        "Bluetooth LE Heart Rate"
     }
 
     fn stack_name(&self) -> &'static str {

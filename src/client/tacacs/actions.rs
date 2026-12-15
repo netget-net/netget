@@ -93,7 +93,7 @@ pub static ERROR_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 });
 impl Protocol for TacacsClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "TACACS"
+        "TACACS+"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>TACACS"

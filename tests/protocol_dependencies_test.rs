@@ -98,7 +98,7 @@ fn privileged_protocols_map_onto_the_dependency_they_actually_need() {
     #[cfg(all(unix, feature = "libpcap"))]
     check("ARP", ProtocolDependency::PromiscuousMode);
     #[cfg(all(unix, feature = "libpcap"))]
-    check("DataLink", ProtocolDependency::PromiscuousMode);
+    check("Ethernet", ProtocolDependency::PromiscuousMode);
 
     // Raw IP sockets, NOT capture.
     #[cfg(unix)]
@@ -288,7 +288,7 @@ fn wireguard_declares_the_external_binary_its_macos_backend_runs() {
 #[cfg(all(unix, feature = "bluetooth"))]
 fn a_device_protocol_declares_nothing_it_cannot_probe() {
     let ble = registry()
-        .get("BLUETOOTH_BLE")
+        .get("Bluetooth LE")
         .expect("bluetooth-ble is compiled in under this feature set");
 
     let deps = ble.get_dependencies();

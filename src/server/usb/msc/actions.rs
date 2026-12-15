@@ -431,7 +431,7 @@ impl Protocol for UsbMscProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "USB-MassStorage"
+        "USB Mass Storage"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {
@@ -448,7 +448,15 @@ impl Protocol for UsbMscProtocol {
     }
 
     fn keywords(&self) -> Vec<&'static str> {
-        vec!["usb", "storage", "disk", "msc", "scsi", "flash"]
+        vec![
+            "usb-massstorage",
+            "usb",
+            "storage",
+            "disk",
+            "msc",
+            "scsi",
+            "flash",
+        ]
     }
 
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
@@ -521,14 +529,14 @@ impl Protocol for UsbMscProtocol {
             json!({
                 "type": "open_server",
                 "port": 3240,
-                "base_stack": "USB-MassStorage",
+                "base_stack": "USB Mass Storage",
                 "instruction": "Be a USB drive holding a README and a config file"
             }),
             // Script mode: deterministic contents, no LLM round trip.
             json!({
                 "type": "open_server",
                 "port": 3240,
-                "base_stack": "USB-MassStorage",
+                "base_stack": "USB Mass Storage",
                 "event_handlers": [{
                     "event_pattern": "usb_msc_attached",
                     "handler": {
@@ -542,7 +550,7 @@ impl Protocol for UsbMscProtocol {
             json!({
                 "type": "open_server",
                 "port": 3240,
-                "base_stack": "USB-MassStorage",
+                "base_stack": "USB Mass Storage",
                 "event_handlers": [{
                     "event_pattern": "usb_msc_attached",
                     "handler": {

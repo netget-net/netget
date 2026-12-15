@@ -38,11 +38,11 @@ const SQLITE_NAMES: &[&str] = &[
 /// `(protocol_name(), action)`. The shared path runs them as the common action, which is what
 /// the protocol means.
 ///
-/// DataLink's capture event answers with its own actions, so `notify_operator` is not offered
+/// Ethernet's capture event answers with its own actions, so `notify_operator` is not offered
 /// beside them (`network_event_common_actions_for`); capture is passive and a note to the
-/// operator is its answer, so DataLink declares it, and its `execute_action` only acknowledges
+/// operator is its answer, so Ethernet declares it, and its `execute_action` only acknowledges
 /// what the shared executor already printed.
-const REOFFERED_COMMON_ACTIONS: &[(&str, &str)] = &[("DataLink", "notify_operator")];
+const REOFFERED_COMMON_ACTIONS: &[(&str, &str)] = &[("Ethernet", "notify_operator")];
 
 /// Every name the shared answer path takes for itself.
 fn reserved_names() -> BTreeSet<&'static str> {
@@ -88,8 +88,8 @@ fn collisions(
 }
 
 /// Every [`REOFFERED_COMMON_ACTIONS`] entry still names an action its protocol declares, so a
-/// stale entry cannot quietly exempt a later collision. DataLink needs libpcap; a build without
-/// it registers no DataLink and has nothing to check.
+/// stale entry cannot quietly exempt a later collision. Ethernet needs libpcap; a build without
+/// it registers no Ethernet and has nothing to check.
 #[test]
 fn every_reoffered_common_action_is_still_declared() {
     let state = AppState::new();

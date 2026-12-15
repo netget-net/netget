@@ -158,7 +158,7 @@ fn normalize_registry_lists(prompt: &str) -> String {
             "read_documentation server list",
             &c[2],
             ",",
-            &["HTTP", "Proxy", "SSH", "TCP"],
+            &["HTTP", "HTTP Proxy", "SSH", "TCP"],
         );
         format!("{}<normalized: compiled server registry>", &c[1])
     });
@@ -176,7 +176,7 @@ fn normalize_registry_lists(prompt: &str) -> String {
             "open_server protocol parameter",
             &c[2],
             ",",
-            &["HTTP", "Proxy", "SSH", "TCP"],
+            &["HTTP", "HTTP Proxy", "SSH", "TCP"],
         );
         format!("{}<normalized: compiled server registry>", &c[1])
     });
@@ -216,7 +216,7 @@ fn normalize_base_stacks(prompt: &str) -> String {
          got {groups} group(s) and {} stack line(s):\n{body}",
         stacks.len()
     );
-    for name in ["HTTP", "Proxy", "SSH", "TCP"] {
+    for name in ["HTTP", "HTTP Proxy", "SSH", "TCP"] {
         assert!(
             stacks
                 .iter()
@@ -393,7 +393,7 @@ async fn create_test_state_with_proxy() -> Arc<AppState> {
     let mut server = ServerInstance::new(
         ServerId::new(1),
         8080,
-        "Proxy".to_string(),
+        "HTTP Proxy".to_string(),
         "Act as HTTP proxy".to_string(),
     );
     server.status = ServerStatus::Running;
@@ -714,7 +714,7 @@ async fn test_network_event_prompt_for_proxy() {
     // Sanity checks
     assert!(prompt.contains("NetGet"));
     assert!(prompt.contains("**Server ID**: #1"));
-    assert!(prompt.contains("**Protocol**: Proxy"));
+    assert!(prompt.contains("**Protocol**: HTTP Proxy"));
     assert!(prompt.contains(event_description));
     assert!(prompt.contains("Act as HTTP proxy"));
     assert!(prompt.contains("connections: 0"));

@@ -139,7 +139,7 @@ impl Default for OpenIdProtocol {
 // Implement Protocol trait (common functionality)
 impl Protocol for OpenIdProtocol {
     fn protocol_name(&self) -> &'static str {
-        "OpenID"
+        "OpenID Connect"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>HTTP>OPENID"

@@ -72,7 +72,7 @@ impl Protocol for BluetoothBleCyclingProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_CYCLING"
+        "Bluetooth LE Cycling"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -80,7 +80,15 @@ impl Protocol for BluetoothBleCyclingProtocol {
     }
 
     fn keywords(&self) -> Vec<&'static str> {
-        vec!["bluetooth", "ble", "cycling", "bike", "cadence", "fitness"]
+        vec![
+            "bluetooth_ble_cycling",
+            "bluetooth",
+            "ble",
+            "cycling",
+            "bike",
+            "cadence",
+            "fitness",
+        ]
     }
 
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {

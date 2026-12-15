@@ -73,7 +73,7 @@ impl Protocol for BluetoothBleThermometerProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_THERMOMETER"
+        "Bluetooth LE Thermometer"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -81,7 +81,14 @@ impl Protocol for BluetoothBleThermometerProtocol {
     }
 
     fn keywords(&self) -> Vec<&'static str> {
-        vec!["bluetooth", "ble", "thermometer", "temperature", "health"]
+        vec![
+            "bluetooth_ble_thermometer",
+            "bluetooth",
+            "ble",
+            "thermometer",
+            "temperature",
+            "health",
+        ]
     }
 
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {

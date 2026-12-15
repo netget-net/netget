@@ -32,11 +32,16 @@ pub fn resolve_client_protocol(protocol: &str) -> Option<String> {
     if registry.get(&lower).is_some() {
         return Some(lower);
     }
-    // Case-insensitive scan, then the registry's keyword parser as a last resort.
+    // Case-insensitive scan; then a whole-input name or keyword with `-`/`_`/space folded (a
+    // former name such as `oci-registry` included); then the free-text keyword parser.
     registry
         .list_protocols()
         .into_iter()
         .find(|name| name.eq_ignore_ascii_case(protocol))
+        .or_else(|| match registry.lookup_name(protocol) {
+            crate::protocol::name_match::NameLookup::Found(name, _) => Some(name),
+            _ => None,
+        })
         .or_else(|| registry.parse_from_str(protocol))
 }
 

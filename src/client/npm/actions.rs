@@ -266,7 +266,7 @@ impl Protocol for NpmClientProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "NPM"
+        "npm"
     }
     /// Clones of the `LazyLock` statics the client actually raises, so the catalog the
     /// model is shown and the events it receives cannot diverge.

@@ -183,7 +183,7 @@ async fn test_proxy_http_passthrough() -> E2EResult<()> {
     .await?;
     println!("Proxy server started on port {}", server.port);
 
-    assert_eq!(server.stack, "Proxy", "Expected Proxy server");
+    assert_eq!(server.stack, "HTTP Proxy", "Expected HTTP Proxy server");
 
     // Configure HTTP client to use proxy
     let proxy_url = format!("http://127.0.0.1:{}", server.port);

@@ -396,7 +396,7 @@ pub struct NfcServerProtocol;
 
 impl Protocol for NfcServerProtocol {
     fn protocol_name(&self) -> &'static str {
-        "nfc"
+        "NFC"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -504,7 +504,7 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 0,
-                "base_stack": "nfc",
+                "base_stack": "NFC",
                 "instruction": "Act as a virtual NFC Type 4 tag that responds to APDU commands",
                 "startup_params": {
                     "tag_type": "type4",
@@ -515,7 +515,7 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 0,
-                "base_stack": "nfc",
+                "base_stack": "NFC",
                 "startup_params": {
                     "tag_type": "type4"
                 },
@@ -532,7 +532,7 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 0,
-                "base_stack": "nfc",
+                "base_stack": "NFC",
                 "startup_params": {
                     "tag_type": "type4"
                 },

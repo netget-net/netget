@@ -199,7 +199,7 @@ impl Protocol for Http2ClientProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "HTTP2"
+        "HTTP/2"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![

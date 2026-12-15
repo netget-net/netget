@@ -184,7 +184,7 @@ the next person a capability is missing, so they build a second copy around an a
 not there. Re-derive before trusting any "there is no test" claim here.
 
 **What `e2e_test.rs` proves, exactly.** That `open_server` with `base_stack:
-"BLUETOOTH_BLE_HEART_RATE"` reaches this protocol's `spawn`, that the base brings the radio up, and that a
+"Bluetooth LE Heart Rate"` reaches this protocol's `spawn`, that the base brings the radio up, and that a
 `bluetooth_ble_started` event is raised and answered by the mocked model. That is real coverage
 of the *wiring* and **no coverage of the profile**: nothing in it builds the Heart Rate Service (0x180D), puts a byte
 on the wire, or reads one back. It also claims the machine's Bluetooth adapter, so it needs one

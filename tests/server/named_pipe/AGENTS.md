@@ -15,7 +15,7 @@ them exactly as a shell `echo > fifo` (writer) and `cat fifo` (reader) would.
 `test_named_pipe_request_response`:
 
 1. Starts the NetGet binary with a mocked LLM. Mock rule #0 answers the startup instruction with
-   an `open_server` for `NAMED_PIPE`, passing `startup_params.pipe_path` and `response_pipe_path`.
+   an `open_server` for `Named Pipe`, passing `startup_params.pipe_path` and `response_pipe_path`.
 2. A real `std::fs` **writer** opens the input FIFO and writes `PING\n`.
 3. Mock rule #1 matches the `named_pipe_data_received` event (`data` contains `PING`) and answers
    with `write_named_pipe_data` `PONG\n`.

@@ -327,7 +327,7 @@ impl Protocol for BluetoothClientProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "Bluetooth (BLE)"
+        "Bluetooth LE"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {
@@ -371,6 +371,7 @@ impl Protocol for BluetoothClientProtocol {
 
     fn keywords(&self) -> Vec<&'static str> {
         vec![
+            "bluetooth (ble)",
             "bluetooth",
             "ble",
             "bluetooth low energy",

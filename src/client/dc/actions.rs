@@ -341,7 +341,7 @@ impl Protocol for DcClientProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "DC"
+        "NMDC"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {

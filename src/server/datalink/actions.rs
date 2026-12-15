@@ -72,7 +72,7 @@ impl Protocol for DataLinkProtocol {
         vec![notify_operator_action(), ignore_packet_action()]
     }
     fn protocol_name(&self) -> &'static str {
-        "DataLink"
+        "Ethernet"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         get_datalink_event_types()

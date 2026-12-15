@@ -233,7 +233,7 @@ impl Protocol for BluetoothBleProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE"
+        "Bluetooth LE"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {

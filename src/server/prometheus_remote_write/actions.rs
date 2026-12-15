@@ -50,13 +50,14 @@ impl PrometheusRemoteWriteProtocol {
 }
 impl Protocol for PrometheusRemoteWriteProtocol {
     fn protocol_name(&self) -> &'static str {
-        "PrometheusRemoteWrite"
+        "Prometheus Remote Write"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>HTTP>PrometheusRemoteWrite"
     }
     fn keywords(&self) -> Vec<&'static str> {
         vec![
+            "prometheusremotewrite",
             "prometheus-remote-write",
             "remote-write",
             "prometheus-write",

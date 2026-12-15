@@ -11,7 +11,7 @@
 //! and says which ones it could not describe.
 //!
 //! One entry per protocol, holding its server and its client where each exists. The two
-//! registries name some protocols differently ("DoH" and "DNS-over-HTTPS"), so the join is
+//! registries name some protocols differently ("Tor Relay" and "Tor"), so the join is
 //! [`crate::protocol::dual::client_protocol_for_server`], the same one the dashboard uses to
 //! offer "open a client against this server".
 //!
@@ -302,7 +302,7 @@ fn alphanumeric_lowercase(name: &str) -> String {
 }
 
 /// A URL- and file-name-safe identifier for a protocol name: lowercase ASCII letters and
-/// digits, every other run of characters one `-`. `"Bluetooth (BLE)"` is `bluetooth-ble`.
+/// digits, every other run of characters one `-`. `"NVMe/TCP"` is `nvme-tcp`.
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {

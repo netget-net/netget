@@ -34,7 +34,7 @@ impl Protocol for TorrentDhtProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "Torrent-DHT"
+        "BitTorrent DHT"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![

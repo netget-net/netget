@@ -55,7 +55,7 @@ pub static NETFLOW_V9_EXPORTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 });
 impl Protocol for NetflowV9ClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "NetFlowV9"
+        "NetFlow v9"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>UDP>NetFlowV9"

@@ -459,7 +459,7 @@ impl Protocol for OspfClientProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "ospf"
+        "OSPF"
     }
     fn stack_name(&self) -> &'static str {
         "network"
@@ -542,14 +542,14 @@ impl Protocol for OspfClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "192.168.1.1:0",
-                "base_stack": "ospf",
+                "base_stack": "OSPF",
                 "instruction": "Discover OSPF neighbors in area 0 and request topology info"
             }),
             // Script mode: Code-based handling of OSPF events
             json!({
                 "type": "open_client",
                 "remote_addr": "192.168.1.1:0",
-                "base_stack": "ospf",
+                "base_stack": "OSPF",
                 "event_handlers": [{
                     "event_pattern": "ospf_hello_received",
                     "handler": {
@@ -563,7 +563,7 @@ impl Protocol for OspfClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "192.168.1.1:0",
-                "base_stack": "ospf",
+                "base_stack": "OSPF",
                 "event_handlers": [
                     {
                         "event_pattern": "ospf_client_connected",

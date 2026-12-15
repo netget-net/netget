@@ -6,7 +6,7 @@ Available as a **server** (`start_server`) and as a **client** (`start_client`).
 
 Web server serving HTTP traffic
 
-- **maturity**: Beta
+- **maturity**: Stable
 - **privilege required**: Privileged port 80 (requires root or capabilities)
 - **network stack**: ETH>IP>TCP>HTTP
 - **implementation**: hyper v1.0 HTTP/1.1 server, optional TLS via rustls

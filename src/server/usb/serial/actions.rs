@@ -389,7 +389,7 @@ impl Protocol for UsbSerialProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "USB-Serial"
+        "USB Serial"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![

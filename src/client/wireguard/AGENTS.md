@@ -232,7 +232,7 @@ LLM parses parameters and starts client:
   "actions": [
     {
       "type": "open_client",
-      "protocol": "wireguard",
+      "protocol": "WireGuard",
       "remote_addr": "1.2.3.4:51820",
       "startup_params": {
         "server_public_key": "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=",

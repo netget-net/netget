@@ -57,10 +57,11 @@ pub trait Protocol: Send + Sync {
     /// - SSH: handle_auth_challenge(), send_command_output()
     fn get_sync_actions(&self) -> Vec<ActionDefinition>;
 
-    /// Get protocol name for debugging and identification
-    ///
-    /// This should be a short, uppercase identifier. Examples:
-    /// - "TCP", "HTTP", "SSH", "DNS", "WireGuard"
+    /// The protocol's name, spelled and capitalised the way its standard or its project writes
+    /// it: "TCP", "HTTP/2", "WireGuard", "etcd", "Bluetooth LE Battery". It is the one name the
+    /// model, the MCP tools, the dashboard and the site show, and the registry key. A server
+    /// and its client use the same name. Every other spelling a caller may use, including a
+    /// former name, belongs in [`Self::keywords`].
     fn protocol_name(&self) -> &'static str;
 
     /// Get the event types that this protocol can emit

@@ -1388,14 +1388,14 @@ impl Protocol for OspfProtocol {
             json!({
                 "type": "open_server",
                 "port": 0,
-                "base_stack": "ospf",
+                "base_stack": "OSPF",
                 "instruction": "OSPF router with ID 192.168.1.1 in area 0. Respond to Hello packets from neighbors. Claim DR role with priority 100."
             }),
             // Script mode: Scripted OSPF Hello response
             json!({
                 "type": "open_server",
                 "port": 0,
-                "base_stack": "ospf",
+                "base_stack": "OSPF",
                 "event_handlers": [{
                     "event_pattern": "ospf_hello",
                     "handler": {
@@ -1409,7 +1409,7 @@ impl Protocol for OspfProtocol {
             json!({
                 "type": "open_server",
                 "port": 0,
-                "base_stack": "ospf",
+                "base_stack": "OSPF",
                 "event_handlers": [{
                     "event_pattern": "ospf_hello",
                     "handler": {

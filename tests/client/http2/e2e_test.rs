@@ -217,7 +217,10 @@ mod http2_client_tests {
         server.wait_for_mocks(30).await;
 
         // Verify the client is HTTP2 protocol
-        assert_eq!(client.protocol, "HTTP2", "Client should be HTTP2 protocol");
+        assert_eq!(
+            client.protocol, "HTTP/2",
+            "Client should be HTTP/2 protocol"
+        );
 
         println!("✅ HTTP/2 client responded to LLM instruction");
 

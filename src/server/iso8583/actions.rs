@@ -143,7 +143,7 @@ pub fn framing_parameters() -> Vec<ParameterDefinition> {
 
 impl Protocol for Iso8583Protocol {
     fn protocol_name(&self) -> &'static str {
-        "ISO8583"
+        "ISO 8583"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>ISO8583"

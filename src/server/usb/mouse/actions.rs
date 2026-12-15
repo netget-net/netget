@@ -352,7 +352,7 @@ impl Protocol for UsbMouseProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "USB-Mouse"
+        "USB Mouse"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {

@@ -72,7 +72,7 @@ impl Protocol for BluetoothBleRemoteProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_REMOTE"
+        "Bluetooth LE Remote"
     }
 
     fn stack_name(&self) -> &'static str {

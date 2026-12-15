@@ -100,8 +100,8 @@ mod tests {
 
         // Verify client shows WireGuard protocol
         assert_eq!(
-            client.protocol, "wireguard",
-            "Client should be wireguard protocol"
+            client.protocol, "WireGuard",
+            "Client should be WireGuard protocol"
         );
 
         println!("✅ WireGuard client connected successfully");
@@ -171,7 +171,9 @@ mod tests {
         // Verify output contains connection information
         let output = client.get_output().await;
         assert!(
-            output.iter().any(|s| s.contains("wireguard"))
+            output
+                .iter()
+                .any(|s| s.to_lowercase().contains("wireguard"))
                 || output.iter().any(|s| s.contains("VPN"))
                 || output.iter().any(|s| s.contains("connected")),
             "Client output should show connection info. Output: {:?}",
@@ -273,7 +275,7 @@ mod tests {
         let protocol = WireguardClientProtocol::new();
 
         // Verify protocol metadata
-        assert_eq!(protocol.protocol_name(), "wireguard");
+        assert_eq!(protocol.protocol_name(), "WireGuard");
         assert_eq!(protocol.stack_name(), "VPN");
         assert_eq!(protocol.group_name(), "VPN");
 

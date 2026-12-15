@@ -64,7 +64,7 @@ impl Http3Protocol {
 }
 impl Protocol for Http3Protocol {
     fn protocol_name(&self) -> &'static str {
-        "HTTP3"
+        "HTTP/3"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>UDP>QUIC>HTTP3"

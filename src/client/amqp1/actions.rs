@@ -102,7 +102,7 @@ pub static MESSAGES_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 
 impl Protocol for Amqp1ClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "AMQP1"
+        "AMQP 1.0"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>AMQP1"

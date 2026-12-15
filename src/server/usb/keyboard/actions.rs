@@ -311,7 +311,7 @@ impl Protocol for UsbKeyboardProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "USB-Keyboard"
+        "USB Keyboard"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {

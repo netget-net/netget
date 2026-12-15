@@ -237,14 +237,14 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 51820,
-                "base_stack": "wireguard",
+                "base_stack": "WireGuard",
                 "instruction": "Accept VPN clients and authorize peers with 10.20.30.x addresses"
             }),
             // Script mode: Code-based peer authorization
             json!({
                 "type": "open_server",
                 "port": 51820,
-                "base_stack": "wireguard",
+                "base_stack": "WireGuard",
                 "event_handlers": [{
                     "event_pattern": "wireguard_peer_connected",
                     "handler": {
@@ -258,7 +258,7 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 51820,
-                "base_stack": "wireguard",
+                "base_stack": "WireGuard",
                 "event_handlers": [
                     {
                         "event_pattern": "wireguard_peer_connected",

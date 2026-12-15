@@ -87,7 +87,7 @@ impl Protocol for NamedPipeProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "NAMED_PIPE"
+        "Named Pipe"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {

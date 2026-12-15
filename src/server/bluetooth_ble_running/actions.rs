@@ -72,7 +72,7 @@ impl Protocol for BluetoothBleRunningProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_RUNNING"
+        "Bluetooth LE Running"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -81,6 +81,7 @@ impl Protocol for BluetoothBleRunningProtocol {
 
     fn keywords(&self) -> Vec<&'static str> {
         vec![
+            "bluetooth_ble_running",
             "bluetooth",
             "ble",
             "running",

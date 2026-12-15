@@ -47,7 +47,7 @@ pub fn duration_parameter(name: &str, default: u64, description: &str) -> Parame
 }
 impl Protocol for NetflowV9Protocol {
     fn protocol_name(&self) -> &'static str {
-        "NetFlowV9"
+        "NetFlow v9"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>UDP>NetFlowV9"

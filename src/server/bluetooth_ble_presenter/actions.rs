@@ -73,7 +73,7 @@ impl Protocol for BluetoothBlePresenterProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_PRESENTER"
+        "Bluetooth LE Presenter"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -81,7 +81,14 @@ impl Protocol for BluetoothBlePresenterProtocol {
     }
 
     fn keywords(&self) -> Vec<&'static str> {
-        vec!["bluetooth", "ble", "presenter", "clicker", "hid"]
+        vec![
+            "bluetooth_ble_presenter",
+            "bluetooth",
+            "ble",
+            "presenter",
+            "clicker",
+            "hid",
+        ]
     }
 
     /// HID-over-GATT caveat: a host will only treat this as an input device once

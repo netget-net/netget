@@ -186,3 +186,177 @@ fn a_near_miss_is_an_error_with_suggestions_not_a_guess() {
         .to_string();
     assert!(err.starts_with("Unknown protocol"), "{err}");
 }
+
+/// Every name a protocol was registered under before the names were made to follow their
+/// standards' own spelling, with the name it has now. `true` is the server registry.
+///
+/// A former name is how a saved `/load` script, a shell history line or an MCP caller written
+/// against an earlier release spells the protocol, so each must keep reaching the same
+/// protocol through every entry point: `resolve` (CLI, `/load`, the dashboard form),
+/// `resolve_name` (MCP `start_server`, `read_documentation`) and, for clients,
+/// `resolve_client_protocol`. `H323-Gatekeeper` is the case
+/// that broke: its keyword `h323 gatekeeper` matched by exact lookup only, and the free-text
+/// matcher counts `-` as part of a word, so `resolve` refused it.
+const FORMER_NAMES: &[(bool, &str, &str)] = &[
+    (true, "AMQP1", "AMQP 1.0"),
+    (false, "AMQP1", "AMQP 1.0"),
+    (true, "Chargen", "CHARGEN"),
+    (false, "Chargen", "CHARGEN"),
+    (true, "DC", "NMDC"),
+    (false, "DC", "NMDC"),
+    (true, "DIAMETER", "Diameter"),
+    (false, "DIAMETER", "Diameter"),
+    (true, "DataLink", "Ethernet"),
+    (false, "DataLink", "Ethernet"),
+    (true, "FluentForward", "Fluent Forward"),
+    (false, "FluentForward", "Fluent Forward"),
+    (true, "H323", "H.323"),
+    (false, "H323", "H.323"),
+    (true, "HTTP2", "HTTP/2"),
+    (false, "HTTP2", "HTTP/2"),
+    (true, "HTTP3", "HTTP/3"),
+    (false, "HTTP3", "HTTP/3"),
+    (true, "ISO8583", "ISO 8583"),
+    (false, "ISO8583", "ISO 8583"),
+    (true, "NPM", "npm"),
+    (false, "NPM", "npm"),
+    (true, "NVMe-TCP", "NVMe/TCP"),
+    (false, "NVMe-TCP", "NVMe/TCP"),
+    (true, "NetFlowV9", "NetFlow v9"),
+    (false, "NetFlowV9", "NetFlow v9"),
+    (true, "PrometheusRemoteWrite", "Prometheus Remote Write"),
+    (false, "PrometheusRemoteWrite", "Prometheus Remote Write"),
+    (true, "nfc", "NFC"),
+    (false, "nfc", "NFC"),
+    (false, "BitTorrent Peer Wire", "BitTorrent Peer"),
+    (false, "Bluetooth (BLE)", "Bluetooth LE"),
+    (false, "DNS-over-HTTPS", "DoH"),
+    (false, "OpenIDConnect", "OpenID Connect"),
+    (false, "SocketFile", "Unix Socket"),
+    (false, "TACACS", "TACACS+"),
+    (false, "bolt", "Bolt"),
+    (false, "igmp", "IGMP"),
+    (false, "oci-registry", "OCI Registry"),
+    (false, "ospf", "OSPF"),
+    (false, "wireguard", "WireGuard"),
+    (true, "BLUETOOTH_BLE", "Bluetooth LE"),
+    (true, "BLUETOOTH_BLE_BATTERY", "Bluetooth LE Battery"),
+    (true, "BLUETOOTH_BLE_BEACON", "Bluetooth LE Beacon"),
+    (true, "BLUETOOTH_BLE_CYCLING", "Bluetooth LE Cycling"),
+    (
+        true,
+        "BLUETOOTH_BLE_DATA_STREAM",
+        "Bluetooth LE Data Stream",
+    ),
+    (
+        true,
+        "BLUETOOTH_BLE_ENVIRONMENTAL",
+        "Bluetooth LE Environmental",
+    ),
+    (
+        true,
+        "BLUETOOTH_BLE_FILE_TRANSFER",
+        "Bluetooth LE File Transfer",
+    ),
+    (true, "BLUETOOTH_BLE_GAMEPAD", "Bluetooth LE Gamepad"),
+    (true, "BLUETOOTH_BLE_HEART_RATE", "Bluetooth LE Heart Rate"),
+    (true, "BLUETOOTH_BLE_KEYBOARD", "Bluetooth LE Keyboard"),
+    (true, "BLUETOOTH_BLE_MOUSE", "Bluetooth LE Mouse"),
+    (true, "BLUETOOTH_BLE_PRESENTER", "Bluetooth LE Presenter"),
+    (true, "BLUETOOTH_BLE_PROXIMITY", "Bluetooth LE Proximity"),
+    (true, "BLUETOOTH_BLE_REMOTE", "Bluetooth LE Remote"),
+    (true, "BLUETOOTH_BLE_RUNNING", "Bluetooth LE Running"),
+    (
+        true,
+        "BLUETOOTH_BLE_THERMOMETER",
+        "Bluetooth LE Thermometer",
+    ),
+    (
+        true,
+        "BLUETOOTH_BLE_WEIGHT_SCALE",
+        "Bluetooth LE Weight Scale",
+    ),
+    (true, "FINGER", "Finger"),
+    (true, "H323-Gatekeeper", "H.323 Gatekeeper"),
+    (true, "IPSec/IKEv2", "IPsec/IKEv2"),
+    (true, "ISIS", "IS-IS"),
+    (true, "KAFKA", "Kafka"),
+    (true, "NAMED_PIPE", "Named Pipe"),
+    (true, "OCI-Registry", "OCI Registry"),
+    (true, "OpenID", "OpenID Connect"),
+    (true, "Proxy", "HTTP Proxy"),
+    (true, "Raw IP", "IP"),
+    (true, "SOCKET_FILE", "Unix Socket"),
+    (true, "SamlIdp", "SAML IdP"),
+    (true, "SamlSp", "SAML SP"),
+    (true, "TACACS", "TACACS+"),
+    (true, "Torrent-DHT", "BitTorrent DHT"),
+    (true, "Torrent-Peer", "BitTorrent Peer"),
+    (true, "Torrent-Tracker", "BitTorrent Tracker"),
+    (true, "USB-Keyboard", "USB Keyboard"),
+    (true, "USB-MassStorage", "USB Mass Storage"),
+    (true, "USB-Mouse", "USB Mouse"),
+    (true, "USB-Serial", "USB Serial"),
+    (true, "usb-fido2", "USB FIDO2"),
+    (true, "usb-smartcard", "USB Smart Card"),
+];
+
+#[test]
+fn every_former_protocol_name_still_resolves_to_the_renamed_protocol() {
+    use netget::protocol::server_registry::registry;
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    for &(server, old, new) in FORMER_NAMES {
+        let (by_resolve, by_name) = if server {
+            if registry().get(new).is_none() {
+                continue; // not built on this platform
+            }
+            (
+                registry()
+                    .resolve(old)
+                    .map(|p| p.protocol_name().to_string())
+                    .map_err(|e| e.to_string()),
+                registry()
+                    .resolve_name(old)
+                    .map(|(p, _)| p.protocol_name().to_string())
+                    .map_err(|e| e.to_string()),
+            )
+        } else {
+            if CLIENT_REGISTRY.get(new).is_none() {
+                continue;
+            }
+            (
+                CLIENT_REGISTRY
+                    .resolve(old)
+                    .map(|p| p.protocol_name().to_string())
+                    .map_err(|e| e.to_string()),
+                CLIENT_REGISTRY
+                    .resolve_name(old)
+                    .map(|(p, _)| p.protocol_name().to_string())
+                    .map_err(|e| e.to_string()),
+            )
+        };
+        let role = if server { "server" } else { "client" };
+        if !server {
+            // The client start path (dashboard, MCP `start_client`, `open_client`) has its
+            // own lookup in front of the registry's.
+            let got = netget::cli::client_startup::resolve_client_protocol(old);
+            if got.as_deref() != Some(new) {
+                failures.push(format!(
+                    "client resolve_client_protocol({old:?}) = {got:?}, want {new:?}"
+                ));
+            }
+        }
+        for (entry, got) in [("resolve", by_resolve), ("resolve_name", by_name)] {
+            if got.as_deref() != Ok(new) {
+                failures.push(format!("{role} {entry}({old:?}) = {got:?}, want {new:?}"));
+            }
+        }
+        checked += 1;
+    }
+    assert!(
+        checked >= 40,
+        "only {checked} former names had their protocol compiled in; the table is stale"
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

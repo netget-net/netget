@@ -207,7 +207,7 @@ impl Protocol for TorrentPeerClientProtocol {
         vec![]
     }
     fn protocol_name(&self) -> &'static str {
-        "BitTorrent Peer Wire"
+        "BitTorrent Peer"
     }
     /// Clone the statics the client actually emits, rather than rebuilding them.
     ///
@@ -222,7 +222,13 @@ impl Protocol for TorrentPeerClientProtocol {
         "ETH>IP>TCP>BitTorrent-PeerWire"
     }
     fn keywords(&self) -> Vec<&'static str> {
-        vec!["bittorrent", "peer", "peer wire", "torrent peer"]
+        vec![
+            "bittorrent peer wire",
+            "bittorrent",
+            "peer",
+            "peer wire",
+            "torrent peer",
+        ]
     }
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};

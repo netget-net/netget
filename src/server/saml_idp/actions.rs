@@ -33,7 +33,7 @@ impl Protocol for SamlIdpProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "SamlIdp"
+        "SAML IdP"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         get_saml_idp_event_types()
@@ -43,6 +43,7 @@ impl Protocol for SamlIdpProtocol {
     }
     fn keywords(&self) -> Vec<&'static str> {
         vec![
+            "samlidp",
             "saml idp",
             "saml identity provider",
             "identity provider",

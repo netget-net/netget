@@ -24,7 +24,7 @@ The ACTION (serving content) matters more than the word choice.
 **Mode:** Server - listens for incoming connections
 **Stack:** ETH>IP>TCP>HTTP
 **Group:** Core
-**Maturity:** Beta
+**Maturity:** Stable
 **Privilege required:** Privileged port 80 (requires root or capabilities)
 **Port:** omit `port` to listen on the well-known port 80 (tcp). If this process cannot bind it (below 1024 without privilege, or already in use) the server starts on an OS-assigned port and the result says so. An explicit port, `0` included, is used as given.
 **When the model cannot answer:** answers — the peer gets the protocol's own error reply carrying a category (overloaded or unavailable), never an invented success and never the error text

@@ -235,7 +235,7 @@ may precede the JSON inside `<reasoning>` tags; it is not sent to the peer.
 ## Active Server
 
 - **Server ID**: #1
-- **Protocol**: Proxy
+- **Protocol**: HTTP Proxy
 - **Port**: 8080
 - **Status**: Running
 - **Instruction**: Act as HTTP proxy

@@ -73,7 +73,7 @@ impl Protocol for BluetoothBleWeightScaleProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_WEIGHT_SCALE"
+        "Bluetooth LE Weight Scale"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -81,7 +81,14 @@ impl Protocol for BluetoothBleWeightScaleProtocol {
     }
 
     fn keywords(&self) -> Vec<&'static str> {
-        vec!["bluetooth", "ble", "weight", "scale", "health"]
+        vec![
+            "bluetooth_ble_weight_scale",
+            "bluetooth",
+            "ble",
+            "weight",
+            "scale",
+            "health",
+        ]
     }
 
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {

@@ -100,7 +100,7 @@ impl Protocol for IsisProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "ISIS"
+        "IS-IS"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         get_isis_event_types()

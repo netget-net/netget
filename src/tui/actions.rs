@@ -439,7 +439,7 @@ pub fn client_form_for_server(
     // These clients either default a bare address to HTTPS or require an absolute URL.
     // Our paired servers listen on plain HTTP, so make that choice explicit.
     let remote = match client_protocol.to_ascii_lowercase().as_str() {
-        "npm" | "pypi" | "maven" | "openidconnect" => http_url.clone(),
+        "npm" | "pypi" | "maven" | "openid connect" => http_url.clone(),
         _ => address,
     };
 

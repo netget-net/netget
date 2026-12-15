@@ -254,7 +254,7 @@ capability is missing, so they build a second copy around an absence that is not
   UUID and every literal value byte in `get_startup_examples()` is checked against the
   Bluetooth SIG layout, byte order included.
 - **`e2e_test.rs`** covers the *wiring* only — that `open_server` with `base_stack:
-  "BLUETOOTH_BLE_PRESENTER"` reaches this protocol's `spawn`, that the base brings the radio up,
+  "Bluetooth LE Presenter"` reaches this protocol's `spawn`, that the base brings the radio up,
   and that a `bluetooth_ble_started` event is raised and answered by the mocked model. Nothing
   in it builds the HID Service (0x1812), puts a byte on the wire, or reads one back. It claims
   the machine's Bluetooth adapter, so it needs one present and powered — it is not adapter-free,

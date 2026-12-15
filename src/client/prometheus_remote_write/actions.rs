@@ -48,13 +48,14 @@ pub static REMOTE_WRITE_RESPONSE_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 });
 impl Protocol for PrometheusRemoteWriteClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "PrometheusRemoteWrite"
+        "Prometheus Remote Write"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>HTTP>PrometheusRemoteWrite"
     }
     fn keywords(&self) -> Vec<&'static str> {
         vec![
+            "prometheusremotewrite",
             "prometheus-remote-write",
             "remote-write",
             "prometheus-write",

@@ -131,7 +131,7 @@ async fn datalink_spawn_outcome_matches_capture_privilege() {
     )
     .await;
 
-    assert_capture_outcome("DataLink", privileged, result);
+    assert_capture_outcome("Ethernet", privileged, result);
 }
 
 // ---------------------------------------------------------------------------

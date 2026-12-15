@@ -156,7 +156,7 @@ impl Protocol for ProxyProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "Proxy"
+        "HTTP Proxy"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         get_proxy_event_types()

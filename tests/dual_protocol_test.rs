@@ -27,7 +27,7 @@ fn golden_duals_map() {
         "UDP",
         "Telnet",
         "HTTP",
-        "HTTP3",
+        "HTTP/3",
         "DNS",
         "Redis",
         "IRC",
@@ -57,22 +57,22 @@ fn golden_duals_map() {
         "StatsD",
         "Graphite",
         "GELF",
-        "FluentForward",
+        "Fluent Forward",
         "NSQ",
         "Gearman",
         "Prometheus",
-        "PrometheusRemoteWrite",
+        "Prometheus Remote Write",
         "InfluxDB",
         "Docker",
         "Loki",
         "OTLP",
         "IPFIX",
         "sFlow",
-        "NetFlowV9",
+        "NetFlow v9",
         "gRPC-Web",
         "ConnectRPC",
         "gNMI",
-        "TACACS",
+        "TACACS+",
         "Diameter",
         "NETCONF",
         "RPKI-RTR",
@@ -96,7 +96,7 @@ fn golden_duals_map() {
         "WAMP",
         "RTMP",
         "SRT",
-        "AMQP1",
+        "AMQP 1.0",
         "Thrift",
         "BMP",
         "MQTT-SN",
@@ -114,7 +114,7 @@ fn golden_duals_map() {
         "Discard",
         "Daytime",
         "QOTD",
-        "Chargen",
+        "CHARGEN",
         "Time",
         "RCON",
         "A2S",
@@ -155,7 +155,7 @@ fn golden_duals_map() {
         "Kerberos",
         "SPICE",
         "devp2p",
-        "H323",
+        "H.323",
         "OpenFlow",
         "PROFINET",
         "EtherCAT",
@@ -164,7 +164,7 @@ fn golden_duals_map() {
         "Nostr",
         "Vault",
         "Bolt",
-        "OCI-Registry",
+        "OCI Registry",
         "Beanstalkd",
         "DICT",
         "Gemini",
@@ -180,23 +180,12 @@ fn golden_duals_map() {
 /// Divergent-name pairs resolve through the alias table.
 #[test]
 fn aliased_duals_map() {
-    assert_eq!(client_protocol_for_server("DoH"), Some("DNS-over-HTTPS"));
-    assert_eq!(client_protocol_for_server("Proxy"), Some("HTTP Proxy"));
     assert_eq!(client_protocol_for_server("Tor Relay"), Some("Tor"));
-    assert_eq!(client_protocol_for_server("SamlIdp"), Some("SAML"));
-    assert_eq!(client_protocol_for_server("SamlSp"), Some("SAML"));
-    assert_eq!(client_protocol_for_server("OpenID"), Some("OpenIDConnect"));
+    assert_eq!(client_protocol_for_server("SAML IdP"), Some("SAML"));
+    assert_eq!(client_protocol_for_server("SAML SP"), Some("SAML"));
     assert_eq!(
-        client_protocol_for_server("Torrent-Tracker"),
-        Some("BitTorrent Tracker")
-    );
-    assert_eq!(
-        client_protocol_for_server("Torrent-DHT"),
-        Some("BitTorrent DHT")
-    );
-    assert_eq!(
-        client_protocol_for_server("Torrent-Peer"),
-        Some("BitTorrent Peer Wire")
+        client_protocol_for_server("WebRTC Signaling"),
+        Some("WebRTC")
     );
 }
 
@@ -204,20 +193,26 @@ fn aliased_duals_map() {
 /// needing alias entries.
 #[test]
 fn normalized_duals_map() {
-    assert_eq!(client_protocol_for_server("IGMP"), Some("igmp"));
+    assert_eq!(client_protocol_for_server("IGMP"), Some("IGMP"));
     assert_eq!(client_protocol_for_server("ISIS"), Some("IS-IS"));
     assert_eq!(client_protocol_for_server("KAFKA"), Some("Kafka"));
-    assert_eq!(client_protocol_for_server("WireGuard"), Some("wireguard"));
-    assert_eq!(client_protocol_for_server("OSPF"), Some("ospf"));
+    assert_eq!(client_protocol_for_server("wireguard"), Some("WireGuard"));
+    assert_eq!(client_protocol_for_server("ospf"), Some("OSPF"));
     assert_eq!(
-        client_protocol_for_server("SOCKET_FILE"),
-        Some("SocketFile")
+        client_protocol_for_server("unix_socket"),
+        Some("Unix Socket")
     );
     assert_eq!(client_protocol_for_server("SSH Agent"), Some("SSH Agent"));
     assert_eq!(
-        client_protocol_for_server("BLUETOOTH_BLE"),
-        Some("Bluetooth (BLE)")
+        client_protocol_for_server("Bluetooth LE"),
+        Some("Bluetooth LE")
     );
+    assert_eq!(
+        client_protocol_for_server("BitTorrent Peer"),
+        Some("BitTorrent Peer")
+    );
+    assert_eq!(client_protocol_for_server("HTTP Proxy"), Some("HTTP Proxy"));
+    assert_eq!(client_protocol_for_server("DoH"), Some("DoH"));
     // Server protocols that gained a client of the same name.
     assert_eq!(client_protocol_for_server("RADIUS"), Some("RADIUS"));
     assert_eq!(client_protocol_for_server("Modbus"), Some("Modbus"));
@@ -246,8 +241,8 @@ fn server_only_protocols_have_no_dual() {
         "Reverse Shell",
         "OpenVPN",
         // Profile servers deliberately not paired with the generic base clients:
-        "USB-Keyboard",
-        "BLUETOOTH_BLE_KEYBOARD",
+        "USB Keyboard",
+        "Bluetooth LE Keyboard",
     ] {
         assert_eq!(
             client_protocol_for_server(server),

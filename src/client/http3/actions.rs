@@ -216,7 +216,7 @@ impl Protocol for Http3ClientProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "HTTP3"
+        "HTTP/3"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![

@@ -113,7 +113,7 @@ impl Protocol for SocketFileProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "SOCKET_FILE"
+        "Unix Socket"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {

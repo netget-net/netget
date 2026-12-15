@@ -32,7 +32,7 @@ impl Protocol for TorrentTrackerProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "Torrent-Tracker"
+        "BitTorrent Tracker"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![

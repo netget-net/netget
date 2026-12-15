@@ -113,7 +113,7 @@ impl Protocol for WireguardClientProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "wireguard"
+        "WireGuard"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -231,7 +231,7 @@ impl Protocol for WireguardClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "1.2.3.4:51820",
-                "base_stack": "wireguard",
+                "base_stack": "WireGuard",
                 "instruction": "Connect to VPN and check connection status",
                 "startup_params": {
                     "server_public_key": "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=",
@@ -243,7 +243,7 @@ impl Protocol for WireguardClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "1.2.3.4:51820",
-                "base_stack": "wireguard",
+                "base_stack": "WireGuard",
                 "startup_params": {
                     "server_public_key": "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=",
                     "server_endpoint": "1.2.3.4:51820",
@@ -262,7 +262,7 @@ impl Protocol for WireguardClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "1.2.3.4:51820",
-                "base_stack": "wireguard",
+                "base_stack": "WireGuard",
                 "startup_params": {
                     "server_public_key": "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=",
                     "server_endpoint": "1.2.3.4:51820",

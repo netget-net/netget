@@ -397,7 +397,7 @@ impl Protocol for BluetoothBleBeaconProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_BEACON"
+        "Bluetooth LE Beacon"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -406,6 +406,7 @@ impl Protocol for BluetoothBleBeaconProtocol {
 
     fn keywords(&self) -> Vec<&'static str> {
         vec![
+            "bluetooth_ble_beacon",
             "bluetooth",
             "ble",
             "beacon",

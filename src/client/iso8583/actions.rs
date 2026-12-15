@@ -109,7 +109,7 @@ pub fn message_from_action(v: &Value) -> Result<codec::Message> {
 
 impl Protocol for Iso8583ClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "ISO8583"
+        "ISO 8583"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>ISO8583"

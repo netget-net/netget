@@ -454,7 +454,7 @@ impl H323ClientProtocol {
 
 impl Protocol for H323ClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "H323"
+        "H.323"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>TPKT>Q.931>H.225.0"
@@ -551,7 +551,7 @@ impl Protocol for H323ClientProtocol {
         "Register with the H.323 gatekeeper at 127.0.0.1:1719 as 1003, call 1002, and hang up once it connects"
     }
     fn get_startup_examples(&self) -> StartupExamples {
-        let llm = json!({"type": "open_client", "protocol": "H323", "remote_addr": "127.0.0.1:1719",
+        let llm = json!({"type": "open_client", "protocol": "H.323", "remote_addr": "127.0.0.1:1719",
             "startup_params": {"aliases": ["1003"]},
             "instruction": "Once registered, call 1002. When it connects, hang up and report the codec agreed."});
         let mut static_example = llm.clone();

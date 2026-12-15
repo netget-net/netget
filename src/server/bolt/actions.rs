@@ -204,7 +204,7 @@ impl Protocol for BoltProtocol {
             json!({
                 "type": "open_server",
                 "port": 7687,
-                "base_stack": "bolt",
+                "base_stack": "Bolt",
                 "instruction": "Neo4j graph database of a film club: Person nodes (name, born) \
                                 who ACTED_IN or DIRECTED Movie nodes (title, released). Accept \
                                 any login. Answer Cypher queries with plausible rows."
@@ -212,7 +212,7 @@ impl Protocol for BoltProtocol {
             json!({
                 "type": "open_server",
                 "port": 7687,
-                "base_stack": "bolt",
+                "base_stack": "Bolt",
                 "event_handlers": [{
                     "event_pattern": "bolt_authenticate",
                     "handler": {"type": "static", "actions": [{"type": "accept_bolt_login"}]}
@@ -228,7 +228,7 @@ impl Protocol for BoltProtocol {
             json!({
                 "type": "open_server",
                 "port": 7687,
-                "base_stack": "bolt",
+                "base_stack": "Bolt",
                 "event_handlers": [{
                     "event_pattern": "bolt_authenticate",
                     "handler": {"type": "static", "actions": [{"type": "accept_bolt_login"}]}

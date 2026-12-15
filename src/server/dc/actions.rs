@@ -166,7 +166,7 @@ impl Protocol for DcProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "DC"
+        "NMDC"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![DC_COMMAND_RECEIVED_EVENT.clone()]

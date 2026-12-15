@@ -165,7 +165,7 @@ mod igmp_client_tests {
         client.wait_for_mocks(30).await;
 
         // Verify client processed the instructions
-        assert_eq!(client.protocol, "igmp", "Client should be IGMP protocol");
+        assert_eq!(client.protocol, "IGMP", "Client should be IGMP protocol");
 
         println!("✅ IGMP client joined and left multicast group");
 
@@ -188,7 +188,7 @@ mod igmp_client_tests {
     /// The send is asserted on the wire, against a real receiver. This test used to mock the
     /// connected event with a `"data"` field where the action declares `"data_hex"`, so
     /// `execute_action` refused it with "Missing data_hex", the datagram was never sent, and
-    /// the only assertions left — `client.protocol == "igmp"` and the mock call counts — were
+    /// the only assertions left — `client.protocol == "IGMP"` and the mock call counts — were
     /// satisfied by the *request* rather than by anything the client did with the answer. It
     /// passed for exactly as long as it proved nothing.
     ///
@@ -254,7 +254,7 @@ mod igmp_client_tests {
         assert_eq!(&buf[..4], b"TEST", "the decoded hex must reach the wire");
 
         // Verify client is IGMP protocol
-        assert_eq!(client.protocol, "igmp", "Client should be IGMP protocol");
+        assert_eq!(client.protocol, "IGMP", "Client should be IGMP protocol");
 
         println!("✅ IGMP client sent multicast data");
 

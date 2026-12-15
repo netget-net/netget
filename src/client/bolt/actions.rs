@@ -204,7 +204,7 @@ pub static ERROR_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 });
 impl Protocol for BoltClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "bolt"
+        "Bolt"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>BOLT"
@@ -252,7 +252,7 @@ impl Protocol for BoltClientProtocol {
         .build()
     }
     fn get_startup_examples(&self) -> crate::llm::actions::StartupExamples {
-        let llm = json!({"type":"open_client","protocol":"bolt","base_stack":"bolt","remote_addr":"bolt://127.0.0.1:7687","instruction":"Authenticate anonymously if permitted, return42 as answer and consume one page"});
+        let llm = json!({"type":"open_client","protocol":"Bolt","base_stack":"Bolt","remote_addr":"bolt://127.0.0.1:7687","instruction":"Authenticate anonymously if permitted, return42 as answer and consume one page"});
         let mut fixed = llm.clone();
         fixed["event_handlers"] = json!([
             {"event_pattern":"bolt_connected","handler":{"type":"static","actions":[{"type":"bolt_login"}]}},

@@ -4,7 +4,7 @@
 **Feature**: `rawip` (deps: `pnet`, `socket2/all`)
 **Privilege**: `PrivilegeRequirement::RawSockets` — `CAP_NET_RAW` on Linux, root elsewhere
 **Metadata**: declares `.connectionless()`
-**Registry name**: `Raw IP`
+**Registry name**: `IP` (`Raw IP` and `rawip` still resolve as keywords)
 
 This server binds **one `SOCK_RAW` socket for one operator-chosen IP protocol number**, decodes
 the **IP header**, surfaces the payload opaquely, and lets the model decide. GRE (47), ESP (50),

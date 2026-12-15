@@ -67,7 +67,7 @@ use tokio::sync::mpsc;
 /// sweep seven protocols for nothing.
 const NEEDS_HARDWARE_OR_AN_OS_OBJECT: &[(&str, &str)] = &[
     (
-        "bluetooth_ble",
+        "bluetooth_le",
         "needs a Bluetooth adapter; on macOS it also needs the app to hold the single \
          CoreBluetooth peripheral role, which a test process claiming it would take from the \
          rest of the suite",
@@ -88,7 +88,7 @@ const NEEDS_HARDWARE_OR_AN_OS_OBJECT: &[(&str, &str)] = &[
          bug, not the protocol's",
     ),
     (
-        "socket_file",
+        "unix_socket",
         "creates a unix socket at a fixed filesystem path, same race",
     ),
 ];
@@ -129,7 +129,13 @@ struct Failure {
 }
 
 fn hardware_skip_reason(protocol: &str) -> Option<&'static str> {
-    let lower = protocol.to_lowercase();
+    // Registry names are spelled as their standards write them ("Bluetooth LE Beacon",
+    // "Named Pipe"); the tables are keyed in snake_case, so fold every separator to `_`.
+    let lower: String = protocol
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
     let matches = |table: &'static [(&'static str, &'static str)]| {
         table
             .iter()

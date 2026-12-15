@@ -120,14 +120,14 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 0,
-                "base_stack": "igmp",
+                "base_stack": "IGMP",
                 "instruction": "IGMP multicast group management server"
             }),
             // Script mode: Code-based deterministic responses
             json!({
                 "type": "open_server",
                 "port": 0,
-                "base_stack": "igmp",
+                "base_stack": "IGMP",
                 "event_handlers": [{
                     "event_pattern": "igmp_query_received",
                     "handler": {
@@ -141,7 +141,7 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 0,
-                "base_stack": "igmp",
+                "base_stack": "IGMP",
                 "event_handlers": [{
                     "event_pattern": "igmp_query_received",
                     "handler": {

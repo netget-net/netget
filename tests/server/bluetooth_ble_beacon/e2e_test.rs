@@ -60,7 +60,7 @@ fn spawn_context(
 fn beacon_is_registered_and_offered_to_the_llm() {
     let registry = server_registry::registry();
     let protocol = registry
-        .get("BLUETOOTH_BLE_BEACON")
+        .get("Bluetooth LE Beacon")
         .expect("bluetooth-ble-beacon must be registered when its feature is enabled");
 
     assert!(

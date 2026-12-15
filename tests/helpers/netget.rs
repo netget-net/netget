@@ -598,7 +598,13 @@ pub async fn start_netget(config: NetGetConfig) -> E2EResult<NetGetInstance> {
 /// Parse canonical startup and bound-address messages by server identity.
 fn parse_server_startup(line: &str) -> Option<NetGetServer> {
     let mut server = super::startup_ports::parse_server_startup(line)?;
-    server.stack = server_registry::registry().parse_from_str(&server.stack)?;
+    // The line carries the caller's spelling, which may be a former name ("H323-Gatekeeper");
+    // `resolve` accepts every spelling the start path does.
+    server.stack = server_registry::registry()
+        .resolve(&server.stack)
+        .ok()?
+        .protocol_name()
+        .to_string();
     Some(server)
 }
 
@@ -637,6 +643,12 @@ fn parse_client_startup(line: &str) -> Option<(String, String, String)> {
     // Extract remote address from "connecting to ADDR"
     if let Some(addr_start) = line.find("connecting to ") {
         remote_addr = line[addr_start + 14..].trim().to_string();
+    }
+
+    // The line carries the caller's spelling ("HTTP2", "igmp"); report the registry's name,
+    // as the server parser above does.
+    if let Some(name) = netget::cli::client_startup::resolve_client_protocol(&protocol) {
+        protocol = name;
     }
 
     if !client_id.is_empty() && !protocol.is_empty() && !remote_addr.is_empty() {

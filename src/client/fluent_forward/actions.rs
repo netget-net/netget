@@ -53,7 +53,7 @@ pub static FORWARD_ACK_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 });
 impl Protocol for FluentForwardClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "FluentForward"
+        "Fluent Forward"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>FluentForward"

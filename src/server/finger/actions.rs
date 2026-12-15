@@ -168,7 +168,7 @@ impl Protocol for FingerProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "FINGER"
+        "Finger"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {

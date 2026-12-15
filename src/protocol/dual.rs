@@ -1,14 +1,13 @@
 //! Dual-protocol detection: which server protocols have a client counterpart.
 //!
-//! The server and client registries use divergent canonical names ("DoH" vs
-//! "DNS-over-HTTPS", "Tor Relay" vs "Tor", …), and their keyword matchers are
+//! The server and client registries use divergent canonical names for a few protocols
+//! ("Tor Relay" vs "Tor", "SAML IdP" vs "SAML", …), and their keyword matchers are
 //! not suitable for joining them (`ClientRegistry::parse_from_str` does greedy
 //! substring matching over an unordered map, so an ambiguous input is
 //! nondeterministic). This module joins the two canonical name tables
 //! deterministically: an explicit alias table first, then normalized-name
-//! equality (lowercase, all non-alphanumerics stripped), which absorbs the
-//! case- and punctuation-only differences (IGMP/igmp, ISIS/IS-IS,
-//! SOCKET_FILE/SocketFile, BLUETOOTH_BLE/"Bluetooth (BLE)", …).
+//! equality (lowercase, all non-alphanumerics stripped), which absorbs any
+//! case- and punctuation-only difference.
 //!
 //! `tests/dual_protocol_test.rs` enforces alias-table completeness by diffing
 //! both tables through [`alias_table_problems`].
@@ -20,22 +19,16 @@ use super::server_registry::ALL_KNOWN_PROTOCOLS;
 /// case/punctuation. Both sides must exist in their respective `ALL_KNOWN_*`
 /// tables; `alias_table_problems` (and the test built on it) fails otherwise.
 ///
-/// The USB-* and BLUETOOTH_BLE_* profile servers are deliberately absent: the
-/// generic "USB" / "Bluetooth (BLE)" clients speak the base transport, not a
+/// The USB and Bluetooth LE profile servers are deliberately absent: the
+/// generic "USB" / "Bluetooth LE" clients speak the base transport, not a
 /// specific profile, so pairing a profile server with them would promise an
 /// exchange the client cannot hold up. Bitcoin P2P is likewise absent: the Bitcoin
 /// client speaks Bitcoin Core JSON-RPC over HTTP, not the peer-to-peer wire protocol.
 const SERVER_TO_CLIENT_ALIASES: &[(&str, &str)] = &[
-    ("DoH", "DNS-over-HTTPS"),
-    ("Proxy", "HTTP Proxy"),
     ("Tor Relay", "Tor"),
-    ("OpenID", "OpenIDConnect"),
-    ("SamlIdp", "SAML"),
-    ("SamlSp", "SAML"),
+    ("SAML IdP", "SAML"),
+    ("SAML SP", "SAML"),
     ("WebRTC Signaling", "WebRTC"),
-    ("Torrent-Tracker", "BitTorrent Tracker"),
-    ("Torrent-DHT", "BitTorrent DHT"),
-    ("Torrent-Peer", "BitTorrent Peer Wire"),
 ];
 
 /// Lowercase with every non-alphanumeric character stripped, so that

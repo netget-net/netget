@@ -314,7 +314,7 @@ impl Protocol for UsbFido2Protocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "usb-fido2"
+        "USB FIDO2"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -448,7 +448,7 @@ impl Protocol for UsbFido2Protocol {
             json!({
                 "type": "open_server",
                 "port": 3240,
-                "base_stack": "usb-fido2",
+                "base_stack": "USB FIDO2",
                 "instruction": "Be a FIDO2 security key. Approve registrations and logins for \
                                 example.com; deny every other relying party.",
                 "startup_params": {
@@ -461,7 +461,7 @@ impl Protocol for UsbFido2Protocol {
             json!({
                 "type": "open_server",
                 "port": 3240,
-                "base_stack": "usb-fido2",
+                "base_stack": "USB FIDO2",
                 "startup_params": { "auto_approve": false },
                 "event_handlers": [{
                     "event_pattern": "fido2_authenticate_request",
@@ -477,7 +477,7 @@ impl Protocol for UsbFido2Protocol {
             json!({
                 "type": "open_server",
                 "port": 3240,
-                "base_stack": "usb-fido2",
+                "base_stack": "USB FIDO2",
                 "startup_params": { "auto_approve": false },
                 "event_handlers": [{
                     "event_pattern": "fido2_register_request",

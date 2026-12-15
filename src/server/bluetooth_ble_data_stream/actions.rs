@@ -72,7 +72,7 @@ impl Protocol for BluetoothBleDataStreamProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_DATA_STREAM"
+        "Bluetooth LE Data Stream"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -84,7 +84,12 @@ impl Protocol for BluetoothBleDataStreamProtocol {
         // word boundaries against the whole prompt, so a generic one silently wins
         // requests meant for another protocol. "bluetooth"/"ble" are dropped too --
         // they are shared by 18 BLE profiles and identify none of them.
-        vec!["ble data stream", "ble telemetry", "ble sensor"]
+        vec![
+            "bluetooth_ble_data_stream",
+            "ble data stream",
+            "ble telemetry",
+            "ble sensor",
+        ]
     }
 
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {

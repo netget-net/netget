@@ -98,7 +98,7 @@ const CONNECTIONLESS_EXCEPTIONS: &[&str] = &[
     // NetFlow v9 owns the same temporary datagram row lifecycle: each common
     // handler removes its row on completion. The idle sweep must leave a parked
     // request visible; its template/session cache expires on a separate owned timer.
-    "NetFlowV9",
+    "NetFlow v9",
     // The portmapper serves TCP connections (tracked, and closed when they end) and UDP calls
     // on the same port. A UDP call creates no per-remote row at all — each datagram is one
     // call, answered and forgotten — so the idle sweep has nothing to reap there, and must not
@@ -125,7 +125,7 @@ const CONNECTIONLESS_EXCEPTIONS: &[&str] = &[
     // talk. Its UdpSocket use is the per-call RTP/RTCP pair (owned by the call and dropped with
     // it), plus the gatekeeper sharing its directory — which does declare .connectionless().
     // A 10-second sweep would evict live calls.
-    "H323",
+    "H.323",
     // PROFINET's connections are application relationships: a row is added when a Connect is
     // accepted and removed on Release, the watchdog, or an abort — and a device-access AR is
     // legitimately silent between record reads. DCP and the RPC datagrams outside an AR create
@@ -153,15 +153,36 @@ const CONNECTIONLESS_EXCEPTIONS: &[&str] = &[
 /// Registry names whose source directory does not follow any of the mechanical
 /// name→dir conventions below. Only protocols that would otherwise go
 /// unmapped; keep it short and let the mechanical candidates do the work.
-fn dir_alias(protocol_name: &str) -> Option<&'static str> {
+fn dir_alias(protocol_name: &str) -> Option<String> {
     match protocol_name {
-        "USB-MassStorage" => Some("usb/msc"),
-        "DynamoDB" => Some("dynamo"),
-        "SamlIdp" => Some("saml_idp"),
-        "SamlSp" => Some("saml_sp"),
-        "FluentForward" => Some("fluent_forward"),
-        "NetFlowV9" => Some("netflow_v9"),
-        "PrometheusRemoteWrite" => Some("prometheus_remote_write"),
+        "USB Mass Storage" => Some("usb/msc".to_string()),
+        "DynamoDB" => Some("dynamo".to_string()),
+        "SAML IdP" => Some("saml_idp".to_string()),
+        "SAML SP" => Some("saml_sp".to_string()),
+        "Fluent Forward" => Some("fluent_forward".to_string()),
+        "NetFlow v9" => Some("netflow_v9".to_string()),
+        "Prometheus Remote Write" => Some("prometheus_remote_write".to_string()),
+        "Ethernet" => Some("datalink".to_string()),
+        "IP" => Some("rawip".to_string()),
+        "NMDC" => Some("dc".to_string()),
+        "H.323 Gatekeeper" => Some("h323".to_string()),
+        "HTTP/2" => Some("http2".to_string()),
+        "HTTP/3" => Some("http3".to_string()),
+        "NVMe/TCP" => Some("nvme_tcp".to_string()),
+        "HTTP Proxy" => Some("proxy".to_string()),
+        "Unix Socket" => Some("socket_file".to_string()),
+        "BitTorrent DHT" => Some("torrent_dht".to_string()),
+        "BitTorrent Peer" => Some("torrent_peer".to_string()),
+        "BitTorrent Tracker" => Some("torrent_tracker".to_string()),
+        "USB Smart Card" => Some("usb/smartcard".to_string()),
+        "AMQP 1.0" => Some("amqp1".to_string()),
+        // "Bluetooth LE[ <Profile>]" lives in `bluetooth_ble[_<profile>]`.
+        name if name.starts_with("Bluetooth LE") => Some(format!(
+            "bluetooth_ble{}",
+            name["Bluetooth LE".len()..]
+                .to_lowercase()
+                .replace(' ', "_")
+        )),
         _ => None,
     }
 }
@@ -180,7 +201,7 @@ fn dir_alias(protocol_name: &str) -> Option<&'static str> {
 fn dir_candidates(protocol_name: &str) -> Vec<String> {
     let mut candidates = Vec::new();
     if let Some(alias) = dir_alias(protocol_name) {
-        candidates.push(alias.to_string());
+        candidates.push(alias);
     }
 
     let lower = protocol_name.to_lowercase();

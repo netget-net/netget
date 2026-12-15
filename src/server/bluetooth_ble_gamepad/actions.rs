@@ -72,7 +72,7 @@ impl Protocol for BluetoothBleGamepadProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_GAMEPAD"
+        "Bluetooth LE Gamepad"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -80,7 +80,14 @@ impl Protocol for BluetoothBleGamepadProtocol {
     }
 
     fn keywords(&self) -> Vec<&'static str> {
-        vec!["bluetooth", "ble", "gamepad", "hid", "controller"]
+        vec![
+            "bluetooth_ble_gamepad",
+            "bluetooth",
+            "ble",
+            "gamepad",
+            "hid",
+            "controller",
+        ]
     }
 
     /// HID-over-GATT caveat: a host will only treat this as an input device once

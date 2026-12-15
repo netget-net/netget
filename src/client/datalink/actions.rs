@@ -1137,7 +1137,7 @@ impl Protocol for DataLinkClientProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "DataLink"
+        "Ethernet"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         // Clones of the statics this client actually raises, so a declaration cannot

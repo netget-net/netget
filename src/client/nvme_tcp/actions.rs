@@ -754,7 +754,7 @@ impl NvmeTcpClientProtocol {
 
 impl Protocol for NvmeTcpClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "NVMe-TCP"
+        "NVMe/TCP"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>NVMe/TCP"

@@ -957,7 +957,7 @@ impl Protocol for KafkaProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "KAFKA"
+        "Kafka"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![

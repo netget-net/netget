@@ -7,7 +7,7 @@
 //! both directions, and a mocked model that must be *asked* for each of them.
 //!
 //! It replaces a test that spawned a listener, never connected anything to it, and asserted
-//! `protocol_name() == "SocketFile"`.
+//! `protocol_name() == "Unix Socket"`.
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features socket_file \
@@ -137,7 +137,7 @@ async fn client_speaks_first_and_answers_the_peer() -> E2EResult<()> {
 fn metadata_is_experimental_and_names_its_evidence() {
     let protocol = netget::client::socket_file::SocketFileClientProtocol::new();
 
-    assert_eq!(protocol.protocol_name(), "SocketFile");
+    assert_eq!(protocol.protocol_name(), "Unix Socket");
     assert_eq!(protocol.stack_name(), "UnixSocket");
     for kw in ["socket file", "unix socket", "domain socket"] {
         assert!(protocol.keywords().contains(&kw), "missing keyword {kw:?}");

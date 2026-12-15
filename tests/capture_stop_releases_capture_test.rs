@@ -336,7 +336,7 @@ async fn datalink_capture_stops_when_the_server_is_removed() {
     .await
     .expect("DataLink capture should start with capture privileges");
 
-    assert_stops(&state, server_id, &mut status_rx, "stopping", "DataLink").await;
+    assert_stops(&state, server_id, &mut status_rx, "stopping", "Ethernet").await;
 }
 
 #[cfg(all(unix, feature = "libpcap"))]

@@ -76,7 +76,7 @@ impl Protocol for TorrentPeerProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "Torrent-Peer"
+        "BitTorrent Peer"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![

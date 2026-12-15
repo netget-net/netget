@@ -72,7 +72,7 @@ impl Protocol for BluetoothBleMouseProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_MOUSE"
+        "Bluetooth LE Mouse"
     }
 
     fn stack_name(&self) -> &'static str {

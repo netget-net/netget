@@ -1,11 +1,11 @@
-# H.323 servers: gatekeeper (`H323-Gatekeeper`) and endpoint (`H323`)
+# H.323 servers: gatekeeper (`H.323 Gatekeeper`) and endpoint (`H.323`)
 
 Two server protocols under one feature, `h323`, plus the codecs the H.323 client
 (`src/client/h323`) shares:
 
-- **`H323-Gatekeeper`** — H.225.0 RAS on UDP (well-known port 1719). Discovery, registration,
+- **`H.323 Gatekeeper`** — H.225.0 RAS on UDP (well-known port 1719). Discovery, registration,
   admission, location, disengage, unregistration. `.connectionless()`, `.answers_on_failure()`.
-- **`H323`** — the called side of H.225.0 call signalling: Q.931 over TPKT on TCP (well-known
+- **`H.323`** — the called side of H.225.0 call signalling: Q.931 over TPKT on TCP (well-known
   port 1720, which is above 1023 and needs no privilege), with fastStart and tunnelled H.245.
 
 Rust owns the encoding (PER, Q.931, TPKT), call references and identifiers, time-to-live,

@@ -340,7 +340,7 @@ impl Protocol for OpenIdConnectClientProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "OpenIDConnect"
+        "OpenID Connect"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![

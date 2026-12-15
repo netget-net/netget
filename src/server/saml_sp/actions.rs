@@ -34,7 +34,7 @@ impl Protocol for SamlSpProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "SamlSp"
+        "SAML SP"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         get_saml_sp_event_types()
@@ -44,6 +44,7 @@ impl Protocol for SamlSpProtocol {
     }
     fn keywords(&self) -> Vec<&'static str> {
         vec![
+            "samlsp",
             "saml sp",
             "saml service provider",
             "service provider",

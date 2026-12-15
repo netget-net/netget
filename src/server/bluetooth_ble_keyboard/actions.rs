@@ -73,7 +73,7 @@ impl Protocol for BluetoothBleKeyboardProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_KEYBOARD"
+        "Bluetooth LE Keyboard"
     }
 
     fn stack_name(&self) -> &'static str {

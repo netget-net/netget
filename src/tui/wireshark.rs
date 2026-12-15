@@ -222,16 +222,27 @@ const LOCAL_NOTE: &str = "This protocol runs over a local descriptor (pty, pipe,
                           trace=read,write` / `dtruss` on the process, or `socat -v` in front \
                           of the socket, to watch it.";
 
+/// A protocol name as [`wire_for`] matches it: lower case with everything but letters and
+/// digits dropped, so "HTTP/2", "http2" and "Http-2" are one key, and so are an old spelling
+/// and its rename ("Torrent-Peer", "torrent_peer").
+fn name_key(protocol: &str) -> String {
+    protocol
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
 /// NetGet protocol name (as `protocol_name()` reports it, any case) → wire.
 ///
 /// A name not listed here is plain TCP: every protocol in the registry that
 /// is not UDP, raw or off-network speaks TCP, so the default is right far
 /// more often than it is wrong, and the worst case is an undecoded capture.
 pub fn wire_for(protocol: &str) -> Wire {
-    let name = protocol.trim().to_ascii_lowercase().replace('-', "_");
+    let name = name_key(protocol);
     match name.as_str() {
         // ---- transports --------------------------------------------------
-        "tcp" | "reverse_shell" | "dc" | "zookeeper" | "svn" => PLAIN_TCP,
+        "tcp" | "reverseshell" | "dc" | "nmdc" | "zookeeper" | "svn" => PLAIN_TCP,
         "udp" | "statsd" | "dogstatsd" => PLAIN_UDP,
         // Steam server query has no dissector in this build (`tshark -G protocols` lists none);
         // it is UDP, so the TCP fallback would capture nothing.
@@ -251,7 +262,7 @@ pub fn wire_for(protocol: &str) -> Wire {
             display: None,
             note: Some("GELF supports UDP and TCP on this port. For UDP add `-d udp.port==PORT,gelf`; the GELF dissector does not accept TCP decode-as. TCP messages are NUL-delimited JSON."),
         },
-        "tls" | "dot" | "tor_relay" => tcp("tls"),
+        "tls" | "dot" | "torrelay" => tcp("tls"),
         // AFP over TCP is DSI framing around AFP commands: `dsi` is the TCP-port dissector
         // (548 by default) and hands each command to `afp`. Both names checked against
         // `tshark -G protocols`.
@@ -260,7 +271,7 @@ pub fn wire_for(protocol: &str) -> Wire {
         // RFC 7011 version 10 over UDP. Decode-as and display syntax checked with tshark.
         "ipfix" => udp("cflow"),
         "sflow" => udp("sflow"),
-        "netflow_v9" | "netflowv9" => udp("cflow"),
+        "netflowv9" => udp("cflow"),
         "quic" => with_note(udp("quic"), QUIC_ALPN_NOTE),
         // The discovery family. All three are UDP and all three were falling through to the
         // PLAIN_TCP default, which is simply the wrong transport. Dissector names checked
@@ -283,7 +294,7 @@ pub fn wire_for(protocol: &str) -> Wire {
         // protocols` lists none and `-d tcp.port==2628,dict` is rejected as an unknown
         // protocol. Plain TCP is the honest answer; "Follow TCP Stream" reads it fine.
         "dict" => PLAIN_TCP,
-        "tacacs" | "tacacs+" | "tacacs_plus" | "tacacsplus" => with_note(
+        "tacacs" | "tacacsplus" => with_note(
             tcp("tacplus"),
             "This feature speaks legacy RFC 8907 TACACS+. Its obfuscated body requires the configured shared secret in Wireshark to decode; it does not speak the TLS profile.",
         ),
@@ -330,16 +341,16 @@ pub fn wire_for(protocol: &str) -> Wire {
         // OCPP-J is JSON text in WebSocket frames; no OCPP dissector exists in this build.
         "ocpp" => with_note(with_display(tcp("http"), "websocket"), "OCPP-J messages are JSON arrays in WebSocket text frames; the websocket filter shows each CALL, CALLRESULT and CALLERROR."),
         // A2A is JSON-RPC over plain HTTP (SSE for streams); no A2A dissector exists.
-        "stratum v2" | "stratum_v2" | "stratumv2" => with_note(PLAIN_TCP, "Wireshark has no Stratum V2 dissector, and after the handshake there is nothing to dissect: the first 64 bytes from the device and 234 from the pool are the Noise NX handshake (ElligatorSwift keys, then the encrypted static key and certificate), and every frame after is a 22-byte encrypted header followed by ChaCha20-Poly1305 chunks. Message timing and sizes are all a capture shows."),
+        "stratumv2" => with_note(PLAIN_TCP, "Wireshark has no Stratum V2 dissector, and after the handshake there is nothing to dissect: the first 64 bytes from the device and 234 from the pool are the Noise NX handshake (ElligatorSwift keys, then the encrypted static key and certificate), and every frame after is a 22-byte encrypted header followed by ChaCha20-Poly1305 chunks. Message timing and sizes are all a capture shows."),
         "onvif" => with_note(tcp("http"), "ONVIF is SOAP 1.2 in HTTP POST bodies to /onvif/device_service, media_service, media2_service, ptz_service, events_service, imaging_service and each pull-point subscription's /onvif/events/subscription/<id>; the http filter shows each envelope, with its WS-Security UsernameToken in the header."),
         "a2a" => with_note(tcp("http"), "A2A 1.0 is JSON-RPC 2.0 in HTTP POST bodies to /, with streamed answers as text/event-stream; the agent card is GET /.well-known/agent-card.json."),
         // GraphQL is JSON over plain HTTP; no GraphQL dissector exists in this build.
         "graphql" => with_note(tcp("http"), "GraphQL requests are JSON POST bodies (or GET query strings) to the endpoint path; answers are application/graphql-response+json or application/json. Subscriptions are graphql-transport-ws JSON in WebSocket text frames on the same path: add the websocket display filter."),
         "ssdp" => udp("ssdp"),
         "llmnr" => udp("llmnr"),
-        "netbios_ns" => udp("nbns"),
+        "netbiosns" => udp("nbns"),
         // Both HTTP/3 roles use QUIC. Application fields require TLS secrets.
-        "http3" | "http/3" | "h3" => with_note(
+        "http3" | "h3" => with_note(
             with_display(udp("quic"), "http3 || quic"),
             "HTTP/3 uses ALPN h3 over UDP. Wireshark needs TLS session secrets to inspect HTTP/3 headers and data; otherwise the capture shows QUIC.",
         ),
@@ -348,17 +359,12 @@ pub fn wire_for(protocol: &str) -> Wire {
             with_display(udp("quic"), "http3 || quic"),
             "WebTransport is an HTTP/3 extended CONNECT (ALPN h3) whose streams and datagrams are QUIC payload. Wireshark needs the TLS session secrets to show the CONNECT and the session's data; otherwise the capture shows QUIC.",
         ),
-        "fluentforward" | "fluent_forward" | "fluentd" => with_note(
+        "fluentforward" | "fluentd" => with_note(
             PLAIN_TCP,
             "Fluent Forward uses MessagePack over TCP. This Wireshark build has no Forward dissector; inspect the stream bytes and correlated ACKs.",
         ),
         // ---- web ---------------------------------------------------------
-        "http" | "websocket" | "proxy" | "webdav" | "jsonrpc" | "xmlrpc" | "openapi" | "openai"
-        | "ollama" | "mcp" | "oauth2" | "openid" | "saml_idp" | "saml_sp" | "s3" | "sqs"
-        | "dynamo" | "elasticsearch" | "couchdb" | "kubernetes" | "oci_registry" | "npm"
-        | "pypi" | "maven" | "rss" | "hls" | "yarn" | "spark" | "snowflake" | "mercurial"
-        | "webrtc_signaling" | "torrent_tracker" | "prometheus" | "prometheus_remote_write" | "prometheusremotewrite"
-        | "remote_write" | "prometheus_write" | "vault" | "influxdb" | "loki" => tcp("http"),
+        "http" | "websocket" | "proxy" | "httpproxy" | "webdav" | "jsonrpc" | "xmlrpc" | "openapi" | "openai" | "ollama" | "mcp" | "oauth2" | "openid" | "samlidp" | "samlsp" | "s3" | "sqs" | "dynamo" | "elasticsearch" | "couchdb" | "kubernetes" | "ociregistry" | "npm" | "pypi" | "maven" | "rss" | "hls" | "yarn" | "spark" | "snowflake" | "mercurial" | "webrtcsignaling" | "torrenttracker" | "bittorrenttracker" | "prometheus" | "prometheusremotewrite" | "remotewrite" | "prometheuswrite" | "vault" | "influxdb" | "loki" => tcp("http"),
         "docker" => with_note(
             tcp("http"),
             "This captures Docker HTTP TCP connections. A native Unix socket has no IP packets to capture.",
@@ -378,11 +384,11 @@ pub fn wire_for(protocol: &str) -> Wire {
             with_display(tcp("http2"), "grpc || http2"),
             "gNMI uses native HTTP/2 and the OpenConfig gNMI protobuf schema. This recipe decodes the cleartext carrier; explicitly enabled TLS requires session keys and TLS Decode As in Wireshark.",
         ),
-        "connect_rpc" | "connectrpc" | "connect rpc" => with_note(
+        "connectrpc" => with_note(
             tcp("http"),
             "This binding uses binary protobuf ConnectRPC over cleartext HTTP/1.1. The HTTP carrier is decoded; protobuf bodies require the matching schema and streamed replies end with a Connect EndStream envelope.",
         ),
-        "grpc_web" | "grpcweb" | "grpc web" => with_note(
+        "grpcweb" => with_note(
             tcp("http"),
             "This binding uses binary gRPC-Web over cleartext HTTP/1.1. The HTTP carrier is decoded; protobuf body interpretation requires the matching schema.",
         ),
@@ -397,7 +403,7 @@ pub fn wire_for(protocol: &str) -> Wire {
         "9p" => tcp("9p"),
         // Wireshark's `msgpack` dissector decodes the values; the RPC envelope is the array
         // [type, msgid, method, params] it shows.
-        "msgpack-rpc" => tcp("msgpack"),
+        "msgpackrpc" => tcp("msgpack"),
         "clickhouse" => with_note(PLAIN_TCP, "Wireshark has no ClickHouse native-protocol dissector: packets start with a VarUInt type (client 0 hello, 1 query, 2 data, 4 ping; server 0 hello, 1 data, 2 exception, 5 end of stream) followed by length-prefixed strings and column blocks."),
         // Wireshark's `smpp` dissector decodes SMPP 3.4 PDUs, receipts and TLVs.
         "smpp" => tcp("smpp"),
@@ -427,7 +433,7 @@ pub fn wire_for(protocol: &str) -> Wire {
         // lists none), and NETCONF over SSH is inside the encrypted channel anyway, so the
         // honest recipe decodes the SSH transport on the NETCONF port.
         // `rpkirtr` is in the tcp.port decode-as table (tshark -G decodes: tcp.port 323).
-        "rpki_rtr" | "rpki-rtr" | "rpki" => tcp("rpkirtr"),
+        "rpkirtr" | "rpki" => tcp("rpkirtr"),
         // RDAP is JSON over HTTP; Wireshark has no RDAP dissector, the HTTP one shows it all.
         // `hl7` decodes MLLP-framed HL7 v2 on tcp.port (tshark -G decodes: tcp.port 2575).
         "hl7" | "mllp" => tcp("hl7"),
@@ -490,14 +496,14 @@ pub fn wire_for(protocol: &str) -> Wire {
         "kafka" => tcp("kafka"),
         "amqp" => tcp("amqp"),
         // Wireshark's `amqp` dissector reads 1.0 as well as 0-9-1 from the protocol header.
-        "amqp1" => tcp("amqp"),
+        "amqp1" | "amqp10" => tcp("amqp"),
         "mqtt" => tcp("mqtt"),
-        "mqtt_sn" => udp("mqttsn"),
+        "mqttsn" => udp("mqttsn"),
         "nbd" => tcp("nbd"),
         // NVMe/TCP is in the tcp.port decode-as table (4420 and 8009 by default); the
         // commands inside are dissected as `nvme`, which matches each completion to its command
         // only when it saw the command, so capture from the start of the connection.
-        "nvme_tcp" => tcp("nvme-tcp"),
+        "nvmetcp" => tcp("nvme-tcp"),
         // HDFS: the NameNode's Hadoop IPC decodes as `hdfs` and the DataNode's transfers as
         // `hdfsdata`; neither has a default port in the tcp.port table (both are empty-range
         // preferences), so -d names the port. Both dissectors predate Hadoop 2's protocol
@@ -505,7 +511,7 @@ pub fn wire_for(protocol: &str) -> Wire {
         // lengths, and `hdfsdata` the op header and packet framing, not the messages inside.
         "hdfs" => with_note(tcp("hdfs"), "The DataNode listener (datanode_port, 9866 by default) decodes as hdfsdata: add -d tcp.port==<datanode port>,hdfsdata. Wireshark's hdfs and hdfsdata dissectors were written for Hadoop 1's Writable RPC; on Hadoop 3 they show the hrpc header, frame lengths, op codes and packet framing, while the protocol buffers inside show as data."),
         // The hdfs server's second listener, named so the pcap oracle can frame it.
-        "hdfs_datanode" => tcp("hdfsdata"),
+        "hdfsdatanode" => tcp("hdfsdata"),
         // iSCSI is not in the tcp.port decode-as table (4.6.8: `tshark -G decodes` has no iscsi
         // row); the dissector claims the ports in its own `iscsi.target_ports` preference (3260
         // by default), so a capture on another port needs that preference set, not `-d`. The
@@ -546,7 +552,7 @@ pub fn wire_for(protocol: &str) -> Wire {
         // RLPx encrypts every frame after its two handshake packets and Wireshark has no RLPx
         // dissector, so there is nothing to decode as: the capture shows packet sizes only.
         "devp2p" => with_note(PLAIN_TCP, DEVP2P_NOTE),
-        "torrent_peer" => tcp("bittorrent"),
+        "torrentpeer" | "bittorrentpeer" => tcp("bittorrent"),
         // ---- UDP ---------------------------------------------------------
         "dns" => either("dns"),
         "mdns" => udp("mdns"),
@@ -583,13 +589,13 @@ pub fn wire_for(protocol: &str) -> Wire {
         // the TPKT heuristic meant for RDP, and with it nothing is dissected as H.225.0.
         "h323" => with_display(PLAIN_TCP, "q931 || h225 || h245"),
         // RAS: one PER-encoded RasMessage per datagram.
-        "h323_gatekeeper" => udp("h225"),
+        "h323gatekeeper" => udp("h225"),
         "rtp" => udp("rtp"),
         "rtsp" => tcp("rtsp"),
         "wireguard" => udp("wg"),
         "openvpn" => udp("openvpn"),
         "ipsec" => udp("isakmp"),
-        "torrent_dht" => with_display(udp("bt-dht"), "bt-dht"),
+        "torrentdht" | "bittorrentdht" => with_display(udp("bt-dht"), "bt-dht"),
         "webrtc" => with_display(udp("stun"), "stun || dtls || rtp"),
         // The telecom/industrial family, all three of which were falling through to the
         // PLAIN_TCP default. For gtp and can that default is the wrong *transport*, not
@@ -657,9 +663,9 @@ pub fn wire_for(protocol: &str) -> Wire {
             raw("ether dst 01:00:0c:cc:cc:cc", "cdp"),
             L2_ETHER_ONLY_NOTE,
         ),
-        "datalink" => raw("", ""),
+        "datalink" | "ethernet" => raw("", ""),
         // ---- not on a network --------------------------------------------
-        "pty" | "stdio" | "named_pipe" | "socket_file" | "ssh_agent" => offline(LOCAL_NOTE),
+        "pty" | "stdio" | "namedpipe" | "socketfile" | "unixsocket" | "sshagent" => offline(LOCAL_NOTE),
         // The kernel's FUSE driver talks to the daemon over /dev/fuse; nothing reaches an
         // interface, and Wireshark has no FUSE capture source.
         "fuse" => offline(
@@ -683,7 +689,7 @@ pub fn wire_for(protocol: &str) -> Wire {
         // the modal told the operator a capture was possible and then handed over nothing to
         // run. `tcp.port==N,usbip` is accepted by this machine's tshark (checked, as the rest
         // of this table's names were).
-        "usb_keyboard" | "usb_mouse" | "usb_serial" | "usb_msc" | "usb_fido2" | "usb_smartcard" => {
+        "usbkeyboard" | "usbmouse" | "usbserial" | "usbmsc" | "usbfido2" | "usbsmartcard" => {
             with_note(tcp("usbip"), USBIP_NOTE)
         }
         // The bare `usb` feature is the nusb *client*, which talks to a real device through
@@ -847,7 +853,7 @@ pub struct CapturePlan {
 /// call and no reader is involved — so the whole exchange is capturable on loopback, and the
 /// operator was being told to give up on a capture that works.
 fn wire_for_role(protocol: &str, role: Role) -> Wire {
-    let name = protocol.trim().to_ascii_lowercase().replace('-', "_");
+    let name = name_key(protocol);
     match (name.as_str(), role) {
         // The virtual tag is a TCP socket. There is no vpcd dissector, so the length-prefixed
         // APDUs show as raw bytes in the hex pane — which is exactly what you want when the

@@ -508,7 +508,7 @@ impl Protocol for OciRegistryProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "OCI-Registry"
+        "OCI Registry"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {

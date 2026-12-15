@@ -1,8 +1,8 @@
 //! What the model decides as an H.323 gatekeeper and as a called endpoint.
 //!
-//! Gatekeeper (`H323-Gatekeeper`, RAS on UDP): who may use this gatekeeper (GRQ), who may
+//! Gatekeeper (`H.323 Gatekeeper`, RAS on UDP): who may use this gatekeeper (GRQ), who may
 //! register and with which aliases and for how long (RRQ), which calls are admitted and where
-//! they are routed (ARQ), and where an alias is (LRQ). Endpoint (`H323`, call signalling on
+//! they are routed (ARQ), and where an alias is (LRQ). Endpoint (`H.323`, call signalling on
 //! TCP): whether an incoming call is answered, rejected, left ringing or forwarded.
 //!
 //! Rust owns everything under that: PER encoding and decoding of H.225.0 and H.245, Q.931
@@ -584,7 +584,7 @@ impl H323GatekeeperProtocol {
 
 impl Protocol for H323GatekeeperProtocol {
     fn protocol_name(&self) -> &'static str {
-        "H323-Gatekeeper"
+        "H.323 Gatekeeper"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>UDP>H.225.0 RAS"
@@ -701,14 +701,14 @@ impl Protocol for H323GatekeeperProtocol {
             json!({
                 "type": "open_server",
                 "port": 1719,
-                "base_stack": "H323-Gatekeeper",
+                "base_stack": "H.323 Gatekeeper",
                 "startup_params": {"gatekeeper_id": "NetGetGK"},
                 "instruction": "Accept every GRQ. Register endpoints whose aliases are digits starting with 10; refuse others with securityDenial. Admit calls to registered aliases only."
             }),
             json!({
                 "type": "open_server",
                 "port": 1719,
-                "base_stack": "H323-Gatekeeper",
+                "base_stack": "H.323 Gatekeeper",
                 "event_handlers": [{
                     "event_pattern": "*",
                     "handler": {
@@ -721,7 +721,7 @@ impl Protocol for H323GatekeeperProtocol {
             json!({
                 "type": "open_server",
                 "port": 1719,
-                "base_stack": "H323-Gatekeeper",
+                "base_stack": "H.323 Gatekeeper",
                 "event_handlers": [
                     {"event_pattern": "h323_gatekeeper_request", "handler": {"type": "static", "actions": [{"type": CONFIRM_GATEKEEPER}]}},
                     {"event_pattern": "h323_registration_request", "handler": {"type": "static", "actions": [{"type": CONFIRM_REGISTRATION, "time_to_live": 300}]}},
@@ -1139,7 +1139,7 @@ pub fn codecs_from_params(
 
 impl Protocol for H323EndpointProtocol {
     fn protocol_name(&self) -> &'static str {
-        "H323"
+        "H.323"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>TPKT>Q.931>H.225.0"
@@ -1233,13 +1233,13 @@ impl Protocol for H323EndpointProtocol {
             json!({
                 "type": "open_server",
                 "port": 1720,
-                "base_stack": "H323",
+                "base_stack": "H.323",
                 "instruction": "Answer calls whose called number or destination alias is 1001. Reject everything else with cause 17 (busy)."
             }),
             json!({
                 "type": "open_server",
                 "port": 1720,
-                "base_stack": "H323",
+                "base_stack": "H.323",
                 "event_handlers": [{
                     "event_pattern": "h323_setup",
                     "handler": {
@@ -1252,7 +1252,7 @@ impl Protocol for H323EndpointProtocol {
             json!({
                 "type": "open_server",
                 "port": 1720,
-                "base_stack": "H323",
+                "base_stack": "H.323",
                 "event_handlers": [
                     {"event_pattern": "h323_setup", "handler": {"type": "static", "actions": [
                         {"type": CALL_PROCEEDING}, {"type": ALERTING}, {"type": CONNECT, "codec": "g711u"}

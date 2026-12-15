@@ -121,7 +121,7 @@ pub static ERROR_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 });
 impl Protocol for OciRegistryClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "oci-registry"
+        "OCI Registry"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>HTTP>OCI"
@@ -168,7 +168,7 @@ impl Protocol for OciRegistryClientProtocol {
         .build()
     }
     fn get_startup_examples(&self) -> crate::llm::actions::StartupExamples {
-        let llm = json!({"type":"open_client","protocol":"oci-registry","base_stack":"oci-registry","remote_addr":"http://127.0.0.1:5000","instruction":"List library/demo tags and stop after one validated page"});
+        let llm = json!({"type":"open_client","protocol":"OCI Registry","base_stack":"OCI Registry","remote_addr":"http://127.0.0.1:5000","instruction":"List library/demo tags and stop after one validated page"});
         let mut fixed = llm.clone();
         fixed["event_handlers"] = json!([{ "event_pattern":"oci_connected","handler":{"type":"static","actions":[{"type":"oci_request","operation":"tags","repository":"library/demo"}]}},{"event_pattern":"*","handler":{"type":"static","actions":[]}}]);
         let mut script = fixed.clone();

@@ -105,7 +105,7 @@ pub fn reply(action: &Value) -> Result<Value> {
 }
 impl Protocol for TacacsProtocol {
     fn protocol_name(&self) -> &'static str {
-        "TACACS"
+        "TACACS+"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>TACACS"

@@ -222,7 +222,7 @@ impl Service {
             Service::Discard => "Discard",
             Service::Daytime => "Daytime",
             Service::Qotd => "QOTD",
-            Service::Chargen => "Chargen",
+            Service::Chargen => "CHARGEN",
             Service::Time => "Time",
         }
     }

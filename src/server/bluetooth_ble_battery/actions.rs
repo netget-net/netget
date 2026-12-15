@@ -82,7 +82,7 @@ impl Protocol for BluetoothBleBatteryProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_BATTERY"
+        "Bluetooth LE Battery"
     }
 
     fn stack_name(&self) -> &'static str {

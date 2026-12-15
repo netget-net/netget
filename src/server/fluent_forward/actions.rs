@@ -49,7 +49,7 @@ pub static FORWARD_BATCH_EVENT: LazyLock<EventType> = LazyLock::new(|| {
 });
 impl Protocol for FluentForwardProtocol {
     fn protocol_name(&self) -> &'static str {
-        "FluentForward"
+        "Fluent Forward"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>FluentForward"

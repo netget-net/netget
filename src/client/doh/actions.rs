@@ -194,7 +194,7 @@ impl Protocol for DohClientProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "DNS-over-HTTPS"
+        "DoH"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         vec![

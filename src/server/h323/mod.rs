@@ -1,5 +1,5 @@
-//! H.323: a gatekeeper (`H323-Gatekeeper`, H.225.0 RAS over UDP 1719) and a called endpoint
-//! (`H323`, H.225.0 call signalling — Q.931 over TPKT — on TCP 1720), plus the codecs the H.323
+//! H.323: a gatekeeper (`H.323 Gatekeeper`, H.225.0 RAS over UDP 1719) and a called endpoint
+//! (`H.323`, H.225.0 call signalling — Q.931 over TPKT — on TCP 1720), plus the codecs the H.323
 //! client (`src/client/h323`) shares.
 //!
 //! - [`per`] — ALIGNED PER, interpreted over [`schema`], the tables

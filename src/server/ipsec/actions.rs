@@ -95,7 +95,7 @@ impl Protocol for IpsecProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "IPSec/IKEv2"
+        "IPsec/IKEv2"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         get_ipsec_event_types()

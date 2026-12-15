@@ -73,7 +73,7 @@ impl Protocol for BluetoothBleProximityProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_PROXIMITY"
+        "Bluetooth LE Proximity"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -81,7 +81,14 @@ impl Protocol for BluetoothBleProximityProtocol {
     }
 
     fn keywords(&self) -> Vec<&'static str> {
-        vec!["bluetooth", "ble", "proximity", "find-me", "link-loss"]
+        vec![
+            "bluetooth_ble_proximity",
+            "bluetooth",
+            "ble",
+            "proximity",
+            "find-me",
+            "link-loss",
+        ]
     }
 
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {

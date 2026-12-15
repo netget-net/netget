@@ -1,6 +1,6 @@
 # Selected legacy TACACS+ server
 
-Feature `tacacs`, registry `TACACS`, aliases `tacacs`/`tacacs+`, stack
+Feature `tacacs`, registry `TACACS+`, aliases `tacacs`/`tacacs+`, stack
 ETH>IP>TCP>TACACS, TCP49. Experimental selected
 [RFC8907](https://www.rfc-editor.org/rfc/rfc8907.html) legacy AAA subset.
 [RFC9887](https://www.rfc-editor.org/rfc/rfc9887.html) TLS1.3/mutual

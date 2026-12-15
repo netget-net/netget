@@ -115,7 +115,7 @@ async fn test_datalink_registration_and_startup_params() -> E2EResult<()> {
     use netget::protocol::server_registry::registry;
 
     let protocol = registry()
-        .get("DataLink")
+        .get("Ethernet")
         .expect("DataLink must be registered under its protocol_name when the feature is on");
 
     // A prompt that names an interface is routed by keyword, so the keyword must exist.

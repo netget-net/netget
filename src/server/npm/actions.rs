@@ -87,7 +87,7 @@ impl Protocol for NpmProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "NPM"
+        "npm"
     }
     fn get_event_types(&self) -> Vec<EventType> {
         get_npm_event_types()

@@ -73,7 +73,7 @@ impl Protocol for BluetoothBleEnvironmentalProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "BLUETOOTH_BLE_ENVIRONMENTAL"
+        "Bluetooth LE Environmental"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -82,6 +82,7 @@ impl Protocol for BluetoothBleEnvironmentalProtocol {
 
     fn keywords(&self) -> Vec<&'static str> {
         vec![
+            "bluetooth_ble_environmental",
             "bluetooth",
             "ble",
             "environmental",

@@ -64,7 +64,7 @@ These tests verify HTTP/2 client functionality using black-box testing with the 
 
 **Verification**:
 
-- Client protocol is "HTTP2"
+- Client protocol is "HTTP/2"
 
 **LLM Calls**: 2
 

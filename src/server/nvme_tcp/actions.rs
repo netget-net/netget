@@ -350,7 +350,7 @@ impl NvmeTcpProtocol {
 
 impl Protocol for NvmeTcpProtocol {
     fn protocol_name(&self) -> &'static str {
-        "NVMe-TCP"
+        "NVMe/TCP"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>NVMe/TCP"

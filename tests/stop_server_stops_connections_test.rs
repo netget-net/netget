@@ -392,12 +392,12 @@ async fn stopping_an_http_server_disconnects_a_live_peer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_a_usb_server_disconnects_a_live_peer() {
     for name in [
-        "USB-Mouse",
-        "USB-Keyboard",
-        "USB-Serial",
-        "usb-fido2",
-        "usb-smartcard",
-        "USB-MassStorage",
+        "USB Mouse",
+        "USB Keyboard",
+        "USB Serial",
+        "USB FIDO2",
+        "USB Smart Card",
+        "USB Mass Storage",
     ] {
         stopping_disconnects_a_peer_of(name, b"").await;
     }

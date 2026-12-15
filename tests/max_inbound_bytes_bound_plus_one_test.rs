@@ -169,7 +169,7 @@ const KNOWN_FINDINGS: &[(&str, &str)] = &[
          nor refused.",
     ),
     (
-        "proxy",
+        "http proxy",
         "one model call lands after an over-bound request head. `read_request_head` does bail \
          at MAX_REQUEST_BYTES and the error propagates, so the bound itself fires; what is not \
          settled from outside is whether that call is the connection's own arriving late or \
@@ -467,7 +467,7 @@ async fn probe_protocol(name: &str, bound: usize, stack: &'static str, streaming
                 "origin_realm": "example",
                 "llm_fallback": true
             }))
-        } else if name.eq_ignore_ascii_case("tacacs") {
+        } else if name.eq_ignore_ascii_case("tacacs+") {
             Some(serde_json::json!({
                 "shared_secret": "bound-probe-secret",
                 "llm_fallback": true

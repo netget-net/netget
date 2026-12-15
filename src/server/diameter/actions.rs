@@ -118,7 +118,7 @@ pub fn identity(params: &crate::protocol::StartupParams) -> Result<Identity> {
 }
 impl Protocol for DiameterProtocol {
     fn protocol_name(&self) -> &'static str {
-        "DIAMETER"
+        "Diameter"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>DIAMETER"

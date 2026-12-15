@@ -234,7 +234,7 @@ pub struct NfcClientProtocol;
 
 impl Protocol for NfcClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "nfc"
+        "NFC"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -497,7 +497,7 @@ impl Protocol for NfcClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "nfc:0",
-                "base_stack": "nfc",
+                "base_stack": "NFC",
                 "instruction": "Connect to NFC reader and read NDEF data from tag",
                 "startup_params": {
                     "reader_index": 0
@@ -507,7 +507,7 @@ impl Protocol for NfcClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "nfc:0",
-                "base_stack": "nfc",
+                "base_stack": "NFC",
                 "startup_params": {
                     "reader_index": 0
                 },
@@ -524,7 +524,7 @@ impl Protocol for NfcClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "nfc:0",
-                "base_stack": "nfc",
+                "base_stack": "NFC",
                 "startup_params": {
                     "reader_index": 0
                 },

@@ -225,7 +225,7 @@ fn startup(
 
 impl Protocol for Amqp1Protocol {
     fn protocol_name(&self) -> &'static str {
-        "AMQP1"
+        "AMQP 1.0"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>AMQP1"

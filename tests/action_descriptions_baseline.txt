@@ -22,10 +22,10 @@ desc/param/client:AMQP/amqp_channel_opened/event_data/channel_id
 desc/param/client:AMQP/amqp_message_received/event_data/queue_name
 desc/param/client:Bitcoin/execute_rpc/params
 desc/param/client:Bitcoin/get_block_hash/height
-desc/param/client:BitTorrent Peer Wire/peer_handshake/event_data/peer_id
-desc/param/client:BitTorrent Peer Wire/peer_message/event_data/payload_len
-desc/param/client:BitTorrent Peer Wire/peer_request_piece/index
-desc/param/client:BitTorrent Peer Wire/peer_send_piece/index
+desc/param/client:BitTorrent Peer/peer_handshake/event_data/peer_id
+desc/param/client:BitTorrent Peer/peer_message/event_data/payload_len
+desc/param/client:BitTorrent Peer/peer_request_piece/index
+desc/param/client:BitTorrent Peer/peer_send_piece/index
 desc/param/client:BitTorrent Tracker/tracker_announce/uploaded
 desc/param/client:Cassandra/execute_cql_query/query
 desc/param/client:CouchDB/bulk_docs/database
@@ -43,12 +43,12 @@ desc/param/client:CouchDB/query_view/view_name
 desc/param/client:CouchDB/update_document/database
 desc/param/client:CouchDB/update_document/doc_id
 desc/param/client:CouchDB/watch_changes/database
-desc/param/client:DC/dc_client_hubinfo_received/event_data/hub_name
-desc/param/client:DC/dc_client_message_received/event_data/message
-desc/param/client:DC/dc_client_search_result/event_data/filename
-desc/param/client:DC/send_dc_chat/message
-desc/param/client:DC/send_dc_private_message/message
-desc/param/client:DC/send_dc_search/query
+desc/param/client:NMDC/dc_client_hubinfo_received/event_data/hub_name
+desc/param/client:NMDC/dc_client_message_received/event_data/message
+desc/param/client:NMDC/dc_client_search_result/event_data/filename
+desc/param/client:NMDC/send_dc_chat/message
+desc/param/client:NMDC/send_dc_private_message/message
+desc/param/client:NMDC/send_dc_search/query
 desc/param/client:DNS/send_dns_query/query_type
 desc/param/client:DoT/send_dns_query/query_type
 desc/param/client:DynamoDB/put_item/item
@@ -70,8 +70,8 @@ desc/param/client:HTTP Proxy/send_http_request/method
 desc/param/client:HTTP Proxy/send_http_request/path
 desc/param/client:HTTP/send_http_request/body
 desc/param/client:HTTP/send_http_request/method
-desc/param/client:HTTP2/send_http2_request/body
-desc/param/client:HTTP2/send_http2_request/method
+desc/param/client:HTTP/2/send_http2_request/body
+desc/param/client:HTTP/2/send_http2_request/method
 desc/param/client:ICMP/icmp_connected/event_data/local_addr
 desc/param/client:JSON-RPC/send_jsonrpc_request/id
 desc/param/client:Kafka/commit_offset/topic
@@ -106,25 +106,25 @@ desc/param/client:MCP/get_prompt/name
 desc/param/client:MSSQL/execute_query/query
 desc/param/client:NFS/nfs_write_file/data
 desc/param/client:NNTP/nntp_group/group_name
-desc/param/client:NPM/npm_package_info_received/event_data/package_name
-desc/param/client:NPM/npm_search_results_received/event_data/query
-desc/param/client:NPM/search_packages/query
+desc/param/client:npm/npm_package_info_received/event_data/package_name
+desc/param/client:npm/npm_search_results_received/event_data/query
+desc/param/client:npm/search_packages/query
 desc/param/client:OAuth2/exchange_password/password
 desc/param/client:OAuth2/exchange_password/username
 desc/param/client:OpenAI/send_chat_completion/model
 desc/param/client:OpenAPI/execute_operation/body
-desc/param/client:OpenIDConnect/exchange_password/password
-desc/param/client:OpenIDConnect/exchange_password/username
-desc/param/client:ospf/ospf_database_description_received/event_data/init
-desc/param/client:ospf/ospf_database_description_received/event_data/more
-desc/param/client:ospf/ospf_hello_received/event_data/area_id
-desc/param/client:ospf/ospf_hello_received/event_data/network_mask
-desc/param/client:ospf/send_database_description/area_id
-desc/param/client:ospf/send_database_description/router_id
-desc/param/client:ospf/send_link_state_ack/area_id
-desc/param/client:ospf/send_link_state_ack/router_id
-desc/param/client:ospf/send_link_state_request/area_id
-desc/param/client:ospf/send_link_state_request/router_id
+desc/param/client:OpenID Connect/exchange_password/password
+desc/param/client:OpenID Connect/exchange_password/username
+desc/param/client:OSPF/ospf_database_description_received/event_data/init
+desc/param/client:OSPF/ospf_database_description_received/event_data/more
+desc/param/client:OSPF/ospf_hello_received/event_data/area_id
+desc/param/client:OSPF/ospf_hello_received/event_data/network_mask
+desc/param/client:OSPF/send_database_description/area_id
+desc/param/client:OSPF/send_database_description/router_id
+desc/param/client:OSPF/send_link_state_ack/area_id
+desc/param/client:OSPF/send_link_state_ack/router_id
+desc/param/client:OSPF/send_link_state_request/area_id
+desc/param/client:OSPF/send_link_state_request/router_id
 desc/param/client:PostgreSQL/postgresql_connected/event_data/database
 desc/param/client:PostgreSQL/postgresql_connected/event_data/user
 desc/param/client:PyPI/download_package/package_name
@@ -190,16 +190,16 @@ desc/param/server:CouchDB/couchdb_request/action/send_db_info/db_name
 desc/param/server:CouchDB/couchdb_request/action/send_doc_response/doc_id
 desc/param/server:CouchDB/send_db_info/db_name
 desc/param/server:CouchDB/send_doc_response/doc_id
-desc/param/server:DC/dc_command_received/action/send_dc_broadcast/message
-desc/param/server:DC/dc_command_received/action/send_dc_hubname/name
-desc/param/server:DC/dc_command_received/action/send_dc_kick/nickname
-desc/param/server:DC/dc_command_received/action/send_dc_message/message
-desc/param/server:DC/dc_command_received/action/send_dc_search_result/filename
-desc/param/server:DC/send_dc_broadcast/message
-desc/param/server:DC/send_dc_hubname/name
-desc/param/server:DC/send_dc_kick/nickname
-desc/param/server:DC/send_dc_message/message
-desc/param/server:DC/send_dc_search_result/filename
+desc/param/server:NMDC/dc_command_received/action/send_dc_broadcast/message
+desc/param/server:NMDC/dc_command_received/action/send_dc_hubname/name
+desc/param/server:NMDC/dc_command_received/action/send_dc_kick/nickname
+desc/param/server:NMDC/dc_command_received/action/send_dc_message/message
+desc/param/server:NMDC/dc_command_received/action/send_dc_search_result/filename
+desc/param/server:NMDC/send_dc_broadcast/message
+desc/param/server:NMDC/send_dc_hubname/name
+desc/param/server:NMDC/send_dc_kick/nickname
+desc/param/server:NMDC/send_dc_message/message
+desc/param/server:NMDC/send_dc_search_result/filename
 desc/param/server:Elasticsearch/elasticsearch_request/action/send_cluster_health/cluster_name
 desc/param/server:Elasticsearch/elasticsearch_request/action/send_cluster_info/cluster_name
 desc/param/server:Elasticsearch/elasticsearch_request/action/send_get_response/id
@@ -219,11 +219,11 @@ desc/param/server:etcd/etcd_put_request/action/etcd_error/message
 desc/param/server:etcd/etcd_range_request/action/etcd_error/message
 desc/param/server:etcd/etcd_range_request/event_data/key
 desc/param/server:etcd/etcd_txn_request/action/etcd_error/message
-desc/param/server:FINGER/finger_query/action/send_finger_user/login
-desc/param/server:FINGER/finger_query/action/send_finger_user/name
-desc/param/server:FINGER/send_finger_user/login
-desc/param/server:FINGER/send_finger_user/name
-desc/param/server:HTTP2/http2_request/event_data/uri
+desc/param/server:Finger/finger_query/action/send_finger_user/login
+desc/param/server:Finger/finger_query/action/send_finger_user/name
+desc/param/server:Finger/send_finger_user/login
+desc/param/server:Finger/send_finger_user/name
+desc/param/server:HTTP/2/http2_request/event_data/uri
 desc/param/server:IMAP/imap_auth/event_data/tag
 desc/param/server:IMAP/imap_command/action/send_imap_status/mailbox
 desc/param/server:IMAP/imap_command/action/send_imap_untagged/data
@@ -233,9 +233,9 @@ desc/param/server:IMAP/send_imap_status/mailbox
 desc/param/server:IMAP/send_imap_untagged/data
 desc/param/server:IRC/irc_message_received/action/send_irc_numeric/message
 desc/param/server:IRC/send_irc_numeric/message
-desc/param/server:KAFKA/kafka_fetch_request/event_data/topic
-desc/param/server:KAFKA/kafka_offset_commit_request/event_data/topic
-desc/param/server:KAFKA/kafka_produce_request/event_data/topic
+desc/param/server:Kafka/kafka_fetch_request/event_data/topic
+desc/param/server:Kafka/kafka_offset_commit_request/event_data/topic
+desc/param/server:Kafka/kafka_produce_request/event_data/topic
 desc/param/server:MCP/mcp_error_response/message
 desc/param/server:MCP/mcp_initialize/action/mcp_error_response/message
 desc/param/server:MCP/mcp_prompts_get/action/mcp_error_response/message
@@ -254,8 +254,8 @@ desc/param/server:MongoDB/mongodb_command/action/error_response/message
 desc/param/server:MSSQL/mssql_login/action/mssql_error_response/message
 desc/param/server:MSSQL/mssql_query/action/mssql_error_response/message
 desc/param/server:MSSQL/mssql_query/action/mssql_query_response/rows
-desc/param/server:nfc/nfc_apdu_received/event_data/uid
-desc/param/server:nfc/nfc_tag_selected/event_data/uid
+desc/param/server:NFC/nfc_apdu_received/event_data/uid
+desc/param/server:NFC/nfc_tag_selected/event_data/uid
 desc/param/server:NFS/nfs_create_response/fileid
 desc/param/server:NFS/nfs_getattr_response/gid
 desc/param/server:NFS/nfs_getattr_response/uid
@@ -268,11 +268,11 @@ desc/param/server:NNTP/nntp_command_received/action/send_nntp_group/name
 desc/param/server:NNTP/nntp_command_received/action/send_nntp_response/text
 desc/param/server:NNTP/send_nntp_group/name
 desc/param/server:NNTP/send_nntp_response/text
-desc/param/server:NPM/npm_error/error
-desc/param/server:NPM/NPM_LIST_REQUEST/action/npm_error/error
-desc/param/server:NPM/NPM_PACKAGE_REQUEST/action/npm_error/error
-desc/param/server:NPM/NPM_SEARCH_REQUEST/action/npm_error/error
-desc/param/server:NPM/NPM_TARBALL_REQUEST/action/npm_error/error
+desc/param/server:npm/npm_error/error
+desc/param/server:npm/NPM_LIST_REQUEST/action/npm_error/error
+desc/param/server:npm/NPM_PACKAGE_REQUEST/action/npm_error/error
+desc/param/server:npm/NPM_SEARCH_REQUEST/action/npm_error/error
+desc/param/server:npm/NPM_TARBALL_REQUEST/action/npm_error/error
 desc/param/server:OAuth2/oauth2_introspect_response/client_id
 desc/param/server:OAuth2/oauth2_introspect_response/scope
 desc/param/server:OAuth2/oauth2_introspect/action/oauth2_introspect_response/client_id
@@ -284,12 +284,12 @@ desc/param/server:OpenAI/openai_error_response/message
 desc/param/server:OpenAI/openai_request/action/openai_error_response/message
 desc/param/server:OpenAPI/openapi_request/event_data/body
 desc/param/server:OpenAPI/openapi_request/event_data/path
-desc/param/server:OpenID/openid_request/action/send_discovery_document/issuer
-desc/param/server:OpenID/openid_request/action/send_userinfo_response/email
-desc/param/server:OpenID/openid_request/action/send_userinfo_response/name
-desc/param/server:OpenID/send_discovery_document/issuer
-desc/param/server:OpenID/send_userinfo_response/email
-desc/param/server:OpenID/send_userinfo_response/name
+desc/param/server:OpenID Connect/openid_request/action/send_discovery_document/issuer
+desc/param/server:OpenID Connect/openid_request/action/send_userinfo_response/email
+desc/param/server:OpenID Connect/openid_request/action/send_userinfo_response/name
+desc/param/server:OpenID Connect/send_discovery_document/issuer
+desc/param/server:OpenID Connect/send_userinfo_response/email
+desc/param/server:OpenID Connect/send_userinfo_response/name
 desc/param/server:OSPF/ospf_database_description/action/send_database_description/area_id
 desc/param/server:OSPF/ospf_database_description/action/send_database_description/router_id
 desc/param/server:OSPF/ospf_database_description/action/send_link_state_ack/area_id
@@ -340,16 +340,16 @@ desc/param/server:OSPF/send_link_state_update/area_id
 desc/param/server:OSPF/send_link_state_update/router_id
 desc/param/server:POP3/pop3_command/action/send_pop3_err/message
 desc/param/server:POP3/send_pop3_err/message
-desc/param/server:Proxy/handle_response_block/body
-desc/param/server:Proxy/proxy_http_request/event_data/path
-desc/param/server:Proxy/proxy_http_response/action/handle_response_block/body
+desc/param/server:HTTP Proxy/handle_response_block/body
+desc/param/server:HTTP Proxy/proxy_http_request/event_data/path
+desc/param/server:HTTP Proxy/proxy_http_response/action/handle_response_block/body
 desc/param/server:PyPI/pypi_request/event_data/uri
 desc/param/server:RSS/generate_rss_feed/title
 desc/param/server:RSS/rss_feed_requested/action/generate_rss_feed/title
 desc/param/server:S3/s3_request/action/send_s3_error/message
 desc/param/server:S3/send_s3_error/message
-desc/param/server:SamlIdp/saml_idp_request/event_data/headers
-desc/param/server:SamlSp/saml_sp_request/event_data/headers
+desc/param/server:SAML IdP/saml_idp_request/event_data/headers
+desc/param/server:SAML SP/saml_sp_request/event_data/headers
 desc/param/server:SMB/smb_get_file_info/path
 desc/param/server:SMB/smb_operation/action/smb_get_file_info/path
 desc/param/server:SMTP/send_smtp_error/message
@@ -357,46 +357,46 @@ desc/param/server:SMTP/smtp_command/action/send_smtp_error/message
 desc/param/server:Tor Relay/tor_relay_circuit_created/action/tor_relay_log/message
 desc/param/server:Tor Relay/tor_relay_log/message
 desc/param/server:Tor Relay/tor_relay_relay_cell/action/tor_relay_log/message
-desc/param/server:Torrent-Peer/peer_bitfield_message/action/send_bitfield/bitfield
-desc/param/server:Torrent-Peer/peer_bitfield_message/action/send_have/piece_index
-desc/param/server:Torrent-Peer/peer_bitfield_message/action/send_piece/begin
-desc/param/server:Torrent-Peer/peer_bitfield_message/action/send_piece/index
-desc/param/server:Torrent-Peer/peer_choke_message/action/send_bitfield/bitfield
-desc/param/server:Torrent-Peer/peer_choke_message/action/send_have/piece_index
-desc/param/server:Torrent-Peer/peer_choke_message/action/send_piece/begin
-desc/param/server:Torrent-Peer/peer_choke_message/action/send_piece/index
-desc/param/server:Torrent-Peer/peer_handshake/action/send_bitfield/bitfield
-desc/param/server:Torrent-Peer/peer_handshake/action/send_have/piece_index
-desc/param/server:Torrent-Peer/peer_handshake/action/send_piece/begin
-desc/param/server:Torrent-Peer/peer_handshake/action/send_piece/index
-desc/param/server:Torrent-Peer/peer_message/action/send_bitfield/bitfield
-desc/param/server:Torrent-Peer/peer_message/action/send_have/piece_index
-desc/param/server:Torrent-Peer/peer_message/action/send_piece/begin
-desc/param/server:Torrent-Peer/peer_message/action/send_piece/index
-desc/param/server:Torrent-Peer/peer_request_message/action/send_bitfield/bitfield
-desc/param/server:Torrent-Peer/peer_request_message/action/send_have/piece_index
-desc/param/server:Torrent-Peer/peer_request_message/action/send_piece/begin
-desc/param/server:Torrent-Peer/peer_request_message/action/send_piece/index
-desc/param/server:Torrent-Peer/send_bitfield/bitfield
-desc/param/server:Torrent-Peer/send_have/piece_index
-desc/param/server:Torrent-Peer/send_piece/begin
-desc/param/server:Torrent-Peer/send_piece/index
+desc/param/server:BitTorrent Peer/peer_bitfield_message/action/send_bitfield/bitfield
+desc/param/server:BitTorrent Peer/peer_bitfield_message/action/send_have/piece_index
+desc/param/server:BitTorrent Peer/peer_bitfield_message/action/send_piece/begin
+desc/param/server:BitTorrent Peer/peer_bitfield_message/action/send_piece/index
+desc/param/server:BitTorrent Peer/peer_choke_message/action/send_bitfield/bitfield
+desc/param/server:BitTorrent Peer/peer_choke_message/action/send_have/piece_index
+desc/param/server:BitTorrent Peer/peer_choke_message/action/send_piece/begin
+desc/param/server:BitTorrent Peer/peer_choke_message/action/send_piece/index
+desc/param/server:BitTorrent Peer/peer_handshake/action/send_bitfield/bitfield
+desc/param/server:BitTorrent Peer/peer_handshake/action/send_have/piece_index
+desc/param/server:BitTorrent Peer/peer_handshake/action/send_piece/begin
+desc/param/server:BitTorrent Peer/peer_handshake/action/send_piece/index
+desc/param/server:BitTorrent Peer/peer_message/action/send_bitfield/bitfield
+desc/param/server:BitTorrent Peer/peer_message/action/send_have/piece_index
+desc/param/server:BitTorrent Peer/peer_message/action/send_piece/begin
+desc/param/server:BitTorrent Peer/peer_message/action/send_piece/index
+desc/param/server:BitTorrent Peer/peer_request_message/action/send_bitfield/bitfield
+desc/param/server:BitTorrent Peer/peer_request_message/action/send_have/piece_index
+desc/param/server:BitTorrent Peer/peer_request_message/action/send_piece/begin
+desc/param/server:BitTorrent Peer/peer_request_message/action/send_piece/index
+desc/param/server:BitTorrent Peer/send_bitfield/bitfield
+desc/param/server:BitTorrent Peer/send_have/piece_index
+desc/param/server:BitTorrent Peer/send_piece/begin
+desc/param/server:BitTorrent Peer/send_piece/index
 desc/param/server:TUN/TAP/tuntap_interface_up/event_data/mtu
 desc/param/server:TUN/TAP/tuntap_packet_received/event_data/icmp_code
 desc/param/server:TUN/TAP/tuntap_packet_received/event_data/ip_version
-desc/param/server:usb-fido2/fido2_authenticate_request/event_data/connection_id
-desc/param/server:usb-fido2/fido2_register_request/event_data/connection_id
-desc/param/server:USB-Keyboard/type_text/text
-desc/param/server:USB-Keyboard/usb_keyboard_attached/action/type_text/text
-desc/param/server:USB-Keyboard/usb_keyboard_led_status/action/type_text/text
-desc/param/server:USB-MassStorage/usb_msc_read/event_data/connection_id
-desc/param/server:USB-MassStorage/usb_msc_write/event_data/connection_id
-desc/param/server:USB-Serial/set_line_coding/stop_bits
-desc/param/server:USB-Serial/usb_serial_attached/action/set_line_coding/stop_bits
-desc/param/server:USB-Serial/usb_serial_attached/event_data/connection_id
-desc/param/server:USB-Serial/usb_serial_data_received/action/set_line_coding/stop_bits
-desc/param/server:USB-Serial/usb_serial_data_received/event_data/connection_id
-desc/param/server:USB-Serial/usb_serial_detached/event_data/connection_id
+desc/param/server:USB FIDO2/fido2_authenticate_request/event_data/connection_id
+desc/param/server:USB FIDO2/fido2_register_request/event_data/connection_id
+desc/param/server:USB Keyboard/type_text/text
+desc/param/server:USB Keyboard/usb_keyboard_attached/action/type_text/text
+desc/param/server:USB Keyboard/usb_keyboard_led_status/action/type_text/text
+desc/param/server:USB Mass Storage/usb_msc_read/event_data/connection_id
+desc/param/server:USB Mass Storage/usb_msc_write/event_data/connection_id
+desc/param/server:USB Serial/set_line_coding/stop_bits
+desc/param/server:USB Serial/usb_serial_attached/action/set_line_coding/stop_bits
+desc/param/server:USB Serial/usb_serial_attached/event_data/connection_id
+desc/param/server:USB Serial/usb_serial_data_received/action/set_line_coding/stop_bits
+desc/param/server:USB Serial/usb_serial_data_received/event_data/connection_id
+desc/param/server:USB Serial/usb_serial_detached/event_data/connection_id
 desc/param/server:WHOIS/send_error/message
 desc/param/server:WHOIS/send_whois_record/domain
 desc/param/server:WHOIS/send_whois_record/registrar
@@ -460,23 +460,23 @@ log_template/client:BitTorrent DHT/dht_find_node
 log_template/client:BitTorrent DHT/dht_get_peers
 log_template/client:BitTorrent DHT/dht_ping
 log_template/client:BitTorrent DHT/disconnect
-log_template/client:BitTorrent Peer Wire/disconnect
-log_template/client:BitTorrent Peer Wire/peer_handshake
-log_template/client:BitTorrent Peer Wire/peer_interested
-log_template/client:BitTorrent Peer Wire/peer_not_interested
-log_template/client:BitTorrent Peer Wire/peer_request_piece
-log_template/client:BitTorrent Peer Wire/peer_send_piece
+log_template/client:BitTorrent Peer/disconnect
+log_template/client:BitTorrent Peer/peer_handshake
+log_template/client:BitTorrent Peer/peer_interested
+log_template/client:BitTorrent Peer/peer_not_interested
+log_template/client:BitTorrent Peer/peer_request_piece
+log_template/client:BitTorrent Peer/peer_send_piece
 log_template/client:BitTorrent Tracker/disconnect
 log_template/client:BitTorrent Tracker/tracker_announce
 log_template/client:BitTorrent Tracker/tracker_scrape
-log_template/client:Bluetooth (BLE)/connect_device
-log_template/client:Bluetooth (BLE)/disconnect
-log_template/client:Bluetooth (BLE)/discover_services
-log_template/client:Bluetooth (BLE)/read_characteristic
-log_template/client:Bluetooth (BLE)/scan_devices
-log_template/client:Bluetooth (BLE)/subscribe_notifications
-log_template/client:Bluetooth (BLE)/unsubscribe_notifications
-log_template/client:Bluetooth (BLE)/write_characteristic
+log_template/client:Bluetooth LE/connect_device
+log_template/client:Bluetooth LE/disconnect
+log_template/client:Bluetooth LE/discover_services
+log_template/client:Bluetooth LE/read_characteristic
+log_template/client:Bluetooth LE/scan_devices
+log_template/client:Bluetooth LE/subscribe_notifications
+log_template/client:Bluetooth LE/unsubscribe_notifications
+log_template/client:Bluetooth LE/write_characteristic
 log_template/client:BOOTP/disconnect
 log_template/client:BOOTP/send_bootp_request
 log_template/client:BOOTP/wait_for_more
@@ -493,23 +493,23 @@ log_template/client:CouchDB/query_view
 log_template/client:CouchDB/update_document
 log_template/client:CouchDB/wait_for_more
 log_template/client:CouchDB/watch_changes
-log_template/client:DC/disconnect
-log_template/client:DC/send_dc_chat
-log_template/client:DC/send_dc_filelist
-log_template/client:DC/send_dc_get_nicklist
-log_template/client:DC/send_dc_myinfo
-log_template/client:DC/send_dc_private_message
-log_template/client:DC/send_dc_raw_command
-log_template/client:DC/send_dc_search
-log_template/client:DC/wait_for_more
+log_template/client:NMDC/disconnect
+log_template/client:NMDC/send_dc_chat
+log_template/client:NMDC/send_dc_filelist
+log_template/client:NMDC/send_dc_get_nicklist
+log_template/client:NMDC/send_dc_myinfo
+log_template/client:NMDC/send_dc_private_message
+log_template/client:NMDC/send_dc_raw_command
+log_template/client:NMDC/send_dc_search
+log_template/client:NMDC/wait_for_more
 log_template/client:DHCP/dhcp_discover
 log_template/client:DHCP/dhcp_inform
 log_template/client:DHCP/dhcp_request
 log_template/client:DHCP/disconnect
 log_template/client:DHCP/wait_for_more
-log_template/client:DNS-over-HTTPS/disconnect
-log_template/client:DNS-over-HTTPS/query_dns
-log_template/client:DNS-over-HTTPS/wait_for_more
+log_template/client:DoH/disconnect
+log_template/client:DoH/query_dns
+log_template/client:DoH/wait_for_more
 log_template/client:DNS/disconnect
 log_template/client:DNS/send_dns_query
 log_template/client:DNS/wait_for_more
@@ -558,9 +558,9 @@ log_template/client:HTTP Proxy/wait_for_more
 log_template/client:HTTP/disconnect
 log_template/client:HTTP/send_http_request
 log_template/client:HTTP/wait_for_more
-log_template/client:HTTP2/disconnect
-log_template/client:HTTP2/send_http2_request
-log_template/client:HTTP2/wait_for_more
+log_template/client:HTTP/2/disconnect
+log_template/client:HTTP/2/send_http2_request
+log_template/client:HTTP/2/wait_for_more
 log_template/client:ICMP/disconnect
 log_template/client:ICMP/icmp_echo_reply/action/disconnect
 log_template/client:ICMP/icmp_echo_reply/action/send_echo_request
@@ -582,9 +582,9 @@ log_template/client:Ident/ident_response_received/action/send_ident_query
 log_template/client:Ident/ident_response_received/action/wait_for_more
 log_template/client:Ident/send_ident_query
 log_template/client:Ident/wait_for_more
-log_template/client:igmp/join_multicast_group
-log_template/client:igmp/leave_multicast_group
-log_template/client:igmp/send_multicast
+log_template/client:IGMP/join_multicast_group
+log_template/client:IGMP/leave_multicast_group
+log_template/client:IGMP/send_multicast
 log_template/client:IMAP/delete_message
 log_template/client:IMAP/disconnect
 log_template/client:IMAP/fetch_message
@@ -721,12 +721,12 @@ log_template/client:NetBIOS-NS/netbios_query_timeout/action/wait_for_more
 log_template/client:NetBIOS-NS/send_netbios_name_query
 log_template/client:NetBIOS-NS/send_netbios_node_status_query
 log_template/client:NetBIOS-NS/wait_for_more
-log_template/client:nfc/disconnect_card
-log_template/client:nfc/read_ndef
-log_template/client:nfc/send_apdu
-log_template/client:nfc/send_apdu_raw
-log_template/client:nfc/wait_for_more
-log_template/client:nfc/write_ndef
+log_template/client:NFC/disconnect_card
+log_template/client:NFC/read_ndef
+log_template/client:NFC/send_apdu
+log_template/client:NFC/send_apdu_raw
+log_template/client:NFC/wait_for_more
+log_template/client:NFC/write_ndef
 log_template/client:NFS/disconnect
 log_template/client:NFS/nfs_create_file
 log_template/client:NFS/nfs_get_attr
@@ -748,10 +748,10 @@ log_template/client:NNTP/nntp_quit
 log_template/client:NNTP/nntp_stat
 log_template/client:NNTP/nntp_xover
 log_template/client:NNTP/wait_for_more
-log_template/client:NPM/disconnect
-log_template/client:NPM/download_tarball
-log_template/client:NPM/get_package_info
-log_template/client:NPM/search_packages
+log_template/client:npm/disconnect
+log_template/client:npm/download_tarball
+log_template/client:npm/get_package_info
+log_template/client:npm/search_packages
 log_template/client:NTP/analyze_response
 log_template/client:NTP/disconnect
 log_template/client:NTP/query_time
@@ -775,20 +775,20 @@ log_template/client:OpenAPI/disconnect
 log_template/client:OpenAPI/execute_operation
 log_template/client:OpenAPI/get_operation_details
 log_template/client:OpenAPI/list_operations
-log_template/client:OpenIDConnect/disconnect
-log_template/client:OpenIDConnect/discover_configuration
-log_template/client:OpenIDConnect/exchange_client_credentials
-log_template/client:OpenIDConnect/exchange_password
-log_template/client:OpenIDConnect/fetch_userinfo
-log_template/client:OpenIDConnect/refresh_token
-log_template/client:OpenIDConnect/start_authorization_code_flow
-log_template/client:OpenIDConnect/start_device_flow
-log_template/client:ospf/disconnect
-log_template/client:ospf/send_database_description
-log_template/client:ospf/send_hello
-log_template/client:ospf/send_link_state_ack
-log_template/client:ospf/send_link_state_request
-log_template/client:ospf/wait_for_more
+log_template/client:OpenID Connect/disconnect
+log_template/client:OpenID Connect/discover_configuration
+log_template/client:OpenID Connect/exchange_client_credentials
+log_template/client:OpenID Connect/exchange_password
+log_template/client:OpenID Connect/fetch_userinfo
+log_template/client:OpenID Connect/refresh_token
+log_template/client:OpenID Connect/start_authorization_code_flow
+log_template/client:OpenID Connect/start_device_flow
+log_template/client:OSPF/disconnect
+log_template/client:OSPF/send_database_description
+log_template/client:OSPF/send_hello
+log_template/client:OSPF/send_link_state_ack
+log_template/client:OSPF/send_link_state_request
+log_template/client:OSPF/wait_for_more
 log_template/client:POP3/disconnect
 log_template/client:POP3/send_pop3_command
 log_template/client:POP3/wait_for_more
@@ -856,8 +856,8 @@ log_template/client:SNMP/send_snmp_getbulk
 log_template/client:SNMP/send_snmp_getnext
 log_template/client:SNMP/send_snmp_set
 log_template/client:SNMP/wait_for_more
-log_template/client:SocketFile/socket_file_data_received/action/wait_for_more
-log_template/client:SocketFile/wait_for_more
+log_template/client:Unix Socket/socket_file_data_received/action/wait_for_more
+log_template/client:Unix Socket/wait_for_more
 log_template/client:SOCKS5/disconnect
 log_template/client:SOCKS5/send_socks5_data
 log_template/client:SOCKS5/wait_for_more
@@ -989,9 +989,9 @@ log_template/client:WHOIS/whois_connected/action/disconnect
 log_template/client:WHOIS/whois_connected/action/query_whois
 log_template/client:WHOIS/whois_response_received/action/disconnect
 log_template/client:WHOIS/whois_response_received/action/query_whois
-log_template/client:wireguard/disconnect
-log_template/client:wireguard/get_client_info
-log_template/client:wireguard/get_connection_status
+log_template/client:WireGuard/disconnect
+log_template/client:WireGuard/get_client_info
+log_template/client:WireGuard/get_connection_status
 log_template/client:XML-RPC/call_xmlrpc_method
 log_template/client:XML-RPC/disconnect
 log_template/client:XMPP/disconnect
@@ -1005,10 +1005,10 @@ log_template/client:ZooKeeper/get_children
 log_template/client:ZooKeeper/get_data
 log_template/client:ZooKeeper/set_data
 log_template/client:ZooKeeper/wait_for_more
-log_template/server:DC/close_connection
-log_template/server:DC/dc_command_received/action/close_connection
-log_template/server:DC/dc_command_received/action/wait_for_more
-log_template/server:DC/wait_for_more
+log_template/server:NMDC/close_connection
+log_template/server:NMDC/dc_command_received/action/close_connection
+log_template/server:NMDC/dc_command_received/action/wait_for_more
+log_template/server:NMDC/wait_for_more
 log_template/server:EAPOL/eapol_identity_response/action/send_eap_failure
 log_template/server:EAPOL/eapol_identity_response/action/send_eap_notification
 log_template/server:EAPOL/eapol_identity_response/action/send_eap_request_method

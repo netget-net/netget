@@ -68,7 +68,7 @@ pub fn parse_action(value: Value) -> Result<Request> {
 use anyhow::Context;
 impl Protocol for DiameterClientProtocol {
     fn protocol_name(&self) -> &'static str {
-        "DIAMETER"
+        "Diameter"
     }
     fn stack_name(&self) -> &'static str {
         "ETH>IP>TCP>DIAMETER"

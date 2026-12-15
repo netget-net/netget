@@ -252,7 +252,7 @@ impl Protocol for RawIpProtocol {
     }
 
     fn protocol_name(&self) -> &'static str {
-        "Raw IP"
+        "IP"
     }
 
     fn get_event_types(&self) -> Vec<EventType> {

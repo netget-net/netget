@@ -396,7 +396,7 @@ impl Default for UsbSmartCardProtocol {
 
 impl Protocol for UsbSmartCardProtocol {
     fn protocol_name(&self) -> &'static str {
-        "usb-smartcard"
+        "USB Smart Card"
     }
 
     fn stack_name(&self) -> &'static str {
@@ -474,6 +474,7 @@ impl Protocol for UsbSmartCardProtocol {
 
     fn keywords(&self) -> Vec<&'static str> {
         vec![
+            "usb-smartcard",
             "usb",
             "smartcard",
             "smart card",
@@ -563,7 +564,7 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 3240,
-                "base_stack": "usb-smartcard",
+                "base_stack": "USB Smart Card",
                 "instruction": "Act as a PIV smart card: answer SELECT for the PIV AID and refuse \
                                 everything else with 6A82",
                 "startup_params": {
@@ -574,7 +575,7 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 3240,
-                "base_stack": "usb-smartcard",
+                "base_stack": "USB Smart Card",
                 "startup_params": {
                     "card_type": "generic"
                 },
@@ -591,7 +592,7 @@ print(json.dumps({"actions": actions}))"#;
             json!({
                 "type": "open_server",
                 "port": 3240,
-                "base_stack": "usb-smartcard",
+                "base_stack": "USB Smart Card",
                 "startup_params": {
                     "card_type": "generic"
                 },

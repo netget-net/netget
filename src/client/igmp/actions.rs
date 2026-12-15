@@ -191,7 +191,7 @@ impl Protocol for IgmpClientProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "igmp"
+        "IGMP"
     }
     fn stack_name(&self) -> &'static str {
         "Network"
@@ -232,14 +232,14 @@ impl Protocol for IgmpClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "0.0.0.0:5000",
-                "base_stack": "igmp",
+                "base_stack": "IGMP",
                 "instruction": "Join multicast group 239.1.2.3 and log received data"
             }),
             // Script mode: Code-based multicast handling
             json!({
                 "type": "open_client",
                 "remote_addr": "0.0.0.0:5000",
-                "base_stack": "igmp",
+                "base_stack": "IGMP",
                 "event_handlers": [{
                     "event_pattern": "igmp_data_received",
                     "handler": {
@@ -253,7 +253,7 @@ impl Protocol for IgmpClientProtocol {
             json!({
                 "type": "open_client",
                 "remote_addr": "0.0.0.0:5000",
-                "base_stack": "igmp",
+                "base_stack": "IGMP",
                 "event_handlers": [
                     {
                         "event_pattern": "igmp_connected",

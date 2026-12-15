@@ -240,7 +240,7 @@ impl Protocol for SocketFileClientProtocol {
         ]
     }
     fn protocol_name(&self) -> &'static str {
-        "SocketFile"
+        "Unix Socket"
     }
     /// The two event types this client raises - the very statics its read loop emits.
     ///

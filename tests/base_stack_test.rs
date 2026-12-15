@@ -157,13 +157,16 @@ fn test_parse_mdns_stack() {
 fn test_parse_proxy_stack() {
     assert_eq!(
         registry().parse_from_str("proxy"),
-        Some("Proxy".to_string())
+        Some("HTTP Proxy".to_string())
     );
     assert_eq!(
         registry().parse_from_str("http proxy"),
-        Some("Proxy".to_string())
+        Some("HTTP Proxy".to_string())
     );
-    assert_eq!(registry().parse_from_str("mitm"), Some("Proxy".to_string()));
+    assert_eq!(
+        registry().parse_from_str("mitm"),
+        Some("HTTP Proxy".to_string())
+    );
 }
 
 #[test]

@@ -640,7 +640,7 @@ Here's what I'll do:
 
 Refer to a server by its id (`server_id`) and to a connection by its id (`connection_id`):
 
-- Server #1: **Proxy** on port 8080 (Running), no live connections
+- Server #1: **HTTP Proxy** on port 8080 (Running), no live connections
 
 ## Running Clients
 
