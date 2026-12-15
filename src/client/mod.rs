@@ -9,6 +9,10 @@
 /// Credential policy the AWS-SDK clients share.
 pub mod aws_support;
 pub mod command_support;
+/// The loop of a client driven as a series of request/response exchanges (`ipmi`, `nat_pmp`
+/// and `nts`).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod exchange_loop;
 /// The HTTP round trip the HTTP-family clients share: reqwest natively, hyper's HTTP/1.1
 /// client over the virtual loopback in the browser build.
 pub mod http_fetch;
@@ -726,6 +730,8 @@ pub mod hls;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod inetd;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod ipmi;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod jmap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kerberos;
@@ -755,12 +761,16 @@ pub mod milter;
 pub mod minecraft;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod msgpack_rpc;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod nat_pmp;
 #[cfg(unix)]
 pub mod ngap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ninep;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod nis;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod nts;
 pub mod oci_registry;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod onvif;

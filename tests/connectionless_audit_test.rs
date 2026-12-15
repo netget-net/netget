@@ -137,6 +137,17 @@ const CONNECTIONLESS_EXCEPTIONS: &[&str] = &[
     // parked state change), and what it configured — station addresses, SyncManagers, the AL
     // state — lives in the slave, not in a row the sweep could usefully reap.
     "EtherCAT",
+    // An RMCP+ session is a connection: Open Session creates the row, RAKP 1-4 and every
+    // command are interpreted against the session's keys and sequence window, and the row is
+    // closed by Close Session or by the server's own `session_timeout_secs`. The gap between
+    // RAKP 1 and RAKP 2 is exactly where the model decides the session; a 10-second sweep
+    // would cut sessions mid-handshake and between a console's commands.
+    "IPMI",
+    // NTS's UdpSocket is the NTS-protected NTP it negotiates, which creates no rows at all;
+    // its rows are NTS-KE sessions over TLS on TCP, each closed when the key establishment
+    // ends. Declaring it connectionless would let the sweep reap a TLS session while the model
+    // decides whether to accept it.
+    "NTS",
 ];
 
 /// Registry names whose source directory does not follow any of the mechanical

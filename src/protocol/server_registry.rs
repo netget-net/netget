@@ -114,6 +114,20 @@ impl ServerRegistry {
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::adb::actions::AdbProtocol::new()));
 
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::ipmi::actions::IpmiProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::server::nat_pmp::actions::NatPmpProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::nts::actions::NtsProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::ptp::actions::PtpProtocol::new()));
+
         self.register(Arc::new(crate::server::DcProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -1616,6 +1630,10 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("DHCP", "nothing (every build has it)"),
     ("BOOTP", "nothing (every build has it)"),
     ("NTP", "a native build (not the browser)"),
+    ("IPMI", "a native build (not the browser)"),
+    ("NAT-PMP", "a native build (not the browser)"),
+    ("NTS", "a native build (not the browser)"),
+    ("PTP", "a native build (not the browser)"),
     ("TFTP", "nothing (every build has it)"),
     ("NUT", "a native build (not the browser)"),
     ("WHOIS", "nothing (every build has it)"),
