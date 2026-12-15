@@ -48,8 +48,14 @@ shared code knows about NTS: the reuse is one protocol calling another's public 
   client can tell it came from this server; `ignore_request` sends nothing
   (`decision=model_reject`).
 - `MAX_KE_REQUEST` (1024 bytes): a longer request is closed without an answer.
-  `handshake_timeout_secs` (default 10, 1-300) covers the TLS handshake and the request.
-  `MAX_KE_SESSIONS` (64) open at once; one more is closed before its handshake.
+  `handshake_timeout_secs` (default 10, 1-300) is one deadline that the TLS handshake and
+  every read of the request race (`timeout_at`), so a client that finishes TLS and goes
+  quiet is closed too. `MAX_CONNECTIONS` (64) KE connections at once through
+  `accept_bounded`; one more is closed without a word (`CONNECTION_CAP_REFUSAL` is empty: the
+  peer is waiting to start TLS) and logged `decision=fail_closed_connection_cap`.
+- NTS-KE registers no peer handle: it declares `request_only` (one request, one answer, the
+  server never speaks first). The NTP header comes from `NtpProtocol::time_response_header`,
+  so this directory never handles a raw-output action.
 - `MAX_NTP_DATAGRAM` (1500): a larger datagram is dropped (`decision=fail_closed_oversized`).
   `MAX_EXTENSION_FIELDS` (16) per packet. `MAX_PENDING_REQUESTS` (64) waiting on the handler;
   one more gets an authenticated KoD `RATE`.

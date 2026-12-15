@@ -330,9 +330,10 @@ async fn the_pending_request_bound() {
         let req = request(&keys, &cookie, 0, 0, 0);
         socket.send_to(&req.packet, ntp).await.unwrap();
     }
-    // Wait until every one of them is parked: the bound itself is admitted.
+    // Wait until every one of them is parked for the manual handler: the bound itself is
+    // admitted. (A parked event reaches the access log only once it is answered.)
     tokio::time::timeout(Duration::from_secs(30), async {
-        while server.events("nts_ntp_request").await.len() < MAX_PENDING_REQUESTS {
+        while server.state.list_intercepts().await.len() < MAX_PENDING_REQUESTS {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
@@ -353,4 +354,87 @@ async fn the_pending_request_bound() {
     );
     assert!(inner.is_some());
     server.log_line("decision=fail_closed_pending_limit").await;
+}
+
+/// The KE deadline reaches past the TLS handshake: a client that completes TLS and then says
+/// nothing is closed when the deadline passes, not left holding its slot.
+#[tokio::test]
+async fn the_ke_deadline_covers_the_request_after_the_handshake() {
+    let server = support::start(accepting(1), json!({"handshake_timeout_secs": 1})).await;
+    let tcp = tokio::net::TcpStream::connect(server.ke).await.unwrap();
+    let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+    let started = std::time::Instant::now();
+    let mut tls = tokio_rustls::TlsConnector::from(server.tls())
+        .connect(name, tcp)
+        .await
+        .expect("TLS handshake");
+    let mut buf = [0u8; 16];
+    let n = tokio::time::timeout(WAIT, tokio::io::AsyncReadExt::read(&mut tls, &mut buf))
+        .await
+        .expect("closed by the server")
+        .unwrap_or(0);
+    assert_eq!(n, 0, "no answer to a request never sent");
+    assert!(started.elapsed() >= Duration::from_millis(900));
+    server.log_line("decision=fail_closed_timeout").await;
+}
+
+/// `MAX_CONNECTIONS` KE connections are admitted (each gets a connection row); one more is
+/// closed at once and logged; releasing one admitted connection lets a full KE through.
+#[tokio::test]
+async fn the_ke_connection_cap() {
+    use netget::server::nts::MAX_CONNECTIONS;
+    let server = support::start(accepting(1), json!({"handshake_timeout_secs": 120})).await;
+    let mut held = Vec::new();
+    for _ in 0..MAX_CONNECTIONS {
+        held.push(tokio::net::TcpStream::connect(server.ke).await.unwrap());
+    }
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let active = server
+                .state
+                .get_server(server.id)
+                .await
+                .map(|s| {
+                    s.connections
+                        .values()
+                        .filter(|c| {
+                            matches!(c.status, netget::state::server::ConnectionStatus::Active)
+                        })
+                        .count()
+                })
+                .unwrap_or(0);
+            if active >= MAX_CONNECTIONS {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the bound itself is admitted");
+
+    let mut over = tokio::net::TcpStream::connect(server.ke).await.unwrap();
+    let mut buf = [0u8; 16];
+    let closed = tokio::time::timeout(WAIT, tokio::io::AsyncReadExt::read(&mut over, &mut buf))
+        .await
+        .expect("one over the cap is closed promptly");
+    assert!(matches!(closed, Ok(0) | Err(_)), "{closed:?}");
+    server.log_line("decision=fail_closed_connection_cap").await;
+
+    // Releasing one admitted connection frees a slot: a full key establishment completes.
+    drop(held.pop());
+    let (addr, tls) = (server.ke, server.tls());
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let tls = tls.clone();
+            let attempt =
+                tokio::spawn(async move { support::ke_at(addr, tls, &ke_request()).await.0 }).await;
+            if let Ok(Some(_)) = attempt {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a released slot admits a new key establishment");
+    drop(held);
 }

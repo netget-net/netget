@@ -9,7 +9,7 @@ pub mod actions;
 pub mod codec;
 
 use crate::llm::action_helper::call_llm;
-use crate::llm::actions::protocol_trait::{ActionResult, Server};
+use crate::llm::actions::protocol_trait::ActionResult;
 use crate::logging::emit::Log;
 use crate::protocol::{Event, SpawnContext};
 use crate::server::connection::ConnectionId;
@@ -27,11 +27,16 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
-/// How long an NTS-KE client has for the TLS handshake and its whole request.
+/// How long an NTS-KE client has for the TLS handshake and its whole request: one deadline,
+/// which the handshake and every read of the request race.
 pub const KE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const KE_TIMEOUT_LIMIT_SECS: u64 = 300;
-/// NTS-KE sessions open at once; one more is closed before the handshake.
-pub const MAX_KE_SESSIONS: usize = 64;
+/// NTS-KE connections open at once. A KE session is one request and one answer, so 64 is far
+/// above what clients need and bounds the TLS state idle peers can make the server hold.
+pub const MAX_CONNECTIONS: usize = 64;
+/// One more connection is closed without a word: the peer is waiting to start TLS, and NTS-KE
+/// has no plaintext way to say "busy". The log carries `decision=fail_closed_connection_cap`.
+pub const CONNECTION_CAP_REFUSAL: &[u8] = &[];
 /// Authenticated time requests waiting on the handler at once; one more is answered with an
 /// authenticated RATE Kiss-o'-Death.
 pub const MAX_PENDING_REQUESTS: usize = 64;
@@ -89,7 +94,6 @@ struct Shared {
     cookie_key: CookieKey,
     /// The port clients are told to send NTP to.
     ntp_port: u16,
-    ke_sessions: AtomicUsize,
     pending: AtomicUsize,
 }
 
@@ -133,7 +137,6 @@ pub async fn spawn(ctx: SpawnContext) -> Result<SocketAddr> {
         ctx: ctx.clone(),
         cookie_key: CookieKey::random(),
         ntp_port: ntp_addr.port(),
-        ke_sessions: AtomicUsize::new(0),
         pending: AtomicUsize::new(0),
     });
     let acceptor = tokio_rustls::TlsAcceptor::from(cfg.tls.clone());
@@ -142,8 +145,17 @@ pub async fn spawn(ctx: SpawnContext) -> Result<SocketAddr> {
     let ke_shared = shared.clone();
     let ke_task = tokio::spawn(async move {
         let s = ke_shared;
+        let limiter = crate::server::accept_bounded::ConnectionLimiter::new(MAX_CONNECTIONS);
         loop {
-            let (stream, peer) = match listener.accept().await {
+            let (stream, peer, permit) = match crate::server::accept_bounded::accept_bounded(
+                &listener,
+                &limiter,
+                CONNECTION_CAP_REFUSAL,
+                "NTS-KE",
+                Some(&s.ctx.status_tx),
+            )
+            .await
+            {
                 Ok(v) => v,
                 Err(e) => {
                     Log::new(Some(&s.ctx.status_tx)).warn(format!("NTS-KE accept failed: {e}"));
@@ -155,6 +167,7 @@ pub async fn spawn(ctx: SpawnContext) -> Result<SocketAddr> {
             s.ctx
                 .state
                 .spawn_server_task(s.ctx.server_id, async move {
+                    let _permit = permit;
                     ke_session(task_shared, acceptor, stream, peer, ke_addr, ke_timeout).await
                 })
                 .await;
@@ -271,12 +284,6 @@ async fn ke_session(
     timeout: Duration,
 ) {
     let ctx = &shared.ctx;
-    let Some(_slot) = take(&shared.ke_sessions, MAX_KE_SESSIONS) else {
-        Log::new(Some(&ctx.status_tx)).warn(format!(
-            "NTS-KE connection from {peer} closed: {MAX_KE_SESSIONS} sessions already open decision=fail_closed_session_limit"
-        ));
-        return;
-    };
     let id = ConnectionId::new(ctx.state.get_next_unified_id().await);
     let now = Instant::now();
     ctx.state
@@ -299,8 +306,17 @@ async fn ke_session(
         .await;
     let _ = ctx.status_tx.send("__UPDATE_UI__".into());
 
-    let read = tokio::time::timeout(timeout, async {
-        let mut tls = acceptor.accept(stream).await.context("TLS handshake")?;
+    // One deadline for the whole request: the handshake and each read below race it.
+    let deadline = tokio::time::Instant::now() + timeout;
+    let read: Result<(
+        tokio_rustls::server::TlsStream<TcpStream>,
+        Vec<Record>,
+        usize,
+    )> = async {
+        let mut tls = tokio::time::timeout_at(deadline, acceptor.accept(stream))
+            .await
+            .map_err(|_| Expired)?
+            .context("TLS handshake")?;
         let (_, conn) = tls.get_ref();
         ensure!(
             conn.protocol_version() == Some(rustls::ProtocolVersion::TLSv1_3),
@@ -313,7 +329,9 @@ async fn ke_session(
         let mut buf = Vec::new();
         let mut chunk = [0u8; 512];
         loop {
-            let n = tls.read(&mut chunk).await?;
+            let n = tokio::time::timeout_at(deadline, tls.read(&mut chunk))
+                .await
+                .map_err(|_| Expired)??;
             ensure!(n > 0, "closed before End of Message");
             buf.extend_from_slice(&chunk[..n]);
             ensure!(
@@ -325,11 +343,11 @@ async fn ke_session(
                 return Ok((tls, records, buf.len()));
             }
         }
-    })
+    }
     .await;
     let (mut tls, records, received) = match read {
-        Ok(Ok(v)) => v,
-        Ok(Err(e)) => {
+        Ok(v) => v,
+        Err(e) if !e.is::<Expired>() => {
             Log::new(Some(&ctx.status_tx)).warn(format!(
                 "NTS-KE from {peer} closed decision=fail_closed_bad_request: {e:#}"
             ));
@@ -370,6 +388,16 @@ async fn ke_session(
     }
     close_row(ctx, id).await;
 }
+
+/// The KE deadline passed.
+#[derive(Debug)]
+struct Expired;
+impl std::fmt::Display for Expired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the NTS-KE deadline passed")
+    }
+}
+impl std::error::Error for Expired {}
 
 async fn close_row(ctx: &SpawnContext, id: ConnectionId) {
     ctx.state
@@ -691,8 +719,8 @@ async fn answer(shared: &Shared, udp: &UdpSocket, peer: SocketAddr, request: Aut
     let reply = match ask(shared, None, &event).await {
         Answer::Action(name, data, answered) => match name.as_str() {
             "send_ntp_time_response" => {
-                match NtpProtocol::for_request(Some(request.origin), 4).execute_action(data) {
-                    Ok(ActionResult::Output(header)) if header.len() == 48 => {
+                match NtpProtocol::for_request(Some(request.origin), 4).time_response_header(data) {
+                    Ok(header) => {
                         log_decision(ctx, &what, answered);
                         Some(seal_reply(shared, &request, header, request.cookies))
                     }

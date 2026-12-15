@@ -48,6 +48,15 @@ impl NtpProtocol {
             },
         }
     }
+
+    /// The 48-byte NTP header a `send_ntp_time_response` action describes, for a protocol that
+    /// wraps NTP (NTS seals it with its own extension fields).
+    pub fn time_response_header(&self, action: serde_json::Value) -> Result<Vec<u8>> {
+        match self.execute_action(action)? {
+            ActionResult::Output(header) if header.len() == 48 => Ok(header),
+            _ => anyhow::bail!("not a 48-byte NTP time response"),
+        }
+    }
 }
 
 // Implement Protocol trait (common functionality)
