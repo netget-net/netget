@@ -28,3 +28,7 @@ from one event its further actions are dropped with a WARN, `disconnect` excepte
 
 Not checked: the responder certificate's own validity period and revocation
 (id-pkix-ocsp-nocheck is not read). Requests are never signed.
+
+HTTP client: one per session (`pki::http_client`, which applies the process's endpoint
+short-circuits), built at connect because `ca_file`'s trust anchors are its own; requests never
+build another. See `pki::http_client_builder` for when a PKI client may build one.

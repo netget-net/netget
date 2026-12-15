@@ -680,6 +680,8 @@ pub mod rpki_rtr;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rtmp;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod scep;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod scim;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod socketio;
@@ -724,6 +726,8 @@ pub mod epp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod escl;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod est;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ethercat;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gpsd;
@@ -745,6 +749,8 @@ pub mod jetdirect;
 pub mod jmap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kerberos;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod kmip;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod knx;
 #[cfg(not(target_arch = "wasm32"))]

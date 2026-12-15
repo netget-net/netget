@@ -9525,6 +9525,7 @@ dependencies = [
  "bytes",
  "bzip2",
  "cassandra-protocol",
+ "cbc 0.1.2",
  "chacha20poly1305",
  "chrono",
  "clap",

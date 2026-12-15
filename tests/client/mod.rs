@@ -209,6 +209,9 @@ pub mod ocsp;
 
 pub mod tsa;
 
+pub mod kmip;
+pub mod scep;
+
 pub mod fix;
 
 pub mod wamp;
@@ -249,6 +252,7 @@ pub mod db2;
 pub mod dbus;
 pub mod epp;
 pub mod escl;
+pub mod est;
 pub mod ethercat;
 pub mod gpsd;
 #[cfg(unix)]

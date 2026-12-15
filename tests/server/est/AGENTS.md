@@ -7,8 +7,8 @@ trusts `ca.pem`) under a script policy: reenrollment issued for 30 days; enrollm
 issued.
 
 Peers: globalsign/est's `estclient` 1.0.6, which `python3 tests/server/est/install_peers.py
-ROOT` builds with `go install` (needs Go and a C compiler) and names in `NETGET_EST_CLIENT`;
-OpenSSL and curl. Each test fails, never skips, without its peer.
+ROOT` builds with `go install` (needs Go and a C compiler) and names in `NETGET_EST_CLIENT`
+(the same script installs `estserver` for `tests/client/est`); OpenSSL and curl. Each test fails, never skips, without its peer.
 
 - `real_client_test.rs` — estclient: cacerts read back equal to the CA, csrattrs, enroll with
   its own CSR and Basic credentials (verified by `openssl verify`, subject and SAN shown by

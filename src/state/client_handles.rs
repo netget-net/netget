@@ -41,7 +41,9 @@ pub enum ClientSendOutcome {
     /// Action executed; bytes were written and flushed to the wire.
     Sent { bytes_sent: usize },
     /// Action sent `bytes_sent` bytes and then collected what came back for it — a DataLink
-    /// `probe_tcp`. `report` is the protocol's own structured account of the replies.
+    /// `probe_tcp`, an EST, SCEP or TSA request. `report` is the protocol's own structured
+    /// account of the replies (`reply_count`, `summary` lines). It goes only to the caller: a PKI
+    /// client puts a key it generated here and never in an event.
     Probed {
         bytes_sent: usize,
         report: serde_json::Value,

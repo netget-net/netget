@@ -34,6 +34,8 @@ pub const MAX_RESPONSE: usize = 64 * 1024;
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// How many requests the model may chain from one event before its further ones are dropped.
 pub const MAX_FOLLOWUPS: usize = 4;
+/// The longest token PEM an event carries; a longer token is reported without it.
+pub const MAX_TOKEN_PEM: usize = 32 * 1024;
 const NONCE_BYTES: usize = 8;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -216,7 +218,7 @@ async fn run(
             }
             Ok(query) => {
                 let sent = query.der.len();
-                match exchange(&s, &query, &action).await {
+                match exchange(&s, &query).await {
                     Ok(data) => (data, sent),
                     Err(e) => {
                         Log::new(Some(&ctx.status_tx))
@@ -247,7 +249,13 @@ async fn run(
                 )
                 .await;
         }
-        reply(command, Ok(ClientSendOutcome::Sent { bytes_sent: sent }));
+        reply(
+            command,
+            Ok(ClientSendOutcome::Probed {
+                bytes_sent: sent,
+                report: report_for_caller(&data),
+            }),
+        );
         if events
             .send((Event::new(&actions::RESPONSE_EVENT, data), depth))
             .await
@@ -256,6 +264,15 @@ async fn run(
             return;
         }
     }
+}
+
+/// What `send_to_client` returns: the event data, token included.
+fn report_for_caller(data: &Value) -> Value {
+    let mut report = data.clone();
+    let status = data["status"].as_str().unwrap_or_default();
+    report["reply_count"] = json!(if status == "no_response" { 0 } else { 1 });
+    report["summary"] = json!([format!("TSA: {status}")]);
+    report
 }
 
 /// A request ready to send, and what the token is checked against.
@@ -291,12 +308,6 @@ async fn hash_file(path: String, hash: &'static pki::Hash) -> Result<Vec<u8>> {
 }
 
 async fn prepare(action: &Value) -> Result<Query> {
-    if let Some(path) = action["response_path"].as_str() {
-        ensure!(
-            !std::path::Path::new(path).exists(),
-            "response_path {path} exists; an existing file is never overwritten"
-        );
-    }
     let hash = pki::hash_by_name(action["hash_algorithm"].as_str().unwrap_or("sha256"))
         .context("hash_algorithm is sha1, sha256, sha384 or sha512")?;
     let digest = if let Some(text) = action["digest"].as_str() {
@@ -350,7 +361,7 @@ async fn prepare(action: &Value) -> Result<Query> {
     })
 }
 
-async fn exchange(s: &Session, query: &Query, action: &Value) -> Result<Value> {
+async fn exchange(s: &Session, query: &Query) -> Result<Value> {
     let mut resp = s
         .http
         .post(&s.url)
@@ -373,29 +384,7 @@ async fn exchange(s: &Session, query: &Query, action: &Value) -> Result<Value> {
         );
         raw.extend_from_slice(&chunk);
     }
-    let mut data = read_response(s, query, &raw)?;
-    if let Some(path) = action["response_path"].as_str() {
-        if data["status"] == "granted" || data["status"] == "granted_with_mods" {
-            let (path, bytes) = (path.to_owned(), raw);
-            let written = path.clone();
-            tokio::task::spawn_blocking(move || {
-                use std::io::Write;
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&path)
-                    .and_then(|mut f| f.write_all(&bytes))
-                    .with_context(|| {
-                        format!(
-                            "writing response_path {path} (an existing file is never overwritten)"
-                        )
-                    })
-            })
-            .await??;
-            data["response_path"] = json!(written);
-        }
-    }
-    Ok(data)
+    read_response(s, query, &raw)
 }
 
 /// The signature algorithm to verify with: CMS signers using RSA often name plain
@@ -530,6 +519,13 @@ fn read_response(s: &Session, query: &Query, raw: &[u8]) -> Result<Value> {
         content.content_type == ID_SIGNED_DATA,
         "the token is not SignedData"
     );
+    // The token itself (a CMS ContentInfo), for whoever keeps or verifies it.
+    let token_pem = pki::pem("CMS", &content.to_der()?);
+    if token_pem.len() <= MAX_TOKEN_PEM {
+        data["token_pem"] = json!(token_pem);
+    } else {
+        data["token_omitted"] = json!(format!("the token is over {} KiB", MAX_TOKEN_PEM / 1024));
+    }
     let signed = SignedData::from_der(&content.content.to_der()?)
         .map_err(|e| anyhow::anyhow!("the token's SignedData does not parse: {e}"))?;
     ensure!(

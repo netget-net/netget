@@ -1,4 +1,4 @@
-//! X.509 plumbing shared by the certificate-infrastructure protocols (OCSP, TSA): a signing
+//! X.509 plumbing shared by the certificate-infrastructure protocols (OCSP, TSA, SCEP): a signing
 //! identity (certificate chain and key), signature verification, digests, and the conversions
 //! between what a handler sees (hex serials, RFC 3339 times, names) and what DER carries.
 //!
@@ -146,6 +146,12 @@ impl Signer {
         let cert =
             Certificate::from_der(cert_der).map_err(|e| anyhow!("generated certificate: {e}"))?;
         Self::new(vec![cert], key)
+    }
+
+    /// A certificate chain (leaf first) and the key of its leaf.
+    pub fn from_chain(chain: Vec<Certificate>, key: KeyPair) -> Result<Self> {
+        ensure!(!chain.is_empty(), "a signer needs a certificate");
+        Self::new(chain, key)
     }
 
     fn new(chain: Vec<Certificate>, key: KeyPair) -> Result<Self> {
@@ -388,18 +394,37 @@ pub fn generalized_time(unix: u64) -> Result<GeneralizedTime> {
         .map_err(|e| anyhow!("time out of range: {e}"))
 }
 
-/// An HTTP client for a PKI endpoint: no redirects, no proxy for a loopback target, and
-/// `ca_file` trusted beside the system roots.
+/// The settings every PKI client starts from: no redirects, and the process's endpoint
+/// short-circuits (`configured_for_endpoint`: no resolver for a literal IP, no proxy for a
+/// loopback target).
+///
+/// A PKI client is built per client session, not per request, and only because its TLS
+/// configuration is its own: `ca_file` trust anchors, or (EST) a TLS client certificate. The
+/// one client built per request is EST's for `simplereenroll`, where the certificate being
+/// renewed must be the TLS client certificate and reqwest fixes the identity at build time.
+pub fn http_client_builder(
+    remote_addr: &str,
+    timeout: Duration,
+    user_agent: &str,
+) -> reqwest::ClientBuilder {
+    crate::llm::ollama_client::configured_for_endpoint(
+        reqwest::Client::builder()
+            .timeout(timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(user_agent),
+        remote_addr,
+    )
+}
+
+/// An HTTP client for a PKI endpoint (`http_client_builder`) with `ca_file` trusted beside the
+/// system roots.
 pub fn http_client(
     remote_addr: &str,
     timeout: Duration,
     user_agent: &str,
     ca_file: Option<&str>,
 ) -> Result<reqwest::Client> {
-    let mut builder = reqwest::Client::builder()
-        .timeout(timeout)
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent(user_agent);
+    let mut builder = http_client_builder(remote_addr, timeout, user_agent);
     if let Some(file) = ca_file {
         let pem = read_pem(file, "ca_file")?;
         for cert in reqwest::Certificate::from_pem_bundle(&pem)
@@ -407,18 +432,6 @@ pub fn http_client(
         {
             builder = builder.add_root_certificate(cert);
         }
-    }
-    let host = remote_addr
-        .rsplit_once(':')
-        .map(|(h, _)| h)
-        .unwrap_or(remote_addr)
-        .trim_matches(['[', ']']);
-    if host == "localhost"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
-    {
-        builder = builder.no_proxy();
     }
     Ok(builder.build()?)
 }

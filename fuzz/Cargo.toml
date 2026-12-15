@@ -596,3 +596,17 @@ path = "fuzz_targets/raw_transport.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "kmip_ttlv"
+path = "fuzz_targets/kmip_ttlv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scep_message"
+path = "fuzz_targets/scep_message.rs"
+test = false
+doc = false
+bench = false

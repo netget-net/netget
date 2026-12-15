@@ -184,6 +184,8 @@ jobs:
           - ntp_packet
           - memcached_command
           - mongodb_wire
+          - kmip_ttlv
+          - scep_message
     env:
       TARGET: ${{ matrix.target }}
     steps:

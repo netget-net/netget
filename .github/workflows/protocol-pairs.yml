@@ -3106,7 +3106,7 @@ jobs:
 
   pki-pairs:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'pki-pairs')
-    name: OCSP, RFC 3161 TSA and EST with OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client and globalsign/est
+    name: OCSP, RFC 3161 TSA, EST, SCEP and KMIP with OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client, globalsign/est, sscep, micromdm/scep and PyKMIP
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -3117,20 +3117,31 @@ jobs:
           go-version: '1.25.x'
           cache: false
       - uses: actions/setup-python@v5
+        id: python311
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: Swatinem/rust-cache@v2
         with:
           key: protocol-pairs-${{ github.job }}
-      - name: Install the independent peers (OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client, globalsign/est) and the fixture compiler
+      - name: Install the independent peers (OpenSSL, GnuTLS, pyca/cryptography, rfc3161-client, globalsign/est, sscep, micromdm/scep, PyKMIP) and the fixture compiler
+        env:
+          # PyKMIP 0.10.0 calls ssl.wrap_socket, which Python 3.12 removed.
+          NETGET_KMIP_BASE_PYTHON: ${{ steps.python311.outputs.python-path }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends protobuf-compiler openssl gnutls-bin
+          sudo apt-get install -y --no-install-recommends protobuf-compiler openssl gnutls-bin cmake libssl-dev pkg-config
           python3 -m pip install --disable-pip-version-check -r tests/server/ocsp/peer-requirements.txt
           python3 tests/server/tsa/install_peers.py "$RUNNER_TEMP/tsa-peers" | tee "$RUNNER_TEMP/tsa-env"
           sed -n 's/^export //p' "$RUNNER_TEMP/tsa-env" >> "$GITHUB_ENV"
           python3 tests/server/est/install_peers.py "$RUNNER_TEMP/est-peers" | tee "$RUNNER_TEMP/est-env"
           sed -n 's/^export //p' "$RUNNER_TEMP/est-env" >> "$GITHUB_ENV"
+          python3 tests/server/scep/install_peers.py "$RUNNER_TEMP/scep-peers" | tee "$RUNNER_TEMP/scep-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/scep-env" >> "$GITHUB_ENV"
+          python3 tests/server/kmip/install_peers.py "$RUNNER_TEMP/kmip-peers" | tee "$RUNNER_TEMP/kmip-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/kmip-env" >> "$GITHUB_ENV"
           openssl version
           ocsptool --version | head -1
       - name: Both roles with mandatory independent peers and bounds
@@ -3143,7 +3154,13 @@ jobs:
             client/tsa:: \
             server::est::e2e_test \
             server::est::protocol_test \
-            server::est::real_client_test; do
+            server::est::real_client_test \
+            client/est::real_server_test \
+            client/est::bounds_test \
+            scep:: \
+            client/scep:: \
+            kmip:: \
+            client/kmip::; do
             case "$filter" in
               client/*) target=client; filter=${filter#client/} ;;
               *) target=server ;;

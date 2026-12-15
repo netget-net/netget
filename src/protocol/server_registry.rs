@@ -350,6 +350,10 @@ impl ServerRegistry {
         self.register(Arc::new(crate::server::est::actions::EstProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(crate::server::kmip::actions::KmipProtocol::new()));
+        self.register(Arc::new(crate::server::scep::actions::ScepProtocol::new()));
+
+        #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::server::fix::actions::FixProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -1819,6 +1823,8 @@ pub(crate) const ALL_KNOWN_PROTOCOLS: &[(&str, &str)] = &[
     ("OCSP", "a native build (not the browser)"),
     ("TSA", "a native build (not the browser)"),
     ("EST", "a native build (not the browser)"),
+    ("KMIP", "a native build (not the browser)"),
+    ("SCEP", "a native build (not the browser)"),
     ("FIX", "a native build (not the browser)"),
     ("ISO8583", "a native build (not the browser)"),
     ("WAMP", "a native build (not the browser)"),

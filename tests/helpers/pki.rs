@@ -282,6 +282,30 @@ impl Ca {
         self.path(&format!("{name}.pem"))
     }
 
+    /// A TLS certificate the CA issued, CN `name`, for localhost, 127.0.0.1 and ::1, with the
+    /// serverAuth or clientAuth extended key usage: `<name>.pem` and `<name>.key` (PKCS#8).
+    pub fn tls_pair(&self, name: &str, server: bool) -> (String, String) {
+        let mut params =
+            CertificateParams::new(vec!["localhost".into(), "127.0.0.1".into(), "::1".into()])
+                .unwrap();
+        params.distinguished_name.push(DnType::CommonName, name);
+        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        params.extended_key_usages = vec![if server {
+            ExtendedKeyUsagePurpose::ServerAuth
+        } else {
+            ExtendedKeyUsagePurpose::ClientAuth
+        }];
+        window(&mut params);
+        let key = KeyPair::generate().unwrap();
+        let cert = params.signed_by(&key, &self.issuer).unwrap();
+        std::fs::write(self.dir.join(format!("{name}.pem")), cert.pem()).unwrap();
+        std::fs::write(self.dir.join(format!("{name}.key")), key.serialize_pem()).unwrap();
+        (
+            self.path(&format!("{name}.pem")),
+            self.path(&format!("{name}.key")),
+        )
+    }
+
     /// A certificate the CA issued for signing on its behalf, as `<name>.pem` (certificate,
     /// then the CA) and `<name>.key`.
     pub fn signer(&self, name: &str, purpose: Purpose) -> (String, String) {
