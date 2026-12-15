@@ -126,7 +126,7 @@ async fn cacerts_answer(body: Vec<u8>) -> Value {
         .await
         .unwrap();
     assert!(
-        matches!(outcome, ClientSendOutcome::Sent { .. }),
+        matches!(outcome, ClientSendOutcome::Probed { .. }),
         "{outcome:?}"
     );
     let owner = AccessLogOwner::Client(cid.as_u32());

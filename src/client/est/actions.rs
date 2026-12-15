@@ -53,11 +53,8 @@ fn label() -> Parameter {
 fn get_cacerts() -> ActionDefinition {
     action(
         "est_get_cacerts",
-        "Fetch the CA certificates (GET /cacerts) and report them, with whether the first one is a trusted certificate (ca_file) or was issued by one",
-        vec![
-            label(),
-            parameter("cacerts_out_path", "string", "File to write the CA certificates to as PEM; an existing file is never overwritten", false),
-        ],
+        "Fetch the CA certificates (GET /cacerts) and report them as PEM, with whether the first one is a trusted certificate (ca_file) or was issued by one",
+        vec![label()],
         json!({"type": "est_get_cacerts"}),
     )
 }
@@ -74,7 +71,7 @@ fn get_csrattrs() -> ActionDefinition {
 fn enroll() -> ActionDefinition {
     action(
         "est_enroll",
-        "Request a new certificate (POST /simpleenroll). NetGet builds and signs the PKCS#10 request with a new key, or with key_path's, and sends the startup username and password as HTTP Basic credentials when there are any. The certificate is kept for est_reenroll.",
+        "Request a new certificate (POST /simpleenroll). NetGet builds and signs the PKCS#10 request with a new key, or with key_path's, and sends the startup username and password as HTTP Basic credentials when there are any. The issued certificate is reported as PEM and kept for est_reenroll; a generated key stays in this client's memory (a deferred request for the same subject is sent again with it) and is returned only to whoever injected the action, never in an event.",
         vec![
             parameter("subject", "string", "The subject to request, RFC 4514, e.g. CN=device-17,O=Example", true),
             parameter("dns_names", "array", "DNS subject alternative names", false),
@@ -82,9 +79,7 @@ fn enroll() -> ActionDefinition {
             parameter("emails", "array", "Email subject alternative names", false),
             parameter("challenge_password", "string", "A challengePassword attribute for the request, when the CA asks for one", false),
             parameter("key_type", "string", "P-256 (default) or P-384, for a generated key", false),
-            parameter("key_path", "string", "PEM file with an unencrypted PKCS#8 key to request for instead of generating one (e.g. to send a deferred request again)", false),
-            parameter("key_out_path", "string", "File to write a generated key to (PEM, mode 0600) when the CA issues or defers; an existing file is never overwritten", false),
-            parameter("cert_out_path", "string", "File to write the issued certificate to (PEM); an existing file is never overwritten", false),
+            parameter("key_path", "string", "PEM file with an unencrypted PKCS#8 key to request for instead of generating one", false),
             label(),
         ],
         json!({"type": "est_enroll", "subject": "CN=device-1", "dns_names": ["device-1.example.test"]}),
@@ -98,7 +93,6 @@ fn reenroll() -> ActionDefinition {
         vec![
             parameter("cert_path", "string", "PEM file with the certificate to renew (with key_path)", false),
             parameter("key_path", "string", "PEM file with that certificate's unencrypted PKCS#8 key", false),
-            parameter("cert_out_path", "string", "File to write the renewed certificate to (PEM); an existing file is never overwritten", false),
             label(),
         ],
         json!({"type": "est_reenroll"}),
@@ -165,13 +159,11 @@ pub static RESPONSE_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         parameter("http_status", "number", "The HTTP status the server answered", false),
         parameter("text", "string", "The server's explanation of a refusal, at most 300 characters", false),
         parameter("retry_after_secs", "number", "Seconds the server asked the client to wait, on pending", false),
-        parameter("ca_certificates", "array", "cacerts: the CA certificates, [{subject, serial (hex), not_after, sha256_fingerprint}]", false),
+        parameter("ca_certificates", "array", "cacerts: the CA certificates, [{subject, serial (hex), not_after, sha256_fingerprint, pem}] (pem_omitted instead of pem for one over 16 KiB)", false),
         parameter("ca_trusted", "boolean", "cacerts: whether the first CA certificate is a ca_file certificate or was issued by one", false),
         parameter("csr_attributes", "array", "csrattrs: [{oid, values}] where values are the object identifiers an attribute lists; an OID on its own has no values", false),
-        parameter("certificate", "object", "simpleenroll, simplereenroll: the issued certificate {subject, serial (hex), not_after, sans, issued_by_ca, matches_key}", false),
-        parameter("cert_out_path", "string", "Where the certificate was written, when the action asked for it", false),
-        parameter("key_out_path", "string", "Where the generated key was written, when the action asked for it", false),
-        parameter("cacerts_out_path", "string", "Where the CA certificates were written, when the action asked for it", false),
+        parameter("certificate", "object", "simpleenroll, simplereenroll: the issued certificate {subject, serial (hex), not_after, sha256_fingerprint, sans, issued_by_ca, matches_key, pem}", false),
+        parameter("key_source", "string", "simpleenroll, simplereenroll: the key requested for: generated, deferred_request (the key of this subject's deferred request), key_path, or certificate (a renewal keeps the certificate's key). The private key itself is never in an event.", false),
         parameter("error", "string", "Why there was no response, when status is no_response", false),
     ])
     .with_actions(actions())
@@ -264,7 +256,7 @@ impl Protocol for EstClientProtocol {
             .build()
     }
     fn example_prompt(&self) -> &'static str {
-        "Enroll CN=device-7 with the EST server at localhost:8443 trusting /tmp/ca.pem, user device password s3cret, and save the certificate to /tmp/device-7.pem"
+        "Enroll CN=device-7 with the EST server at localhost:8443 trusting /tmp/ca.pem, user device password s3cret, and tell me the certificate's serial"
     }
     fn get_startup_examples(&self) -> crate::llm::actions::StartupExamples {
         let llm = json!({"type":"open_client","protocol":"est","remote_addr":"localhost:8443","instruction":"Fetch the CA certificates, then enroll CN=device-1 for device-1.example.test and tell me the serial","startup_params":{"ca_file":"/etc/netget/est-ca.pem","username":"device","password":"s3cret"}});
@@ -307,8 +299,7 @@ impl Client for EstClientProtocol {
         };
         match v["type"].as_str() {
             Some("disconnect") => return Ok(ClientActionResult::Disconnect),
-            Some("est_get_cacerts") => paths(&["cacerts_out_path"])?,
-            Some("est_get_csrattrs") => {}
+            Some("est_get_cacerts") | Some("est_get_csrattrs") => {}
             Some("est_enroll") => {
                 let subject = string("subject")?.unwrap_or_default();
                 crate::client::scep::parse_subject(subject)?;
@@ -347,18 +338,14 @@ impl Client for EstClientProtocol {
                 if let Some(k) = string("key_type")? {
                     ensure!(k == "P-256" || k == "P-384", "key_type is P-256 or P-384");
                 }
-                ensure!(
-                    !(given("key_path") && given("key_out_path")),
-                    "key_out_path writes a generated key; with key_path nothing is generated"
-                );
-                paths(&["key_path", "key_out_path", "cert_out_path"])?;
+                paths(&["key_path"])?;
             }
             Some("est_reenroll") => {
                 ensure!(
                     given("cert_path") == given("key_path"),
                     "cert_path and key_path go together"
                 );
-                paths(&["cert_path", "key_path", "cert_out_path"])?;
+                paths(&["cert_path", "key_path"])?;
             }
             _ => bail!("Unknown EST client action"),
         }

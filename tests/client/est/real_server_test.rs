@@ -3,12 +3,14 @@
 //! `tests/helpers/pki.rs` and its TLS certificate issued by the same CA, so `ca_file` is the
 //! explicit trust anchor. Fails, never skips, without the peer.
 //!
-//! - injected actions: cacerts (read back equal to the CA, written as PEM), csrattrs under the
-//!   mock CA's `csrattrs` label (RFC 7030 §4.5.2's example), enroll with Basic credentials (the
-//!   certificate the client reports is the one `openssl verify` accepts from the file it wrote),
-//!   the mock CA's triggered 403 and 202 under the `triggererrors` label, and reenroll presenting
-//!   the issued certificate as the TLS client certificate;
-//! - the password startup parameter appears in no event and in nothing NetGet printed;
+//! - injected actions: cacerts (the PEM in the event read back equal to the CA), csrattrs under
+//!   the mock CA's `csrattrs` label (RFC 7030 §4.5.2's example), enroll with Basic credentials
+//!   (the event's certificate PEM is one `openssl verify` accepts, and the key returned to the
+//!   caller is its key), the mock CA's triggered 403 and 202 under the `triggererrors` label,
+//!   the deferred request sent again with its own key, and reenroll presenting the issued
+//!   certificate as the TLS client certificate;
+//! - the password startup parameter and the generated private keys appear in no event and in
+//!   nothing NetGet printed;
 //! - a mocked model enrolls on connect and disconnects on the CA's answer: estserver's own log
 //!   shows the model's request;
 //! - a model that always asks again stops after `MAX_FOLLOWUPS`.
@@ -89,11 +91,18 @@ fn quiet() -> Vec<Value> {
         .collect()
 }
 
-fn sent(outcome: ClientSendOutcome) {
-    assert!(
-        matches!(outcome, ClientSendOutcome::Sent { .. }),
-        "{outcome:?}"
-    );
+/// The report an injected action returns to its caller.
+fn sent(outcome: ClientSendOutcome) -> Value {
+    match outcome {
+        ClientSendOutcome::Probed { report, .. } => report,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Write `contents` to `path` and return the path.
+fn file(path: String, contents: &str) -> String {
+    std::fs::write(&path, contents).unwrap();
+    path
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -123,17 +132,13 @@ async fn enrollment_and_renewal_with_estserver() {
     let owner = AccessLogOwner::Client(cid.as_u32());
     let send = |a: Value| state.send_to_client(cid, a, Duration::from_secs(60));
 
-    sent(
-        send(json!({"type": "est_get_cacerts", "cacerts_out_path": path("cacerts.pem")}))
-            .await
-            .unwrap(),
-    );
+    sent(send(json!({"type": "est_get_cacerts"})).await.unwrap());
     sent(
         send(json!({"type": "est_get_csrattrs", "label": "csrattrs"}))
             .await
             .unwrap(),
     );
-    sent(send(json!({"type": "est_enroll", "subject": "CN=netget-1,O=Example", "dns_names": ["netget-1.example.test"], "ip_addresses": ["127.0.0.1"], "cert_out_path": path("netget-1.pem"), "key_out_path": path("netget-1.key")}))
+    let enrolled = sent(send(json!({"type": "est_enroll", "subject": "CN=netget-1,O=Example", "dns_names": ["netget-1.example.test"], "ip_addresses": ["127.0.0.1"]}))
         .await
         .unwrap());
     sent(
@@ -141,7 +146,7 @@ async fn enrollment_and_renewal_with_estserver() {
             .await
             .unwrap(),
     );
-    sent(
+    let deferred_report = sent(
         send(json!({"type": "est_enroll", "subject": "CN=Trigger Error Deferred", "label": "triggererrors"}))
             .await
             .unwrap(),
@@ -158,13 +163,14 @@ async fn enrollment_and_renewal_with_estserver() {
         (Some("cacerts"), Some("success"), Some(true)),
         "{cacerts}"
     );
+    let returned: String = cacerts["ca_certificates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["pem"].as_str().unwrap().to_owned())
+        .collect();
     assert_eq!(
-        x509_cert::Certificate::load_pem_chain(
-            std::fs::read_to_string(path("cacerts.pem"))
-                .unwrap()
-                .as_bytes()
-        )
-        .unwrap(),
+        x509_cert::Certificate::load_pem_chain(returned.as_bytes()).unwrap(),
         x509_cert::Certificate::load_pem_chain(std::fs::read_to_string(&ca).unwrap().as_bytes())
             .unwrap(),
         "the CA, read back"
@@ -210,17 +216,20 @@ async fn enrollment_and_renewal_with_estserver() {
             && sans.contains(&json!({"type": "ip", "value": "127.0.0.1"})),
         "{issued}"
     );
+    assert_eq!(issued["key_source"], "generated", "{issued}");
+    // What the caller got back is the event's data plus the key; the certificate is the one
+    // `openssl verify` accepts and the key is its key.
+    assert_eq!(enrolled["certificate"], issued["certificate"]);
+    let key_pem = enrolled["private_key_pem"].as_str().unwrap().to_owned();
+    assert!(key_pem.contains("BEGIN PRIVATE KEY"), "{enrolled}");
+    let cert_file = file(path("netget-1.pem"), cert["pem"].as_str().unwrap());
+    let key_file = file(path("netget-1.key"), &key_pem);
     let openssl = peer("openssl", "`brew install openssl` / `apt install openssl`");
-    let (ok, verified) = run(
-        &openssl,
-        &s(&["verify", "-CAfile", &ca, &path("netget-1.pem")]),
-        None,
-    )
-    .await;
+    let (ok, verified) = run(&openssl, &s(&["verify", "-CAfile", &ca, &cert_file]), None).await;
     assert!(ok && verified.contains(": OK"), "{verified}");
     let (_, serial) = run(
         &openssl,
-        &s(&["x509", "-in", &path("netget-1.pem"), "-noout", "-serial"]),
+        &s(&["x509", "-in", &cert_file, "-noout", "-serial"]),
         None,
     )
     .await;
@@ -232,11 +241,20 @@ async fn enrollment_and_renewal_with_estserver() {
     assert_eq!(
         printed_serial,
         cert["serial"].as_str().unwrap().trim_start_matches('0'),
-        "the certificate the client reported is the one it wrote"
+        "the PEM is the certificate the client reported"
     );
-    assert!(std::fs::read_to_string(path("netget-1.key"))
-        .unwrap()
-        .contains("BEGIN PRIVATE KEY"));
+    let (_, cert_public) = run(
+        &openssl,
+        &s(&["x509", "-in", &cert_file, "-noout", "-pubkey"]),
+        None,
+    )
+    .await;
+    let (_, key_public) = run(&openssl, &s(&["pkey", "-in", &key_file, "-pubout"]), None).await;
+    assert!(cert_public.contains("BEGIN PUBLIC KEY"), "{cert_public}");
+    assert_eq!(
+        cert_public, key_public,
+        "the returned key is the certificate's"
+    );
 
     let forbidden = &r[3].request;
     assert_eq!(
@@ -264,16 +282,37 @@ async fn enrollment_and_renewal_with_estserver() {
         (Some("pending"), Some(202), Some(600)),
         "{deferred}"
     );
+    let deferred_key = deferred_report["private_key_pem"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(deferred_key, key_pem);
     assert_eq!(answered(&est.server, "simpleenroll"), 1);
 
-    // Re-enroll the certificate just issued, presenting it as the TLS client certificate:
-    // estserver refuses a renewal without one, and one whose names differ from the request.
-    sent(
-        send(json!({"type": "est_reenroll", "cert_out_path": path("renewed.pem")}))
+    // The deferred request goes again with the key it was made with, kept in the session.
+    let again = sent(
+        send(json!({"type": "est_enroll", "subject": "CN=Trigger Error Deferred", "label": "triggererrors"}))
             .await
             .unwrap(),
     );
-    let renewed = &logs(&state, owner, "est_response", 6).await[5].request;
+    assert_eq!(
+        (again["status"].as_str(), again["key_source"].as_str()),
+        (Some("pending"), Some("deferred_request")),
+        "{again}"
+    );
+    assert_eq!(
+        again["private_key_pem"].as_str(),
+        Some(deferred_key.as_str())
+    );
+
+    // Re-enroll the certificate just issued, presenting it as the TLS client certificate:
+    // estserver refuses a renewal without one, and one whose names differ from the request.
+    let renewal = sent(send(json!({"type": "est_reenroll"})).await.unwrap());
+    assert!(
+        renewal["private_key_pem"].is_null(),
+        "a renewal keeps its key"
+    );
+    let renewed = &logs(&state, owner, "est_response", 7).await[6].request;
     assert_eq!(
         (renewed["operation"].as_str(), renewed["status"].as_str()),
         (Some("simplereenroll"), Some("issued")),
@@ -282,45 +321,54 @@ async fn enrollment_and_renewal_with_estserver() {
     assert_eq!(renewed["certificate"]["subject"], cert["subject"]);
     assert_eq!(renewed["certificate"]["sans"], cert["sans"]);
     assert_ne!(renewed["certificate"]["serial"], cert["serial"]);
+    assert_eq!(renewed["key_source"], "certificate", "{renewed}");
     assert_eq!(answered(&est.server, "simplereenroll"), 1);
+    let renewed_file = file(
+        path("renewed.pem"),
+        renewed["certificate"]["pem"].as_str().unwrap(),
+    );
     let (ok, verified) = run(
         &openssl,
-        &s(&["verify", "-CAfile", &ca, &path("renewed.pem")]),
+        &s(&["verify", "-CAfile", &ca, &renewed_file]),
         None,
     )
     .await;
     assert!(ok && verified.contains(": OK"), "{verified}");
 
-    // A file the client would write is never overwritten: refused before anything is sent.
-    match send(json!({"type": "est_enroll", "subject": "CN=netget-3", "cert_out_path": path("netget-1.pem")}))
-        .await
-        .unwrap()
-    {
-        ClientSendOutcome::Rejected { error } => {
-            assert!(error.contains("never overwritten"), "{error}")
-        }
-        other => panic!("{other:?}"),
-    }
-    assert_eq!(answered(&est.server, "simpleenroll"), 1);
-
-    // The Basic password reached estserver with every enrollment and nothing NetGet recorded or
-    // printed carries it.
+    // The Basic password reached estserver with every enrollment, and the generated keys
+    // reached the caller; nothing NetGet recorded or printed carries any of them. A key's
+    // base64 body is what is searched for, so no other rendering of it slips through.
     state.remove_client(cid).await;
-    for entry in state.list_access_logs_for(Some(owner), None).await {
-        let text = serde_json::to_string(&entry).unwrap();
-        assert!(
-            !text.contains(PASSWORD),
-            "an event carries the secret: {text}"
-        );
-    }
+    let key_body =
+        |pem: &str| -> String { pem.lines().filter(|l| !l.starts_with("-----")).collect() };
+    let secrets = [
+        ("the password", PASSWORD.to_owned()),
+        ("the issued certificate's key", key_body(&key_pem)),
+        ("the deferred request's key", key_body(&deferred_key)),
+    ];
     let lines = printed.lock().unwrap().clone();
     assert!(!lines.is_empty());
-    for line in &lines {
-        assert!(
-            !line.contains(PASSWORD),
-            "NetGet printed the secret: {line}"
-        );
+    let entries = state.list_access_logs_for(Some(owner), None).await;
+    assert!(entries.len() >= 8);
+    for (what, secret) in &secrets {
+        assert!(secret.len() > 12);
+        for entry in &entries {
+            let text = serde_json::to_string(&entry).unwrap().replace("\\n", "");
+            assert!(
+                !text.contains(secret.as_str()),
+                "an event carries {what}: {text}"
+            );
+        }
+        for line in &lines {
+            assert!(
+                !line.replace('\n', "").contains(secret.as_str()),
+                "NetGet printed {what}: {line}"
+            );
+        }
     }
+    // Control: the same search finds the key in what the caller got back.
+    let report = serde_json::to_string(&enrolled).unwrap().replace("\\n", "");
+    assert!(report.contains(secrets[1].1.as_str()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -328,11 +376,10 @@ async fn the_model_enrolls_and_disconnects() {
     let est = start().await;
     let ca = est.ca.path("ca.pem");
     let out = tempfile::tempdir().unwrap();
-    let issued_path = out.path().join("model-1.pem").display().to_string();
     let mock = MockOllamaServer::start(
         MockLlmBuilder::new()
             .on_event("est_connected")
-            .respond_with_actions(json!([{"type": "est_enroll", "subject": "CN=model-1", "cert_out_path": issued_path}]))
+            .respond_with_actions(json!([{"type": "est_enroll", "subject": "CN=model-1"}]))
             .expect_calls(1)
             .and()
             .on_event("est_response")
@@ -369,8 +416,13 @@ async fn the_model_enrolls_and_disconnects() {
     })
     .await
     .expect("the model's disconnect ended the client");
-    // estserver answered the model's request, and what it issued is for the model's subject.
+    // estserver answered the model's request, and what it issued (the PEM the event carried)
+    // is for the model's subject.
     assert_eq!(answered(&est.server, "simpleenroll"), 1);
+    let owner = AccessLogOwner::Client(cid.as_u32());
+    let issued = &logs(&state, owner, "est_response", 1).await[0].request;
+    let issued_path = out.path().join("model-1.pem").display().to_string();
+    std::fs::write(&issued_path, issued["certificate"]["pem"].as_str().unwrap()).unwrap();
     let openssl = peer("openssl", "`brew install openssl` / `apt install openssl`");
     let (_, subject) = run(
         &openssl,

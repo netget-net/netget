@@ -12,11 +12,14 @@ The mock CA's own test hooks are the refusals: under the label `triggererrors` t
 accepts any Basic credentials (it checks them only for `/healthcheck`). Its log line per
 request (`"URI": …, "Status": "200"`) is the server-side evidence.
 
-- `real_server_test.rs` — injected actions: cacerts read back equal to the CA, csrattrs,
-  enroll (the issued file passes `openssl verify`, its serial is the reported one), 403, 202,
-  reenroll with the issued certificate as TLS client certificate (estserver refuses a renewal
-  without one or with different names), an existing output file refused before sending; the
-  Basic password in no event and no printed line. A mocked model (two calls) enrolls and
+- `real_server_test.rs` — injected actions, each returning a `Probed` report: cacerts (the
+  event's PEM read back equal to the CA), csrattrs, enroll (the event's certificate PEM passes
+  `openssl verify`, its serial is the reported one, and the `private_key_pem` returned to the
+  caller is its key by `openssl pkey -pubout`), 403, 202, the 202 sent again with the key kept
+  in the session (`key_source: deferred_request`, the same key returned), reenroll with the
+  issued certificate as TLS client certificate (estserver refuses a renewal without one or with
+  different names). The Basic password and both generated keys are in no access-log entry and
+  no printed line; the same search finds the key in the caller's report (the control). A mocked model (two calls) enrolls and
   disconnects, shown by estserver's log; a model that always asks again stops at
   `MAX_FOLLOWUPS`.
 - `bounds_test.rs` — a test-written TLS server answering a fixed body: `MAX_RESPONSE` from both

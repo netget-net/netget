@@ -53,7 +53,6 @@ fn timestamp() -> ActionDefinition {
             parameter("nonce", "boolean", "Send a fresh nonce and check that the token carries it (default true)", false),
             parameter("cert_req", "boolean", "Ask for the TSA certificate inside the token (default true); without it the signature can only be checked against trust_cert_path when that is the TSA's own certificate", false),
             parameter("policy", "string", "Dotted object identifier of the policy to ask for; the TSA's default when omitted", false),
-            parameter("response_path", "string", "Path to write the TSA's DER response to when a token was granted (what `openssl ts -verify -in` reads); an existing file is never overwritten", false),
         ],
         json!({"type": "tsa_timestamp", "text": "the quick brown fox"}),
     )
@@ -110,7 +109,8 @@ pub static RESPONSE_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         parameter("tsa", "string", "Subject of the certificate that signed the token", false),
         parameter("accuracy_secs", "number", "The accuracy the token states, in seconds", false),
         parameter("certificates", "number", "How many certificates the token carries", false),
-        parameter("response_path", "string", "Where the response was written, when the action asked for it", false),
+        parameter("token_pem", "string", "The time-stamp token itself, a CMS ContentInfo as PEM (label CMS), when one was granted and its PEM is at most 32 KiB", false),
+        parameter("token_omitted", "string", "Why token_pem is absent from a granted answer (the token is over 32 KiB)", false),
         parameter("error", "string", "Why there was no response, when status is no_response", false),
     ])
     .with_actions(actions())
@@ -170,7 +170,7 @@ impl Protocol for TsaClientProtocol {
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("reqwest; RFC 3161 TimeStampReq/TimeStampResp as RustCrypto der types, the token's SignedData through the cms crate; signature over the signed attributes, message digest, digest and nonce checked with ring")
             .llm_control("What to time-stamp, and what to do with the token or the rejection")
-            .e2e_testing("tests/client/tsa: OpenSSL's `openssl ts -reply` behind a test-written HTTP shim (the time-stamping is OpenSSL's; the HTTP transport is the test's) grants and rejects; `openssl ts -verify` accepts the response this client saved; a model-driven follow-up counted in the shim's log")
+            .e2e_testing("tests/client/tsa: OpenSSL's `openssl ts -reply` behind a test-written HTTP shim (the time-stamping is OpenSSL's; the HTTP transport is the test's) grants and rejects; `openssl ts -verify -token_in` accepts the token this client returned; a model-driven follow-up counted in the shim's log")
             .notes("Experimental: no TSA server that can be started locally speaks HTTP by itself, so the peer's transport is a shim. The signer's certificate chain is one level (the trusted certificate or its direct issue); validity periods, revocation and the ESS signing-certificate attribute are not checked.")
             .max_inbound_bytes(super::MAX_RESPONSE)
             .history(HistoryMode::Last(SESSION_HISTORY_ENTRIES))
@@ -178,7 +178,7 @@ impl Protocol for TsaClientProtocol {
             .build()
     }
     fn example_prompt(&self) -> &'static str {
-        "Get a time-stamp for /tmp/contract.pdf from the TSA at localhost:3180 and save the response to /tmp/contract.tsr"
+        "Get a time-stamp for /tmp/contract.pdf from the TSA at localhost:3180 and tell me the time it asserts"
     }
     fn get_startup_examples(&self) -> crate::llm::actions::StartupExamples {
         let llm = json!({"type":"open_client","protocol":"tsa","remote_addr":"localhost:3180","instruction":"Time-stamp the text 'release 1.2.3' and tell me the time the token asserts","startup_params":{"trust_cert_path":"/etc/ssl/example-ca.pem"}});
@@ -220,14 +220,7 @@ impl Client for TsaClientProtocol {
                         == 1,
                     "give exactly one of digest, text or file_path"
                 );
-                for key in [
-                    "digest",
-                    "text",
-                    "file_path",
-                    "hash_algorithm",
-                    "policy",
-                    "response_path",
-                ] {
+                for key in ["digest", "text", "file_path", "hash_algorithm", "policy"] {
                     if given(key) {
                         ensure!(v[key].is_string(), "{key} is a string");
                     }
@@ -249,16 +242,14 @@ impl Client for TsaClientProtocol {
                         "hash_algorithm is sha256, sha384, sha512 or sha1"
                     );
                 }
-                for key in ["file_path", "response_path"] {
-                    if given(key) {
-                        let p = v[key].as_str().unwrap_or_default();
-                        ensure!(
-                            !p.is_empty()
-                                && p.len() <= 1024
-                                && !crate::utils::sanitize::has_controls(p),
-                            "{key} is a path"
-                        );
-                    }
+                if given("file_path") {
+                    let p = v["file_path"].as_str().unwrap_or_default();
+                    ensure!(
+                        !p.is_empty()
+                            && p.len() <= 1024
+                            && !crate::utils::sanitize::has_controls(p),
+                        "file_path is a path"
+                    );
                 }
                 if given("policy") {
                     crate::server::tsa::actions::parse_policy(

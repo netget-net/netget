@@ -4,10 +4,11 @@
 //!
 //! - injected actions: GetCACaps, GetCACert (trusted against the depot's CA), PKCSReq with the
 //!   startup parameter's challenge password (the certificate the client reports is the one the
-//!   depot holds, and `openssl verify` accepts the file the client wrote), a wrong challenge
-//!   refused, and a RenewalReq signed with the issued certificate (a second depot entry);
-//! - the challenge password startup parameter reaches the server and appears in no event and in
-//!   nothing NetGet printed;
+//!   depot holds, `openssl verify` accepts the event's PEM, and the key returned to the caller
+//!   is its key), a wrong challenge refused, and a RenewalReq for the certificate the session
+//!   kept, signed with it (a second depot entry);
+//! - the challenge password startup parameter reaches the server, and it and the generated key
+//!   appear in no event and in nothing NetGet printed;
 //! - a mocked model enrolls on connect and disconnects on the CA's answer: the depot shows the
 //!   model's request;
 //! - a model that always asks again stops after `MAX_FOLLOWUPS`.
@@ -81,11 +82,12 @@ fn quiet() -> Vec<Value> {
         .collect()
 }
 
-fn sent(outcome: ClientSendOutcome) {
-    assert!(
-        matches!(outcome, ClientSendOutcome::Sent { .. }),
-        "{outcome:?}"
-    );
+/// The report an injected action returns to its caller.
+fn sent(outcome: ClientSendOutcome) -> Value {
+    match outcome {
+        ClientSendOutcome::Probed { report, .. } => report,
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -117,7 +119,7 @@ async fn enrollment_and_renewal_with_scepserver() {
 
     sent(send(json!({"type": "scep_get_ca_caps"})).await.unwrap());
     sent(send(json!({"type": "scep_get_ca_cert"})).await.unwrap());
-    sent(send(json!({"type": "scep_enroll", "subject": "CN=netget-1,O=Example", "dns_names": ["netget-1.example.test"], "cert_out_path": path("netget-1.pem"), "key_out_path": path("netget-1.key")}))
+    let enrolled = sent(send(json!({"type": "scep_enroll", "subject": "CN=netget-1,O=Example", "dns_names": ["netget-1.example.test"]}))
         .await
         .unwrap());
     sent(
@@ -192,16 +194,39 @@ async fn enrollment_and_renewal_with_scepserver() {
         vec![("netget-1".to_owned(), serial.clone())]
     );
     let peer_openssl = peer("openssl", "`brew install openssl` / `apt install openssl`");
+    // The caller got the event's data plus the generated key: the certificate PEM is one
+    // `openssl verify` accepts and the key is its key.
+    assert_eq!(enrolled["certificate"], issued["certificate"]);
+    let key_pem = enrolled["private_key_pem"].as_str().unwrap().to_owned();
+    assert!(key_pem.contains("BEGIN PRIVATE KEY"), "{enrolled}");
+    let cert_file = path("netget-1.pem");
+    std::fs::write(&cert_file, cert["pem"].as_str().unwrap()).unwrap();
+    let key_file = path("netget-1.key");
+    std::fs::write(&key_file, &key_pem).unwrap();
     let (ok, verified) = run(
         &peer_openssl,
-        &s(&["verify", "-CAfile", &ca, &path("netget-1.pem")]),
+        &s(&["verify", "-CAfile", &ca, &cert_file]),
         None,
     )
     .await;
     assert!(ok && verified.contains(": OK"), "{verified}");
-    assert!(std::fs::read_to_string(path("netget-1.key"))
-        .unwrap()
-        .contains("BEGIN PRIVATE KEY"));
+    let (_, cert_public) = run(
+        &peer_openssl,
+        &s(&["x509", "-in", &cert_file, "-noout", "-pubkey"]),
+        None,
+    )
+    .await;
+    let (_, key_public) = run(
+        &peer_openssl,
+        &s(&["pkey", "-in", &key_file, "-pubout"]),
+        None,
+    )
+    .await;
+    assert!(cert_public.contains("BEGIN PUBLIC KEY"), "{cert_public}");
+    assert_eq!(
+        cert_public, key_public,
+        "the returned key is the certificate's"
+    );
 
     let refused = &r[3].request;
     assert_eq!(
@@ -214,10 +239,14 @@ async fn enrollment_and_renewal_with_scepserver() {
         "{refused}"
     );
 
-    // RenewalReq signed with the issued certificate: a second certificate in the depot.
-    sent(send(json!({"type": "scep_enroll", "subject": "CN=netget-1,O=Example", "key_path": path("netget-1.key"), "renew_cert_path": path("netget-1.pem"), "cert_out_path": path("renewed.pem")}))
-        .await
-        .unwrap());
+    // RenewalReq for the certificate the session kept, signed with it: a second certificate in
+    // the depot, for the same key (none is generated, so none is returned).
+    let renewal = sent(
+        send(json!({"type": "scep_enroll", "subject": "CN=netget-1,O=Example", "renew": true}))
+            .await
+            .unwrap(),
+    );
+    assert!(renewal["private_key_pem"].is_null(), "{renewal}");
     let renewed = &logs(&state, owner, "scep_response", 5).await[4].request;
     assert_eq!(
         (renewed["operation"].as_str(), renewed["status"].as_str()),
@@ -231,32 +260,38 @@ async fn enrollment_and_renewal_with_scepserver() {
         .any(|(cn, s)| cn == "netget-1" && *s == renewed["certificate"]["serial"]));
     assert_ne!(renewed["certificate"]["serial"], json!(serial));
 
-    // A file the client would write is never overwritten: refused before anything is sent.
-    match send(json!({"type": "scep_enroll", "subject": "CN=netget-3", "cert_out_path": path("netget-1.pem")}))
-        .await
-        .unwrap()
-    {
-        ClientSendOutcome::Rejected { error } => assert!(error.contains("never overwritten"), "{error}"),
-        other => panic!("{other:?}"),
-    }
-    assert_eq!(depot(&server).len(), 2);
-
-    // The challenge password reached scepserver (it issued) and nothing NetGet recorded or
-    // printed carries it.
+    // The challenge password reached scepserver (it issued) and the generated key reached the
+    // caller; nothing NetGet recorded or printed carries either. A key's base64 body is what is
+    // searched for, line breaks removed on both sides.
     state.remove_client(cid).await;
-    for entry in state.list_access_logs_for(Some(owner), None).await {
+    let key_body: String = key_pem
+        .lines()
+        .filter(|l| !l.starts_with("-----"))
+        .collect();
+    let entries = state.list_access_logs_for(Some(owner), None).await;
+    assert!(entries.len() >= 5);
+    for entry in &entries {
         let text = serde_json::to_string(&entry).unwrap();
         assert!(
             !text.contains(CHALLENGE),
             "an event carries the secret: {text}"
         );
+        assert!(
+            !text.replace("\\n", "").contains(&key_body),
+            "an event carries the private key: {text}"
+        );
     }
+    // Control: the same search finds the key in what the caller got back.
+    assert!(serde_json::to_string(&enrolled)
+        .unwrap()
+        .replace("\\n", "")
+        .contains(&key_body));
     let lines = printed.lock().unwrap().clone();
     assert!(!lines.is_empty());
     for line in &lines {
         assert!(
-            !line.contains(CHALLENGE),
-            "NetGet printed the secret: {line}"
+            !line.contains(CHALLENGE) && !line.replace('\n', "").contains(&key_body),
+            "NetGet printed a secret: {line}"
         );
     }
 }

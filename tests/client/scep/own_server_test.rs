@@ -1,6 +1,7 @@
 //! NetGet's SCEP client against NetGet's own SCEP server, for what micromdm's scepserver does
 //! not implement (CertPoll, GetCert): a request left pending and polled, a certificate fetched
-//! by serial number and an unknown one refused. Not evidence for a rating — both ends are
+//! by serial number and an unknown one refused; the generated key handed to the caller with the
+//! poll that collects the certificate, not with the pending answer. Not evidence for a rating — both ends are
 //! NetGet's message code — but the client's handling of those answers.
 use crate::helpers::pki::*;
 use netget::state::{client_handles::ClientSendOutcome, AccessLogOwner};
@@ -26,11 +27,12 @@ fn quiet() -> Vec<Value> {
         .collect()
 }
 
-fn sent(outcome: ClientSendOutcome) {
-    assert!(
-        matches!(outcome, ClientSendOutcome::Sent { .. }),
-        "{outcome:?}"
-    );
+/// The report an injected action returns to its caller.
+fn sent(outcome: ClientSendOutcome) -> Value {
+    match outcome {
+        ClientSendOutcome::Probed { report, .. } => report,
+        other => panic!("{other:?}"),
+    }
 }
 
 fn days(e: &Value) -> i64 {
@@ -60,13 +62,13 @@ async fn pending_polled_and_fetched() {
         .unwrap();
     let owner = AccessLogOwner::Client(cid.as_u32());
     let send = |a: Value| state.send_to_client(cid, a, Duration::from_secs(60));
-    let path = |n: &str| dir.path().join(n).display().to_string();
 
-    sent(
+    let held = sent(
         send(json!({"type": "scep_enroll", "subject": "CN=hold-1", "cipher": "des-ede3-cbc"}))
             .await
             .unwrap(),
     );
+    assert!(held["private_key_pem"].is_null(), "{held}");
     let pending = logs(&state, owner, "scep_response", 1).await[0]
         .request
         .clone();
@@ -82,10 +84,16 @@ async fn pending_polled_and_fetched() {
     );
     let id = pending["transaction_id"].as_str().unwrap().to_owned();
 
-    sent(
+    let collected = sent(
         send(json!({"type": "scep_poll", "transaction_id": id}))
             .await
             .unwrap(),
+    );
+    assert!(
+        collected["private_key_pem"]
+            .as_str()
+            .is_some_and(|k| k.contains("BEGIN PRIVATE KEY")),
+        "{collected}"
     );
     let polled = logs(&state, owner, "scep_response", 2).await[1]
         .request
@@ -108,9 +116,11 @@ async fn pending_polled_and_fetched() {
         other => panic!("{other:?}"),
     }
 
-    sent(send(json!({"type": "scep_enroll", "subject": "CN=fetch-1", "cert_out_path": path("fetch-1.pem")}))
-        .await
-        .unwrap());
+    sent(
+        send(json!({"type": "scep_enroll", "subject": "CN=fetch-1"}))
+            .await
+            .unwrap(),
+    );
     let enrolled = logs(&state, owner, "scep_response", 3).await[2]
         .request
         .clone();
@@ -120,7 +130,11 @@ async fn pending_polled_and_fetched() {
         .as_str()
         .unwrap()
         .to_owned();
-    std::fs::copy(path("fetch-1.pem"), issued.join(format!("{serial}.pem"))).unwrap();
+    std::fs::write(
+        issued.join(format!("{serial}.pem")),
+        enrolled["certificate"]["pem"].as_str().unwrap(),
+    )
+    .unwrap();
 
     sent(
         send(json!({"type": "scep_get_cert", "serial": serial}))

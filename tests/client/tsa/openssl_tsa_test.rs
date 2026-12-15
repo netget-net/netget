@@ -4,8 +4,8 @@
 //! Time-Stamp Protocol independent and its HTTP transport the test's own, which is why the
 //! client is rated Experimental. Fails, never skips, without `openssl` and `python3`.
 //!
-//! - injected requests: a grant whose saved response `openssl ts -verify` accepts, the token's
-//!   fields, rejections for an unsupported digest and policy, and how trust is judged with and
+//! - injected requests: a grant whose token (returned to the caller and in the event, never
+//!   written by NetGet) `openssl ts -verify` accepts, the token's fields, rejections for an unsupported digest and policy, and how trust is judged with and
 //!   without the certificate in the token;
 //! - a mocked model reacts to OpenSSL's rejection by asking again with another digest: the
 //!   authority's own reading of the two requests shows them in order;
@@ -127,11 +127,21 @@ fn quiet() -> Vec<Value> {
         .collect()
 }
 
-fn sent(outcome: ClientSendOutcome) {
-    assert!(
-        matches!(outcome, ClientSendOutcome::Sent { .. }),
-        "{outcome:?}"
-    );
+/// The report an injected request returns.
+fn sent(outcome: ClientSendOutcome) -> Value {
+    match outcome {
+        ClientSendOutcome::Probed { report, .. } => report,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The DER inside a PEM block.
+fn pem_der(pem: &str) -> Vec<u8> {
+    use base64::Engine;
+    let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+    base64::engine::general_purpose::STANDARD
+        .decode(body)
+        .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -150,11 +160,13 @@ async fn tokens_and_rejections_from_openssls_authority() {
     .unwrap();
     let owner = AccessLogOwner::Client(cid.as_u32());
     let send = |a: Value| state.send_to_client(cid, a, Duration::from_secs(30));
-    let saved = f.ca.path("saved.tsr");
+    let saved = f.ca.path("saved.tst");
 
-    sent(send(json!({"type": "tsa_timestamp", "text": "what is being time-stamped", "response_path": saved}))
-        .await
-        .unwrap());
+    let returned = sent(
+        send(json!({"type": "tsa_timestamp", "text": "what is being time-stamped"}))
+            .await
+            .unwrap(),
+    );
     let sha1 =
         hex::encode(ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, b"old").as_ref());
     sent(
@@ -206,8 +218,13 @@ async fn tokens_and_rejections_from_openssls_authority() {
             < 120,
         "{granted}"
     );
-    // The response the client saved is one OpenSSL verifies against the same text.
-    assert_eq!(granted["response_path"], saved);
+    // The token the caller got back is the event's, and OpenSSL verifies it against the same
+    // text.
+    let token = granted["token_pem"].as_str().unwrap();
+    assert!(token.starts_with("-----BEGIN CMS-----"), "{granted}");
+    assert_eq!(returned["token_pem"], granted["token_pem"]);
+    assert_eq!(returned["status"], "granted");
+    std::fs::write(&saved, pem_der(token)).unwrap();
     let data = f.ca.path("data.txt");
     std::fs::write(&data, "what is being time-stamped").unwrap();
     let openssl = peer("openssl", "`brew install openssl` / `apt install openssl`");
@@ -216,6 +233,7 @@ async fn tokens_and_rejections_from_openssls_authority() {
         &s(&[
             "ts",
             "-verify",
+            "-token_in",
             "-in",
             &saved,
             "-data",
@@ -238,7 +256,10 @@ async fn tokens_and_rejections_from_openssls_authority() {
         bad_alg["status_text"], "Message digest algorithm is not supported.",
         "OpenSSL's own words"
     );
-    assert!(bad_alg["time"].is_null(), "{bad_alg}");
+    assert!(
+        bad_alg["time"].is_null() && bad_alg["token_pem"].is_null(),
+        "{bad_alg}"
+    );
     assert_eq!(r[2].request["failures"], json!(["unaccepted_policy"]));
 
     // No certificate in the token and only the CA to go by: the signer cannot be identified.
@@ -279,18 +300,6 @@ async fn tokens_and_rejections_from_openssls_authority() {
         .log()
         .contains("=== request (application/timestamp-query)"));
 
-    // A response is never written over an existing file: the action is refused before
-    // anything is sent.
-    let again = send(json!({"type": "tsa_timestamp", "text": "again", "response_path": saved}))
-        .await
-        .unwrap();
-    match again {
-        ClientSendOutcome::Rejected { error } => {
-            assert!(error.contains("never overwritten"), "{error}")
-        }
-        other => panic!("{other:?}"),
-    }
-    assert_eq!(requests(&f.server).len(), 4, "nothing was sent for it");
     state.remove_client(cid).await;
 
     // Trusting the TSA's own certificate identifies the signer of a token without certificates;

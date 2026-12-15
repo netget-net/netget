@@ -42,6 +42,10 @@ pub const MAX_FOLLOWUPS: usize = 4;
 pub const MAX_CSR_ATTRIBUTES: usize = 64;
 /// The longest Retry-After honoured in a report, in seconds.
 const MAX_RETRY_AFTER: u64 = 7 * 86_400;
+/// The longest certificate PEM an event or result carries; a longer one is summarised without it.
+pub const MAX_CERT_PEM: usize = 16 * 1024;
+/// How many deferred enrollments keep their generated key for the retry.
+pub const MAX_PENDING: usize = 16;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const ID_SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.17");
 const ID_CHALLENGE_PASSWORD: ObjectIdentifier =
@@ -67,6 +71,9 @@ struct Session {
     cacerts: Vec<Certificate>,
     /// The certificate this client enrolled last, for est_reenroll.
     last: Option<Enrolled>,
+    /// Deferred (HTTP 202) enrollments: the subject and the key their retry must request for,
+    /// at most `MAX_PENDING`, oldest dropped first. In memory only; gone when the client stops.
+    pending: Vec<(String, String)>,
 }
 
 fn read_text(path: &str, what: &str) -> Result<String> {
@@ -75,48 +82,15 @@ fn read_text(path: &str, what: &str) -> Result<String> {
     std::fs::read_to_string(path).with_context(|| format!("reading {what} {path}"))
 }
 
-fn write_new(path: &str, contents: &[u8], private: bool) -> Result<()> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    if private {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    #[cfg(not(unix))]
-    let _ = private;
-    options
-        .open(path)
-        .and_then(|mut f| f.write_all(contents))
-        .with_context(|| format!("writing {path} (an existing file is never overwritten)"))
-}
-
-fn is_loopback(remote: &str) -> bool {
-    let host = remote
-        .rsplit_once(':')
-        .map(|(h, _)| h)
-        .unwrap_or(remote)
-        .trim_matches(['[', ']']);
-    host == "localhost"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
-}
-
-/// An HTTPS client: rustls, `roots` trusted beside the system roots, no redirects, no proxy for
-/// a loopback server, and `identity` (certificate chain and key, PEM) as the TLS client
-/// certificate when given.
+/// An HTTPS client (`pki::http_client_builder`) over rustls, `roots` trusted beside the system
+/// roots, and `identity` (certificate chain and key, PEM) as the TLS client certificate when
+/// given.
 fn http_client(
     remote: &str,
     roots: &[Certificate],
     identity: Option<&str>,
 ) -> Result<reqwest::Client> {
-    let mut builder = reqwest::Client::builder()
-        .use_rustls_tls()
-        .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent("netget-est");
+    let mut builder = pki::http_client_builder(remote, TIMEOUT, "netget-est").use_rustls_tls();
     for root in roots {
         builder = builder.add_root_certificate(reqwest::Certificate::from_der(&root.to_der()?)?);
     }
@@ -125,9 +99,6 @@ fn http_client(
             reqwest::Identity::from_pem(pem.as_bytes())
                 .context("the client certificate and key do not form a TLS identity")?,
         );
-    }
-    if is_loopback(remote) {
-        builder = builder.no_proxy();
     }
     Ok(builder.build()?)
 }
@@ -218,6 +189,7 @@ pub async fn connect(ctx: ConnectContext) -> Result<SocketAddr> {
         credentials,
         cacerts: Vec::new(),
         last: None,
+        pending: Vec::new(),
     };
     let server = session.base(None);
     ctx.state
@@ -352,7 +324,7 @@ async fn run(
         let operation = operation_name(&action);
         // An operation that cannot be built is the action's fault; one that was sent always
         // ends in an event, so a server that is down or answers nonsense is not silence.
-        let (mut data, sent) = match perform(&mut s, &action).await {
+        let (mut data, sent, key_pem) = match perform(&mut s, &action).await {
             Err(Failure::Unsent(e)) => {
                 Log::new(Some(&ctx.status_tx)).warn(format!("EST {operation} not sent: {e:#}"));
                 reply(
@@ -376,6 +348,7 @@ async fn run(
                         ),
                     }),
                     sent,
+                    None,
                 )
             }
             Ok(v) => v,
@@ -397,7 +370,9 @@ async fn run(
                 )
                 .await;
         }
-        reply(command, Ok(ClientSendOutcome::Sent { bytes_sent: sent }));
+        // A key generated for a model's request stays in the session (est_reenroll, a
+        // deferred retry); only a caller who injected the request receives it.
+        reply(command, Ok(result_for_caller(&data, sent, key_pem)));
         if events
             .send((Event::new(&actions::RESPONSE_EVENT, data), depth))
             .await
@@ -405,6 +380,26 @@ async fn run(
         {
             return;
         }
+    }
+}
+
+/// What `send_to_client` returns: the event data, plus a key NetGet generated for the request.
+/// The key goes to the caller only: the event (what the model, the access log and the status
+/// line see) never carries it.
+fn result_for_caller(data: &Value, sent: usize, key_pem: Option<String>) -> ClientSendOutcome {
+    let mut report = data.clone();
+    let status = data["status"].as_str().unwrap_or_default();
+    report["reply_count"] = json!(if status == "no_response" { 0 } else { 1 });
+    report["summary"] = json!([format!(
+        "EST {}: {status}",
+        data["operation"].as_str().unwrap_or_default()
+    )]);
+    if let Some(key) = key_pem {
+        report["private_key_pem"] = json!(key);
+    }
+    ClientSendOutcome::Probed {
+        bytes_sent: sent,
+        report,
     }
 }
 
@@ -500,9 +495,11 @@ fn refusal(answer: &Answer) -> Value {
     data
 }
 
+/// A certificate as events report it, its PEM included up to `MAX_CERT_PEM`.
 fn certificate_summary(cert: &Certificate) -> Value {
     let tbs = &cert.tbs_certificate;
-    json!({
+    let pem = certificate_pem(cert);
+    let mut summary = json!({
         "subject": crate::utils::sanitize::line_field(&tbs.subject.to_string()),
         "serial": pki::serial_hex(tbs.serial_number.as_bytes()),
         "not_after": pki::rfc3339(tbs.validity.not_after.to_unix_duration().as_secs()),
@@ -510,7 +507,13 @@ fn certificate_summary(cert: &Certificate) -> Value {
             .to_der()
             .map(|d| hex::encode(pki::hash_by_name("sha256").map(|h| h.digest(&d)).unwrap_or_default()))
             .unwrap_or_default(),
-    })
+    });
+    if pem.len() <= MAX_CERT_PEM {
+        summary["pem"] = json!(pem);
+    } else {
+        summary["pem_omitted"] = json!(format!("the PEM is over {} KiB", MAX_CERT_PEM / 1024));
+    }
+    summary
 }
 
 fn certificate_sans(cert: &Certificate) -> Option<&Extension> {
@@ -519,14 +522,6 @@ fn certificate_sans(cert: &Certificate) -> Option<&Extension> {
         .iter()
         .flatten()
         .find(|e| e.extn_id == ID_SUBJECT_ALT_NAME)
-}
-
-fn pem_chain(certs: &[Certificate]) -> Result<String> {
-    let mut out = String::new();
-    for cert in certs {
-        out.push_str(&pki::pem("CERTIFICATE", &cert.to_der()?));
-    }
-    Ok(out)
 }
 
 async fn get(s: &Session, label: Option<&str>, operation: &str) -> Result<Answer> {
@@ -539,29 +534,19 @@ async fn get(s: &Session, label: Option<&str>, operation: &str) -> Result<Answer
     read_answer(resp).await
 }
 
-fn refuse_existing(action: &Value, keys: &[&str]) -> Result<(), Failure> {
-    for key in keys {
-        if let Some(path) = action[*key].as_str() {
-            if std::path::Path::new(path).exists() {
-                return Err(Failure::Unsent(anyhow!(
-                    "{key} {path} exists; an existing file is never overwritten"
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
-async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Failure> {
+/// Send one operation: the event data, the bytes sent, and a generated key for the caller.
+async fn perform(
+    s: &mut Session,
+    action: &Value,
+) -> Result<(Value, usize, Option<String>), Failure> {
     let label = action["label"].as_str();
     match action["type"].as_str() {
         Some("est_get_cacerts") => {
-            refuse_existing(action, &["cacerts_out_path"])?;
             let answer = get(s, label, "cacerts")
                 .await
                 .map_err(|e| Failure::NoResponse(0, e))?;
             if answer.status != 200 {
-                return Ok((refusal(&answer), 0));
+                return Ok((refusal(&answer), 0, None));
             }
             let certs = base64_body(&answer.body)
                 .and_then(|der| read_certs_only(&der))
@@ -577,18 +562,16 @@ async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Fail
                 .roots
                 .iter()
                 .any(|r| *r == certs[0] || pki::issued_by(&certs[0], r));
-            let mut data = json!({
-                "status": "success",
-                "http_status": 200,
-                "ca_certificates": certs.iter().map(certificate_summary).collect::<Vec<_>>(),
-                "ca_trusted": trusted,
-            });
-            if let Some(path) = action["cacerts_out_path"].as_str() {
-                let pem = pem_chain(&certs).map_err(|e| Failure::NoResponse(0, e))?;
-                write_new(path, pem.as_bytes(), false).map_err(|e| Failure::NoResponse(0, e))?;
-                data["cacerts_out_path"] = json!(path);
-            }
-            Ok((data, 0))
+            Ok((
+                json!({
+                    "status": "success",
+                    "http_status": 200,
+                    "ca_certificates": certs.iter().map(certificate_summary).collect::<Vec<_>>(),
+                    "ca_trusted": trusted,
+                }),
+                0,
+                None,
+            ))
         }
         Some("est_get_csrattrs") => {
             let answer = get(s, label, "csrattrs")
@@ -599,10 +582,12 @@ async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Fail
                 204 => Ok((
                     json!({"status": "success", "http_status": 204, "csr_attributes": []}),
                     0,
+                    None,
                 )),
                 200 if answer.body.iter().all(|b| b.is_ascii_whitespace()) => Ok((
                     json!({"status": "success", "http_status": 200, "csr_attributes": []}),
                     0,
+                    None,
                 )),
                 200 => {
                     let attributes = base64_body(&answer.body)
@@ -611,9 +596,10 @@ async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Fail
                     Ok((
                         json!({"status": "success", "http_status": 200, "csr_attributes": attributes}),
                         0,
+                        None,
                     ))
                 }
-                _ => Ok((refusal(&answer), 0)),
+                _ => Ok((refusal(&answer), 0, None)),
             }
         }
         Some("est_enroll") => enroll(s, action, label).await,
@@ -812,52 +798,33 @@ async fn request(
     ))
 }
 
-/// Keep an issued certificate for est_reenroll and write it where the action asked.
-fn keep_issued(
-    s: &mut Session,
-    action: &Value,
-    data: &mut Value,
-    issued: Certificate,
-    key_pem: String,
-) {
-    let pem = match issued.to_der() {
-        Ok(der) => pki::pem("CERTIFICATE", &der),
-        Err(e) => {
-            data["error"] = json!(format!("the issued certificate does not encode: {e}"));
-            return;
-        }
-    };
-    if let Some(path) = action["cert_out_path"].as_str() {
-        match write_new(path, pem.as_bytes(), false) {
-            Ok(()) => data["cert_out_path"] = json!(path),
-            Err(e) => data["error"] = json!(crate::utils::sanitize::line_field(&format!("{e:#}"))),
-        }
-    }
-    s.last = Some(Enrolled {
-        key_pem,
-        chain_pem: pem,
-        cert: issued,
-    });
-}
-
 async fn enroll(
     s: &mut Session,
     action: &Value,
     label: Option<&str>,
-) -> Result<(Value, usize), Failure> {
-    refuse_existing(action, &["key_out_path", "cert_out_path"])?;
+) -> Result<(Value, usize, Option<String>), Failure> {
     let (subject, _) = unsent(crate::client::scep::parse_subject(
         action["subject"].as_str().unwrap_or_default(),
     ))?;
-    let (key, generated) = match action["key_path"].as_str() {
-        Some(path) => (
+    let subject_text = subject.to_string();
+    let deferred = s.pending.iter().position(|(sub, _)| *sub == subject_text);
+    // A deferred request is sent again for the key it was made with (RFC 7030 §4.2.3).
+    let (key, source) = match (action["key_path"].as_str(), deferred) {
+        (Some(path), _) => (
             unsent(read_text(path, "key_path").and_then(|pem| {
                 KeyPair::from_pem(&pem)
                     .map_err(|_| anyhow!("key_path {path} must hold an unencrypted PKCS#8 key"))
             }))?,
-            false,
+            "key_path",
         ),
-        None => {
+        (None, Some(i)) => (
+            unsent(
+                KeyPair::from_pem(&s.pending[i].1)
+                    .map_err(|e| anyhow!("the deferred request's key: {e}")),
+            )?,
+            "deferred_request",
+        ),
+        (None, None) => {
             let alg = if action["key_type"] == "P-384" {
                 &rcgen::PKCS_ECDSA_P384_SHA384
             } else {
@@ -865,7 +832,7 @@ async fn enroll(
             };
             (
                 unsent(KeyPair::generate_for(alg).map_err(|e| anyhow!("generating a key: {e}")))?,
-                true,
+                "generated",
             )
         }
     };
@@ -877,29 +844,39 @@ async fn enroll(
     ))?;
     let http = s.http.clone();
     let (mut data, sent, issued) = request(s, &http, label, "simpleenroll", &csr, &key).await?;
+    data["key_source"] = json!(source);
     let key_pem = key.serialize_pem();
-    if generated && matches!(data["status"].as_str(), Some("issued") | Some("pending")) {
-        if let Some(path) = action["key_out_path"].as_str() {
-            match write_new(path, key_pem.as_bytes(), true) {
-                Ok(()) => data["key_out_path"] = json!(path),
-                Err(e) => {
-                    data["error"] = json!(crate::utils::sanitize::line_field(&format!("{e:#}")))
-                }
-            }
+    let status = data["status"].as_str().unwrap_or_default().to_owned();
+    s.pending.retain(|(sub, _)| *sub != subject_text);
+    if status == "pending" && source != "key_path" {
+        if s.pending.len() >= MAX_PENDING {
+            s.pending.remove(0);
         }
+        s.pending.push((subject_text, key_pem.clone()));
     }
+    let for_caller = (source != "key_path" && (status == "issued" || status == "pending"))
+        .then(|| key_pem.clone());
     if let Some(issued) = issued {
-        keep_issued(s, action, &mut data, issued, key_pem);
+        s.last = Some(Enrolled {
+            key_pem,
+            chain_pem: certificate_pem(&issued),
+            cert: issued,
+        });
     }
-    Ok((data, sent))
+    Ok((data, sent, for_caller))
+}
+
+fn certificate_pem(cert: &Certificate) -> String {
+    cert.to_der()
+        .map(|d| pki::pem("CERTIFICATE", &d))
+        .unwrap_or_default()
 }
 
 async fn reenroll(
     s: &mut Session,
     action: &Value,
     label: Option<&str>,
-) -> Result<(Value, usize), Failure> {
-    refuse_existing(action, &["cert_out_path"])?;
+) -> Result<(Value, usize, Option<String>), Failure> {
     let current = match (action["cert_path"].as_str(), action["key_path"].as_str()) {
         (Some(c), Some(k)) => {
             let (chain_pem, cert, key_pem) = unsent(identity_from_files(c, k))?;
@@ -925,12 +902,18 @@ async fn reenroll(
         certificate_sans(&current.cert).cloned(),
         None,
     ))?;
-    // §3.3.2: the certificate being renewed is the TLS client certificate.
+    // §3.3.2: the certificate being renewed is the TLS client certificate. reqwest fixes a
+    // client's TLS identity when it is built, so a renewal needs a client of its own.
     let identity = format!("{}{}", current.chain_pem, current.key_pem);
     let http = unsent(http_client(&s.remote, &s.roots, Some(identity.as_str())))?;
     let (mut data, sent, issued) = request(s, &http, label, "simplereenroll", &csr, &key).await?;
+    data["key_source"] = json!("certificate");
     if let Some(issued) = issued {
-        keep_issued(s, action, &mut data, issued, current.key_pem);
+        s.last = Some(Enrolled {
+            key_pem: current.key_pem,
+            chain_pem: certificate_pem(&issued),
+            cert: issued,
+        });
     }
-    Ok((data, sent))
+    Ok((data, sent, None))
 }

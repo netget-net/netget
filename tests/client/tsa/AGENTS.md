@@ -9,11 +9,10 @@ is the test's, because OpenSSL ships no listener for its TSA. Needs `python3` an
 fails without them.
 
 - Injected requests: a grant (signature `valid` through the CA, nonce matched, policy,
-  accuracy, two certificates) whose saved `response_path` file `openssl ts -verify` accepts
-  against the same text; OpenSSL's rejections of SHA-1 (`bad_alg`, with its own status text)
+  accuracy, two certificates) whose `token_pem`, the same in the event and in what the caller
+  got back, `openssl ts -verify -token_in` accepts against the same text; OpenSSL's rejections of SHA-1 (`bad_alg`, with its own status text)
   and of an unknown policy; a token without certificates judged `untrusted` against the CA and
-  `valid` against the TSA's own certificate; another CA's trust `untrusted`; an existing
-  `response_path` refused before anything is sent.
+  `valid` against the TSA's own certificate; another CA's trust `untrusted`.
 - A mocked model asks with SHA-1, is shown OpenSSL's rejection, asks again with SHA-512 and
   disconnects on the grant; OpenSSL's log shows those two requests in order.
 - A model that always asks again: `MAX_FOLLOWUPS` requests in the log, then the

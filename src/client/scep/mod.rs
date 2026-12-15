@@ -34,6 +34,8 @@ pub const DEFAULT_PATH: &str = "/cgi-bin/pkiclient.exe";
 pub const MAX_FOLLOWUPS: usize = 4;
 /// How many pending requests the client remembers for scep_poll.
 pub const MAX_PENDING: usize = 16;
+/// The longest certificate PEM an event or result carries; a longer one is reported without it.
+pub const MAX_CERT_PEM: usize = 16 * 1024;
 /// The size of a generated key.
 pub const KEY_BITS: usize = 2048;
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -58,8 +60,7 @@ pub fn parse_subject(text: &str) -> Result<(Name, rcgen::DistinguishedName)> {
 struct Requester {
     identity: Arc<Identity>,
     subject: Name,
-    key_out_path: Option<String>,
-    cert_out_path: Option<String>,
+    /// Whether NetGet generated the key, so the caller gets it with the certificate.
     generated: bool,
 }
 
@@ -72,6 +73,9 @@ struct Session {
     challenge_password: Option<String>,
     pending: HashMap<String, Requester>,
     last: Option<Arc<Identity>>,
+    /// The certificate this client was issued last and its key: what `renew` renews. In
+    /// memory only; gone when the client stops.
+    issued: Option<Arc<Identity>>,
 }
 
 pub async fn connect(ctx: ConnectContext) -> Result<SocketAddr> {
@@ -131,6 +135,7 @@ pub async fn connect(ctx: ConnectContext) -> Result<SocketAddr> {
         challenge_password,
         pending: HashMap::new(),
         last: None,
+        issued: None,
     };
     ctx.state
         .update_client_status(ctx.client_id, ClientStatus::Connected)
@@ -228,7 +233,10 @@ fn operation_name(action: &Value) -> &'static str {
     match action["type"].as_str() {
         Some("scep_get_ca_caps") => "GetCACaps",
         Some("scep_get_ca_cert") => "GetCACert",
-        Some("scep_enroll") if action.get("renew_cert_path").is_some_and(|p| !p.is_null()) => {
+        Some("scep_enroll")
+            if action.get("renew_cert_path").is_some_and(|p| !p.is_null())
+                || action["renew"] == true =>
+        {
             "RenewalReq"
         }
         Some("scep_enroll") => "PKCSReq",
@@ -268,7 +276,7 @@ async fn run(
         let operation = operation_name(&action);
         // An operation that cannot be built is the action's fault; one that was sent always
         // ends in an event, so a server that is down or answers nonsense is not silence.
-        let (data, sent) = match perform(&mut s, &action).await {
+        let (data, sent, key_pem) = match perform(&mut s, &action).await {
             Err(Failure::Unsent(e)) => {
                 Log::new(Some(&ctx.status_tx)).warn(format!("SCEP {operation} not sent: {e:#}"));
                 reply(
@@ -291,6 +299,7 @@ async fn run(
                         ),
                     }),
                     sent,
+                    None,
                 )
             }
             Ok(v) => v,
@@ -309,7 +318,9 @@ async fn run(
                 )
                 .await;
         }
-        reply(command, Ok(ClientSendOutcome::Sent { bytes_sent: sent }));
+        // A key generated for a model's request stays in the session (`renew`, GetCert); only
+        // a caller who injected the request receives it.
+        reply(command, Ok(result_for_caller(&data, sent, key_pem)));
         if events
             .send((Event::new(&actions::RESPONSE_EVENT, data), depth))
             .await
@@ -317,6 +328,26 @@ async fn run(
         {
             return;
         }
+    }
+}
+
+/// What `send_to_client` returns: the event data, plus a key NetGet generated for the request.
+/// The key goes to the caller only: the event (what the model, the access log and the status
+/// line see) never carries it.
+fn result_for_caller(data: &Value, sent: usize, key_pem: Option<String>) -> ClientSendOutcome {
+    let mut report = data.clone();
+    let status = data["status"].as_str().unwrap_or_default();
+    report["reply_count"] = json!(if status == "no_response" { 0 } else { 1 });
+    report["summary"] = json!([format!(
+        "SCEP {}: {status}",
+        data["operation"].as_str().unwrap_or_default()
+    )]);
+    if let Some(key) = key_pem {
+        report["private_key_pem"] = json!(key);
+    }
+    ClientSendOutcome::Probed {
+        bytes_sent: sent,
+        report,
     }
 }
 
@@ -368,12 +399,20 @@ async fn get(s: &Session, operation: &str) -> Result<(String, Vec<u8>)> {
 
 fn certificate_summary(cert: &Certificate) -> Value {
     let tbs = &cert.tbs_certificate;
-    json!({
+    let mut summary = json!({
         "subject": crate::utils::sanitize::line_field(&tbs.subject.to_string()),
         "serial": pki::serial_hex(tbs.serial_number.as_bytes()),
         "sha256_fingerprint": cert.to_der().map(|d| hex::encode(pki::hash_by_name("sha256").map(|h| h.digest(&d)).unwrap_or_default())).unwrap_or_default(),
         "rsa": message::rsa_public_key(cert).is_ok(),
-    })
+    });
+    let pem = cert
+        .to_der()
+        .map(|d| pki::pem("CERTIFICATE", &d))
+        .unwrap_or_default();
+    if pem.len() <= MAX_CERT_PEM {
+        summary["pem"] = json!(pem);
+    }
+    summary
 }
 
 /// Read GetCACert's answer: one DER certificate, or a certs-only SignedData.
@@ -409,7 +448,11 @@ impl Session {
     }
 }
 
-async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Failure> {
+/// Send one operation: the event data, the bytes sent, and a generated key for the caller.
+async fn perform(
+    s: &mut Session,
+    action: &Value,
+) -> Result<(Value, usize, Option<String>), Failure> {
     match action["type"].as_str() {
         Some("scep_get_ca_caps") => {
             let (_, raw) = get(s, "GetCACaps")
@@ -429,7 +472,7 @@ async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Fail
             s.post = caps
                 .iter()
                 .any(|c| c == "POSTPKIOperation" || c == "SCEPStandard");
-            Ok((json!({"status": "success", "capabilities": caps}), 0))
+            Ok((json!({"status": "success", "capabilities": caps}), 0, None))
         }
         Some("scep_get_ca_cert") => {
             let certs = s.fetch_ca().await.map_err(|e| Failure::NoResponse(0, e))?;
@@ -440,6 +483,7 @@ async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Fail
                     "ca_trusted": s.ca_trusted(),
                 }),
                 0,
+                None,
             ))
         }
         Some("scep_enroll") => enroll(s, action).await,
@@ -455,9 +499,9 @@ async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Fail
             };
             let polled = poll(s, &id, &requester).await;
             match polled {
-                Ok((mut data, sent)) => {
-                    settle(s, &id, requester, &mut data);
-                    Ok((data, sent))
+                Ok((mut data, sent, cert)) => {
+                    let key = settle(s, &id, requester, &mut data, cert);
+                    Ok((data, sent, key))
                 }
                 Err(e) => {
                     s.pending.insert(id, requester);
@@ -508,7 +552,7 @@ async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Fail
                 }
             };
             let id = transaction_id(identity.leaf());
-            exchange(
+            let (data, sent, _) = exchange(
                 s,
                 MessageType::GetCert,
                 id,
@@ -516,12 +560,17 @@ async fn perform(s: &mut Session, action: &Value) -> Result<(Value, usize), Fail
                 &identity,
                 Cipher::Aes256,
             )
-            .await
+            .await?;
+            Ok((data, sent, None))
         }
     }
 }
 
-async fn poll(s: &mut Session, id: &str, requester: &Requester) -> Result<(Value, usize), Failure> {
+async fn poll(
+    s: &mut Session,
+    id: &str,
+    requester: &Requester,
+) -> Result<(Value, usize, Option<Certificate>), Failure> {
     let recipient = unsent(s.recipient().cloned().context("no CA certificate"))?;
     let content = unsent(
         IssuerAndSubject {
@@ -563,42 +612,28 @@ fn read_file(path: &str, what: &str) -> Result<String> {
     std::fs::read_to_string(path).with_context(|| format!("reading {what} {path}"))
 }
 
-fn write_new(path: &str, contents: &[u8], private: bool) -> Result<()> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    if private {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    #[cfg(not(unix))]
-    let _ = private;
-    options
-        .open(path)
-        .and_then(|mut f| f.write_all(contents))
-        .with_context(|| format!("writing {path} (an existing file is never overwritten)"))
-}
-
-async fn enroll(s: &mut Session, action: &Value) -> Result<(Value, usize), Failure> {
-    for key in ["key_out_path", "cert_out_path"] {
-        if let Some(path) = action[key].as_str() {
-            if std::path::Path::new(path).exists() {
-                return Err(Failure::Unsent(anyhow!(
-                    "{key} {path} exists; an existing file is never overwritten"
-                )));
-            }
-        }
-    }
+async fn enroll(
+    s: &mut Session,
+    action: &Value,
+) -> Result<(Value, usize, Option<String>), Failure> {
     let (subject, dn) = unsent(parse_subject(
         action["subject"].as_str().unwrap_or_default(),
     ))?;
-    let (key, generated) = match action["key_path"].as_str() {
-        Some(path) => (
+    let renew_issued = action["renew"].as_bool().unwrap_or(false);
+    let issued = if renew_issued {
+        Some(unsent(s.issued.clone().context(
+            "nothing to renew: this client has not been issued a certificate",
+        ))?)
+    } else {
+        None
+    };
+    let (key, generated) = match (&issued, action["key_path"].as_str()) {
+        (Some(identity), _) => (identity.key.clone(), false),
+        (None, Some(path)) => (
             unsent(read_file(path, "key_path").and_then(|pem| message::rsa_key_from_pem(&pem)))?,
             false,
         ),
-        None => (
+        (None, None) => (
             unsent(
                 tokio::task::spawn_blocking(|| message::generate_rsa(KEY_BITS))
                     .await
@@ -609,14 +644,15 @@ async fn enroll(s: &mut Session, action: &Value) -> Result<(Value, usize), Failu
         ),
     };
     let renewing = action["renew_cert_path"].as_str();
-    let identity = match renewing {
-        Some(path) => {
+    let identity = match (issued, renewing) {
+        (Some(identity), _) => identity,
+        (None, Some(path)) => {
             let chain = unsent(pki::load_certificates(path, "renew_cert_path"))?;
-            unsent(Identity::new(chain, key.clone()))?
+            Arc::new(unsent(Identity::new(chain, key.clone()))?)
         }
-        None => unsent(Identity::self_signed(dn.clone(), key.clone()))?,
+        (None, None) => Arc::new(unsent(Identity::self_signed(dn.clone(), key.clone()))?),
     };
-    let identity = Arc::new(identity);
+    let renewing = renewing.is_some() || renew_issued;
     let pair = unsent(message::key_pair(&key))?;
     let mut params =
         unsent(rcgen::CertificateParams::new(Vec::<String>::new()).map_err(|e| anyhow!("{e}")))?;
@@ -664,30 +700,33 @@ async fn enroll(s: &mut Session, action: &Value) -> Result<(Value, usize), Failu
     if s.ca.is_none() {
         s.fetch_ca().await.map_err(|e| Failure::NoResponse(0, e))?;
     }
-    let kind = if renewing.is_some() {
+    let kind = if renewing {
         MessageType::RenewalReq
     } else {
         MessageType::PkcsReq
     };
     let id = transaction_id(identity.leaf());
-    let (mut data, sent) = exchange(s, kind, id.clone(), csr.der(), &identity, cipher).await?;
+    let (mut data, sent, cert) =
+        exchange(s, kind, id.clone(), csr.der(), &identity, cipher).await?;
     s.last = Some(identity.clone());
     let requester = Requester {
         identity,
         subject,
-        key_out_path: generated
-            .then(|| action["key_out_path"].as_str().map(str::to_owned))
-            .flatten(),
-        cert_out_path: action["cert_out_path"].as_str().map(str::to_owned),
         generated,
     };
-    settle(s, &id, requester, &mut data);
-    Ok((data, sent))
+    let key = settle(s, &id, requester, &mut data, cert);
+    Ok((data, sent, key))
 }
 
-/// After an enrollment's or a poll's CertRep: remember a pending request, write what was asked
-/// for on success.
-fn settle(s: &mut Session, id: &str, requester: Requester, data: &mut Value) {
+/// After an enrollment's or a poll's CertRep: remember a pending request; on success keep the
+/// certificate and its key for `renew`, and hand a generated key back for the caller.
+fn settle(
+    s: &mut Session,
+    id: &str,
+    requester: Requester,
+    data: &mut Value,
+    cert: Option<Certificate>,
+) -> Option<String> {
     match data["status"].as_str() {
         Some("pending") => {
             if s.pending.len() >= MAX_PENDING && !s.pending.contains_key(id) {
@@ -697,37 +736,31 @@ fn settle(s: &mut Session, id: &str, requester: Requester, data: &mut Value) {
             } else {
                 s.pending.insert(id.to_owned(), requester);
             }
+            None
         }
         Some("success") if data["signature"] == "valid" => {
             s.pending.remove(id);
-            if let (Some(path), Some(pem)) =
-                (&requester.cert_out_path, data["certificate_pem"].as_str())
-            {
-                match write_new(path, pem.as_bytes(), false) {
-                    Ok(()) => data["cert_out_path"] = json!(path),
+            let cert = cert?;
+            if data["certificate"]["matches_key"] == true {
+                match Identity::new(vec![cert], requester.identity.key.clone()) {
+                    Ok(identity) => s.issued = Some(Arc::new(identity)),
                     Err(e) => data["error"] = json!(format!("{e:#}")),
                 }
             }
-            if let (Some(path), true) = (&requester.key_out_path, requester.generated) {
-                let pem = rsa::pkcs8::EncodePrivateKey::to_pkcs8_pem(
-                    &requester.identity.key,
-                    rsa::pkcs8::LineEnding::LF,
-                );
-                match pem
-                    .map_err(|e| anyhow!("{e}"))
-                    .and_then(|pem| write_new(path, pem.as_bytes(), true))
-                {
-                    Ok(()) => data["key_out_path"] = json!(path),
-                    Err(e) => data["error"] = json!(format!("{e:#}")),
-                }
+            if !requester.generated {
+                return None;
             }
+            rsa::pkcs8::EncodePrivateKey::to_pkcs8_pem(
+                &requester.identity.key,
+                rsa::pkcs8::LineEnding::LF,
+            )
+            .ok()
+            .map(|pem| pem.to_string())
         }
         _ => {
             s.pending.remove(id);
+            None
         }
-    }
-    if let Some(obj) = data.as_object_mut() {
-        obj.remove("certificate_pem");
     }
 }
 
@@ -739,7 +772,7 @@ async fn exchange(
     content: &[u8],
     identity: &Identity,
     cipher: Cipher,
-) -> Result<(Value, usize), Failure> {
+) -> Result<(Value, usize, Option<Certificate>), Failure> {
     let recipient = unsent(
         s.recipient()
             .cloned()
@@ -786,9 +819,9 @@ async fn exchange(
             ))
         }
     };
-    let data =
+    let (data, cert) =
         read_cert_rep(s, &raw, &id, &nonce, identity).map_err(|e| Failure::NoResponse(sent, e))?;
-    Ok((data, sent))
+    Ok((data, sent, cert))
 }
 
 fn read_cert_rep(
@@ -797,7 +830,7 @@ fn read_cert_rep(
     id: &str,
     nonce: &[u8],
     identity: &Identity,
-) -> Result<Value> {
+) -> Result<(Value, Option<Certificate>)> {
     let rep = PkiMessage::decode(raw)?;
     ensure!(
         rep.message_type == Some(MessageType::CertRep),
@@ -847,7 +880,7 @@ fn read_cert_rep(
         data["fail_info_text"] = json!(t);
     }
     if status != PkiStatus::Success {
-        return Ok(data);
+        return Ok((data, None));
     }
     let content = rep
         .content
@@ -883,6 +916,7 @@ fn read_cert_rep(
             _ => None,
         })
         .collect();
+    let pem = pki::pem("CERTIFICATE", &cert.to_der()?);
     data["certificate"] = json!({
         "subject": crate::utils::sanitize::line_field(&tbs.subject.to_string()),
         "issuer": crate::utils::sanitize::line_field(&tbs.issuer.to_string()),
@@ -893,6 +927,11 @@ fn read_cert_rep(
         "issued_by_ca": ca.iter().any(|c| pki::issued_by(cert, c)),
         "matches_key": tbs.subject_public_key_info == ours,
     });
-    data["certificate_pem"] = json!(pki::pem("CERTIFICATE", &cert.to_der()?));
-    Ok(data)
+    if pem.len() <= MAX_CERT_PEM {
+        data["certificate"]["pem"] = json!(pem);
+    } else {
+        data["certificate"]["pem_omitted"] =
+            json!(format!("the PEM is over {} KiB", MAX_CERT_PEM / 1024));
+    }
+    Ok((data, Some(cert.clone())))
 }

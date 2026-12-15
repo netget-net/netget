@@ -63,14 +63,13 @@ fn get_ca_cert() -> ActionDefinition {
 fn enroll() -> ActionDefinition {
     action(
         "scep_enroll",
-        "Ask for a certificate (PKCSReq, or RenewalReq with renew_cert_path). NetGet builds the PKCS#10 request, signs the message with a self-signed certificate for the key (or the certificate being renewed), encrypts the request to the CA and reads the CertRep. Fetches the CA certificate first when the client has none.",
+        "Ask for a certificate (PKCSReq, or RenewalReq with renew or renew_cert_path). NetGet builds the PKCS#10 request, signs the message with a self-signed certificate for the key (or the certificate being renewed), encrypts the request to the CA and reads the CertRep. Fetches the CA certificate first when the client has none. The issued certificate is reported as PEM and kept with its key for renew; a generated key stays in this client's memory and is returned only to whoever injected the action, never in an event.",
         vec![
             parameter("subject", "string", "The subject to request, RFC 4514, e.g. CN=device-17,O=Example", true),
             parameter("dns_names", "array", "DNS names for the subject alternative name extension", false),
             parameter("challenge_password", "string", "The challengePassword to put in the request; the client's challenge_password startup parameter when omitted", false),
             parameter("key_path", "string", "PEM file with an unencrypted RSA key to request for (PKCS#8 or PKCS#1); a 2048-bit key is generated when omitted", false),
-            parameter("key_out_path", "string", "Where to write a generated key (PEM, PKCS#8) once a certificate is issued; an existing file is never overwritten", false),
-            parameter("cert_out_path", "string", "Where to write the issued certificate (PEM); an existing file is never overwritten", false),
+            parameter("renew", "boolean", "true: send a RenewalReq for the certificate this client was issued last, signed with it and requested for its key", false),
             parameter("renew_cert_path", "string", "PEM certificate this CA issued for key_path's key: sends a RenewalReq signed with it", false),
             parameter("cipher", "string", "Encryption of the request: aes256-cbc (default), aes192-cbc, aes128-cbc or des-ede3-cbc", false),
         ],
@@ -149,7 +148,7 @@ pub static RESPONSE_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         parameter("operation", "string", "GetCACaps, GetCACert, PKCSReq, RenewalReq, CertPoll or GetCert", true),
         parameter("status", "string", "success, failure, pending, or no_response when the server could not be reached or its answer could not be read", true),
         parameter("capabilities", "array", "GetCACaps: the capabilities listed", false),
-        parameter("ca_certificates", "array", "GetCACert: [{subject, serial, sha256_fingerprint, rsa}]", false),
+        parameter("ca_certificates", "array", "GetCACert: [{subject, serial, sha256_fingerprint, rsa, pem}] (pem absent for one over 16 KiB)", false),
         parameter("ca_trusted", "boolean", "Whether the CA in use is the client's ca_cert_path certificate or one it issued", false),
         parameter("transaction_id", "string", "The transactionID of a PKIOperation", false),
         parameter("fail_info", "string", "On failure: badAlg, badMessageCheck, badRequest, badTime or badCertId", false),
@@ -158,9 +157,7 @@ pub static RESPONSE_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         parameter("nonce", "string", "matched (the recipientNonce is the senderNonce sent), mismatch or missing", false),
         parameter("transaction_matches", "boolean", "Whether the CertRep carries the transactionID sent", false),
         parameter("content_cipher", "string", "How the server encrypted a successful reply", false),
-        parameter("certificate", "object", "On success: {subject, issuer, serial, not_before, not_after, dns_names, issued_by_ca, matches_key}", false),
-        parameter("cert_out_path", "string", "Where the certificate was written, when asked", false),
-        parameter("key_out_path", "string", "Where the generated key was written, when asked", false),
+        parameter("certificate", "object", "On success: {subject, issuer, serial, not_before, not_after, dns_names, issued_by_ca, matches_key, pem} (pem_omitted instead of pem for one over 16 KiB). The private key is never in an event.", false),
         parameter("error", "string", "Why there was no response, when status is no_response", false),
     ])
     .with_actions(actions())
@@ -228,7 +225,7 @@ impl Protocol for ScepClientProtocol {
             .build()
     }
     fn example_prompt(&self) -> &'static str {
-        "Enroll CN=device-1 with the SCEP server at localhost:8080 using challenge password s3cret and save the certificate to /tmp/device-1.pem"
+        "Enroll CN=device-1 with the SCEP server at localhost:8080 using challenge password s3cret and tell me the certificate's serial"
     }
     fn get_startup_examples(&self) -> crate::llm::actions::StartupExamples {
         let llm = json!({"type":"open_client","protocol":"scep","remote_addr":"localhost:8080","instruction":"Enroll CN=device-1 and tell me the serial number of the certificate","startup_params":{"challenge_password":"s3cret"}});
@@ -298,13 +295,17 @@ impl Client for ScepClientProtocol {
                         "challenge_password is at most 255 printable characters"
                     );
                 }
-                for key in [
-                    "key_path",
-                    "key_out_path",
-                    "cert_out_path",
-                    "renew_cert_path",
-                ] {
+                for key in ["key_path", "renew_cert_path"] {
                     path_field(&v, key)?;
+                }
+                if let Some(r) = v.get("renew").filter(|r| !r.is_null()) {
+                    let r = r.as_bool().context("renew is a boolean")?;
+                    ensure!(
+                        !r || ["key_path", "renew_cert_path"]
+                            .iter()
+                            .all(|k| v.get(*k).is_none_or(|p| p.is_null())),
+                        "renew renews this client's own certificate; key_path and renew_cert_path name another"
+                    );
                 }
                 if v.get("renew_cert_path").is_some_and(|p| !p.is_null()) {
                     ensure!(
