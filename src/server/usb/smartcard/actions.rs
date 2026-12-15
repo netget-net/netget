@@ -230,7 +230,8 @@ pub static USB_SMARTCARD_DETACHED_EVENT: LazyLock<EventType> = LazyLock::new(|| 
         // model to answer with an action that would be rejected as unknown.
         json!({
             "type": "append_to_log",
-            "message": "smart card host conn-2 detached"
+            "output_name": "smartcard",
+            "content": "smart card host conn-2 detached"
         }),
     )
     .with_parameters(vec![Parameter {
