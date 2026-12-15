@@ -331,7 +331,7 @@ impl Keys {
 
     pub fn decrypt(&self, data: &[u8]) -> Result<Vec<u8>> {
         ensure!(
-            data.len() >= 32 && data.len() % 16 == 0,
+            data.len() >= 32 && data.len().is_multiple_of(16),
             "encrypted payload is not an IV and whole AES blocks"
         );
         let cipher = self.aes();
@@ -575,7 +575,7 @@ pub fn encode_v20(
     session.extend_from_slice(&body);
     if let Some(keys) = keys {
         let pad = (4 - (session.len() + 2) % 4) % 4;
-        session.extend(std::iter::repeat(0xff).take(pad));
+        session.extend(std::iter::repeat_n(0xff, pad));
         session.extend_from_slice(&[pad as u8, 0x07]);
         let mut code = keys.alg.hmac(&keys.k1, &[&session]);
         code.truncate(keys.alg.icv_len());

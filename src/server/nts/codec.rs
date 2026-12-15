@@ -249,7 +249,7 @@ pub fn parse_fields(packet: &[u8]) -> Result<Vec<Field>> {
         let kind = u16::from_be_bytes([packet[at], packet[at + 1]]);
         let length = u16::from_be_bytes([packet[at + 2], packet[at + 3]]) as usize;
         ensure!(
-            length >= 4 && length % 4 == 0 && length <= packet.len() - at,
+            length >= 4 && length.is_multiple_of(4) && length <= packet.len() - at,
             "bad extension field length"
         );
         fields.push(Field {

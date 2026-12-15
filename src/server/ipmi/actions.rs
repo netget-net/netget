@@ -250,7 +250,7 @@ pub fn command_reply(name: &str, v: &Value) -> Result<(u8, Vec<u8>)> {
                 number(v, "device_revision", 15, 1)? as u8
                     | if flag(v, "provides_sdrs")? { 0x80 } else { 0 },
                 number(v, "firmware_major", 127, 1)? as u8,
-                ((minor / 10) << 4 | minor % 10) as u8,
+                (((minor / 10) << 4) | (minor % 10)) as u8,
                 // IPMI version 2.0, a chassis device.
                 0x02,
                 0x80,

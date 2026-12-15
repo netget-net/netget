@@ -329,7 +329,7 @@ pub fn encode_map(map: &PcpMap) -> Vec<u8> {
 
 pub fn decode_pcp_request(b: &[u8]) -> std::result::Result<PcpRequest, PcpError> {
     use pcp_result::*;
-    if b.len() < 24 || b.len() % 4 != 0 {
+    if b.len() < 24 || !b.len().is_multiple_of(4) {
         return Err(PcpError(
             MALFORMED_REQUEST,
             "not a whole number of 32-bit words of at least 24 bytes",
@@ -363,7 +363,7 @@ pub fn decode_pcp_request(b: &[u8]) -> std::result::Result<PcpRequest, PcpError>
         }
         let code = rest[at];
         let length = u16::from_be_bytes([rest[at + 2], rest[at + 3]]) as usize;
-        let padded = (length + 3) / 4 * 4;
+        let padded = length.div_ceil(4) * 4;
         if rest.len() - at - 4 < padded {
             return Err(PcpError(MALFORMED_OPTION, "option data truncated"));
         }

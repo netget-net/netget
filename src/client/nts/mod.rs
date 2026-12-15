@@ -211,7 +211,7 @@ fn now_ntp() -> u64 {
     let d = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
-    ((d.as_secs() + NTP_UNIX_OFFSET) << 32) | ((d.subsec_nanos() as u64) << 32) / 1_000_000_000
+    ((d.as_secs() + NTP_UNIX_OFFSET) << 32) | (((d.subsec_nanos() as u64) << 32) / 1_000_000_000)
 }
 
 fn ntp_seconds(t: u64) -> f64 {
