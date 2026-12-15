@@ -215,6 +215,7 @@ impl Protocol for NtsProtocol {
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(4460)
+            .no_connect_hint("chrony, the standard NTS client, must trust the server's certificate, and by default this server makes a fresh self-signed one nobody holds: start it with cert_path and key_path for a certificate naming the address chrony dials, then give chronyd -Q the directives 'server <host> nts ntsport <port>' and 'ntstrustedcerts <cert_path>', as tests/server/nts/real_client_test.rs does")
             // NTS-KE refusals are Error records; a failed time decision is an authenticated
             // Kiss-o'-Death (RATE when overloaded, INIT otherwise).
             .answers_on_failure()

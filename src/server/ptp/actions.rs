@@ -148,6 +148,7 @@ impl Protocol for PtpProtocol {
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(319))
             .well_known_udp_port(319)
+            .no_connect_hint("ptp4l (linuxptp), the standard PTP slave, runs only on Linux, binds UDP ports 319 and 320 itself and takes a unicast master only from the unicast_master_table of its configuration file, so no single command points it at this address")
             .connectionless()
             // A failed decision is a denial: a GRANT_UNICAST_TRANSMISSION with duration 0.
             .answers_on_failure()

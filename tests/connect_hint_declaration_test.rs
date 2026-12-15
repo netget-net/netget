@@ -84,7 +84,6 @@ const UNDECLARED: &[&str] = &[
     "DNP3",
     "EAPOL",
     "EPP",
-    "EST",
     "EtherCAT",
     "EtherNet/IP",
     "FastCGI",
@@ -352,6 +351,14 @@ fn a_command_that_depends_on_a_startup_parameter_follows_it() {
         cmd("SMTP", json!({"enable_tls": true})).is_some_and(|c| c.contains("--tls-on-connect"))
     );
     assert!(cmd("NNTP", json!({"use_tls": true})).is_some_and(|c| c.contains("s_client")));
+    assert_eq!(
+        cmd("POP3", json!({})),
+        Some("curl -u alice:secret pop3://{addr}/")
+    );
+    assert_eq!(
+        cmd("POP3", json!({"tls_enabled": true})),
+        Some("curl -k -u alice:secret pop3s://{addr}/")
+    );
     assert!(cmd("Kubernetes", json!({"tls_enabled": true})).is_some_and(|c| c.contains("https://")));
     // A path the template cannot name gets no command rather than one that 404s.
     assert!(cmd("WebSocket", json!({"path": "/"})).is_some());

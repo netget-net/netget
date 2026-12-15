@@ -176,6 +176,9 @@ impl Protocol for GpsdProtocol {
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(2947)
+            // The watch gpspipe -w sends: VERSION, DEVICES, WATCH and the first TPV and SKY come
+            // back, then the half-close at the end of nc's input ends the session.
+            .connect_hint(r#"printf '?WATCH={"enable":true,"json":true};\n' | nc {host} {port}"#)
             .implementation("gpsd JSON protocol over Tokio TCP, hand-written: the VERSION banner, ?VERSION, ?DEVICES, ?DEVICE, ?WATCH (enable, json, nmea) and ?POLL, with or without the ; terminator; NMEA 0183 RMC, GGA, GSA, GSV and VTG read into TPV and SKY reports as gpsd derives them")
             .llm_control("The receiver's output as NMEA 0183 sentences, or no fix, when a client starts watching with reports on and on every poll")
             .e2e_testing("tests/server/gpsd: a hand-written client over the wire (every command, reports, NMEA relay, the command bound, fail-closed paths); gpsd-py3 and gpsdclient as real clients")

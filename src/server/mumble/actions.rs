@@ -267,6 +267,7 @@ impl Protocol for MumbleProtocol {
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(64738)
+            .no_connect_hint("Mumble's own client is a desktop application, not a command: open mumble://<name>@<host>:<port>/ in it and accept the self-signed certificate; scripted clients use a library such as pymumble, as tests/server/mumble/peer.py does")
             .implementation("Mumble control channel over tokio-rustls with a self-signed certificate: 6-byte frame headers and prost messages (Version, Authenticate, Ping, Reject, ChannelState, UserState, ServerSync, ServerConfig, TextMessage, PermissionDenied)")
             .llm_control("Whether each login is accepted (and its welcome text) or rejected with a Mumble reject type, and the replies to users' text messages")
             .e2e_testing("tests/server/mumble: a hand-written client over TLS (login, the channel tree, pings, text, refusals, the frame bound, fail-closed paths) and pymumble as a real client")

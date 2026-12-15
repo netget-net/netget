@@ -244,6 +244,9 @@ impl Protocol for JetDirectProtocol {
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(9100)
+            // A PJL status query, answered from the handler; with no document after it, the
+            // half-close at the end of nc's input reports no job.
+            .connect_hint(r#"printf '\033%%-12345X@PJL INFO STATUS\r\n' | nc {host} {port}"#)
             .implementation("AppSocket raw print port over Tokio TCP with a hand-written PJL reader: UEL, @PJL command lines, ENTER LANGUAGE, JOB/EOJ, SET/DEFAULT, INFO, INQUIRE/DINQUIRE, ECHO, USTATUS JOB and USTATUSOFF; the document between is streamed, counted and hashed, never kept")
             .llm_control("PJL status (code, panel text, online), INFO replies (ID, CONFIG, PAGECOUNT, VARIABLES, ...), INQUIRE/DINQUIRE values, and the page count reported for each received job")
             .e2e_testing("tests/server/jetdirect: raw-wire jobs, PJL replies, bounds and fail-closed paths; CUPS's socket backend as a real AppSocket sender of plain and PJL-wrapped jobs (job reception only - no third-party PJL query client is exercised)")

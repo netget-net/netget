@@ -195,6 +195,7 @@ impl Protocol for ChromecastProtocol {
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(8009)
+            .no_connect_hint("CASTV2 senders are applications and libraries, not commands, and they find receivers by mDNS, which this server does not advertise (Chrome and Android also insist on the device authentication it refuses); drive it from pychromecast with get_chromecast_from_cast_info at this address, as tests/server/chromecast/pychromecast_sender.py does")
             .implementation("Hand-written CASTV2 over tokio-rustls with a self-signed certificate: length-prefixed protobuf CastMessage framing decoded without codegen, virtual connections (CONNECT/CLOSE), heartbeat PING/PONG, device authentication answered with AuthError")
             .llm_control("Every receiver, media and application message: RECEIVER_STATUS and application launches, MEDIA_STATUS for LOAD/PLAY/PAUSE/SEEK, volume, errors")
             .e2e_testing("tests/server/chromecast: raw-TLS wire and bound tests; pychromecast as a real sender; mocked e2e")

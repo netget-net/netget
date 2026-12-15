@@ -184,6 +184,7 @@ impl Protocol for NatPmpProtocol {
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_udp_port(5351)
+            .no_connect_hint("natpmpc, the standard NAT-PMP client, has no port option and always sends to UDP port 5351 of the gateway it is given; with the server on that port, run natpmpc -g 127.0.0.1")
             .connectionless()
             // A failed decision is a NAT-PMP or PCP result code: out of resources / NO_RESOURCES
             // when the handler is saturated, network failure otherwise.
