@@ -39,9 +39,12 @@
   "about": "The Advanced Message Queuing Protocol (AMQP) is an open wire protocol for message-oriented middleware. Clients publish messages to exchanges on a broker, which routes them to queues for consumers. Version 0-9-1 is the dialect RabbitMQ implements; the later AMQP 1.0, an OASIS and ISO standard, uses a different model.",
   "wikipedia": "https://en.wikipedia.org/wiki/Advanced_Message_Queuing_Protocol"
  },
- "amqp1": {
+ "amqp-1-0": {
   "about": "AMQP 1.0 is the OASIS and ISO/IEC standard version of the Advanced Message Queuing Protocol, a binary wire protocol for exchanging messages between applications and brokers. It defines connections, sessions and links with flow control by credit, message transfer and settlement, and is used by brokers and services such as Apache ActiveMQ Artemis, Apache Qpid and Azure Service Bus.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Advanced_Message_Queuing_Protocol"
+  "wikipedia": "https://en.wikipedia.org/wiki/Advanced_Message_Queuing_Protocol",
+  "former_slugs": [
+   "amqp1"
+  ]
  },
  "anthropic": {
   "about": "The Anthropic Messages API is the HTTP JSON API for Anthropic's Claude models. Clients send a conversation as a list of messages, optionally with a system prompt and tool definitions, and receive the model's reply either whole or streamed as server-sent events. Related endpoints count tokens and list available models.",
@@ -79,73 +82,145 @@
   "about": "The Bitcoin peer-to-peer protocol is how Bitcoin nodes find each other and propagate transactions and blocks. Peers exchange binary messages such as version, verack, inv, getdata, tx, block and headers, each framed with a network magic value, command name and checksum.",
   "wikipedia": "https://en.wikipedia.org/wiki/Bitcoin_network"
  },
- "bluetooth-ble": {
+ "bittorrent-dht": {
+  "about": "The BitTorrent Mainline DHT is a Kademlia-based distributed hash table that lets BitTorrent clients find peers for a torrent without a tracker. Nodes exchange bencoded KRPC messages over UDP, such as ping, find_node, get_peers and announce_peer, as specified in BEP 5.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Mainline_DHT",
+  "former_slugs": [
+   "torrent-dht"
+  ]
+ },
+ "bittorrent-peer": {
+  "about": "The BitTorrent peer wire protocol is how BitTorrent clients exchange pieces of shared files with each other. After a handshake that identifies the torrent by its info hash, peers announce which pieces they have, signal interest and choking, and request and send blocks of data. It is specified in BEP 3.",
+  "wikipedia": "https://en.wikipedia.org/wiki/BitTorrent",
+  "former_slugs": [
+   "torrent-peer"
+  ]
+ },
+ "bittorrent-tracker": {
+  "about": "A BitTorrent tracker is a server that helps peers in the BitTorrent file-sharing protocol find each other. Clients periodically announce the torrents they are downloading or seeding, identified by info hash, and receive lists of other peers; a scrape request returns seeder and leecher counts for a torrent.",
+  "wikipedia": "https://en.wikipedia.org/wiki/BitTorrent_tracker",
+  "former_slugs": [
+   "torrent-tracker"
+  ]
+ },
+ "bluetooth-le": {
   "about": "Bluetooth Low Energy is the low-power wireless technology in the Bluetooth specification, maintained by the Bluetooth SIG, aimed at sensors, wearables and other battery-powered devices. A peripheral exposes its data through the Generic Attribute Profile (GATT) as services and characteristics, which a central device discovers, reads, writes and subscribes to.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble"
+  ]
  },
- "bluetooth-ble-battery": {
+ "bluetooth-le-battery": {
   "about": "The Battery Service is a Bluetooth Low Energy GATT service, defined by the Bluetooth SIG, that exposes a device's battery level as a percentage. Phones and computers read the Battery Level characteristic, or subscribe to its notifications, to show the charge of headphones, keyboards, sensors and other peripherals.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-battery"
+  ]
  },
- "bluetooth-ble-beacon": {
+ "bluetooth-le-beacon": {
   "about": "A Bluetooth Low Energy beacon is a device that repeatedly broadcasts small advertising packets without accepting connections. Formats such as Apple's iBeacon and Google's Eddystone encode identifiers, URLs or telemetry in these packets so that nearby phones and receivers can detect proximity and trigger location-based behaviour.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy_beacon"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy_beacon",
+  "former_slugs": [
+   "bluetooth-ble-beacon"
+  ]
  },
- "bluetooth-ble-cycling": {
+ "bluetooth-le-cycling": {
   "about": "The Cycling Speed and Cadence Service is a Bluetooth SIG GATT service used by bicycle sensors. It reports cumulative wheel and crank revolution counts with event timestamps, from which a bike computer or fitness app calculates speed, distance and pedalling cadence.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-cycling"
+  ]
  },
- "bluetooth-ble-data-stream": {
+ "bluetooth-le-data-stream": {
   "about": "A custom, non-standard GATT service over Bluetooth Low Energy that streams real-time sensor or telemetry readings from a peripheral to a connected central, typically as characteristic notifications. Unlike the Bluetooth SIG's adopted services, its characteristics and data layout are defined by the application rather than by a published specification.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-data-stream"
+  ]
  },
- "bluetooth-ble-environmental": {
+ "bluetooth-le-environmental": {
   "about": "The Environmental Sensing Service is a Bluetooth Low Energy GATT service, defined by the Bluetooth SIG, for devices that report environmental measurements. It exposes characteristics such as temperature, humidity and pressure that a phone or gateway can read or subscribe to, and is used by weather stations and indoor climate sensors.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-environmental"
+  ]
  },
- "bluetooth-ble-file-transfer": {
+ "bluetooth-le-file-transfer": {
   "about": "This entry is a custom GATT service, not a Bluetooth SIG standard, for moving files or firmware images over Bluetooth Low Energy. A client writes commands to a control-point characteristic and the file content moves in chunks through a separate data characteristic, the pattern many vendors use for over-the-air updates.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-file-transfer"
+  ]
  },
- "bluetooth-ble-gamepad": {
+ "bluetooth-le-gamepad": {
   "about": "A Bluetooth LE gamepad uses the HID over GATT Profile, which carries USB-style Human Interface Device reports over the GATT HID Service. The device publishes a report descriptor describing its buttons and axes, then sends input reports as the controls change.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-gamepad"
+  ]
  },
- "bluetooth-ble-heart-rate": {
+ "bluetooth-le-heart-rate": {
   "about": "The Heart Rate Service is a Bluetooth SIG-adopted GATT service (UUID 0x180D) used by chest straps, watches and other fitness sensors. It reports heart rate measurements in beats per minute through notifications, optionally with energy expended and RR intervals, and exposes the sensor's body location.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-heart-rate"
+  ]
  },
- "bluetooth-ble-keyboard": {
+ "bluetooth-le-keyboard": {
   "about": "HID over GATT (HOGP) is the Bluetooth Low Energy profile, defined by the Bluetooth SIG, that carries Human Interface Device reports through the HID Service. A BLE keyboard uses it to describe itself with a report map and send key presses to a paired computer, phone or tablet, which treats it like a wired USB keyboard.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-keyboard"
+  ]
  },
- "bluetooth-ble-mouse": {
+ "bluetooth-le-mouse": {
   "about": "A Bluetooth Low Energy mouse uses HID over GATT, the Bluetooth SIG profile that carries USB-style Human Interface Device reports through the HID Service. The device exposes a report map describing its buttons, motion and wheel, and sends input reports as notifications to the connected computer or phone.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-mouse"
+  ]
  },
- "bluetooth-ble-presenter": {
+ "bluetooth-le-presenter": {
   "about": "A Bluetooth LE presentation clicker is a HID over GATT keyboard device. It exposes the GATT HID Service and sends key reports such as Page Up and Page Down, so presentation software on the paired host advances or goes back through slides.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-presenter"
+  ]
  },
- "bluetooth-ble-proximity": {
+ "bluetooth-le-proximity": {
   "about": "The Bluetooth SIG's Proximity and Find Me profiles use Bluetooth Low Energy to raise an alert when a device moves out of range or to make it signal on request. They build on the Immediate Alert, Link Loss and Tx Power GATT services, which let a client trigger an alert, set the alert level used on disconnection and estimate distance from transmit power.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-proximity"
+  ]
  },
- "bluetooth-ble-remote": {
+ "bluetooth-le-remote": {
   "about": "A Bluetooth Low Energy media remote uses the HID over GATT profile with consumer control reports, the HID usage page for media keys. Through the HID Service the paired host receives play, pause, volume and track-skip commands, as it would from the media keys of a keyboard.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-remote"
+  ]
  },
- "bluetooth-ble-running": {
+ "bluetooth-le-running": {
   "about": "The Running Speed and Cadence Service is a Bluetooth SIG GATT service for foot pods and other running sensors. It reports instantaneous speed and cadence, and optionally stride length, total distance and whether the user is walking or running, as notifications to a watch, phone or fitness app.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-running"
+  ]
  },
- "bluetooth-ble-thermometer": {
+ "bluetooth-le-thermometer": {
   "about": "The Health Thermometer Service is a Bluetooth SIG GATT service for thermometers. Its Temperature Measurement characteristic reports readings in Celsius or Fahrenheit, optionally with a timestamp and temperature type (such as body site), and devices can also send intermediate readings while measuring.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-thermometer"
+  ]
  },
- "bluetooth-ble-weight-scale": {
+ "bluetooth-le-weight-scale": {
   "about": "The Weight Scale Service is a Bluetooth SIG-adopted GATT service (UUID 0x181D) for body weight scales. It sends weight measurements, optionally with a timestamp, user ID, BMI and height, as indications, and describes the scale's supported features and measurement resolution.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy"
+  "wikipedia": "https://en.wikipedia.org/wiki/Bluetooth_Low_Energy",
+  "former_slugs": [
+   "bluetooth-ble-weight-scale"
+  ]
  },
  "bmp": {
   "about": "The BGP Monitoring Protocol (BMP) lets routers stream their BGP state to a monitoring station. A router opens a session to a collector and reports peer up and down events, the routes received from each peer, and statistics, giving operators visibility without peering with the router. Defined in RFC 7854.",
@@ -223,10 +298,6 @@
   "about": "The Debug Adapter Protocol, created by Microsoft for Visual Studio Code, standardizes communication between a development tool and a debugger through a debug adapter. Content-Length-framed JSON messages cover launching or attaching, breakpoints, stepping, threads, stack frames, scopes, variables and program output.",
   "wikipedia": null
  },
- "datalink": {
-  "about": "Raw Ethernet framing at the data link layer (layer 2): frames carrying destination and source MAC addresses, an EtherType or length field and a payload, sent and received directly on a network interface without an IP stack in between. Raw frame access is used for custom layer 2 protocols, network testing and packet injection.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Ethernet_frame"
- },
  "daytime": {
   "about": "The Daytime Protocol is a simple Internet service that returns the current date and time as a human-readable line of text. A client connects over TCP or sends a UDP datagram, and the server replies with the time in no fixed format. Defined in RFC 867, it is now used mainly for testing and debugging.",
   "wikipedia": "https://en.wikipedia.org/wiki/Daytime_Protocol"
@@ -234,10 +305,6 @@
  "db2": {
   "about": "IBM Db2 is a family of relational database products from IBM. Its clients talk to the server using DRDA (Distributed Relational Database Architecture), an Open Group standard wire protocol for connecting, authenticating and running SQL statements, which Apache Derby's network server also implements.",
   "wikipedia": "https://en.wikipedia.org/wiki/IBM_Db2"
- },
- "dc": {
-  "about": "Direct Connect (NMDC) is a peer-to-peer file sharing protocol in which clients connect to a central hub for chat, user lists and file searches, while files are transferred directly between clients. DC++ is a widely used client.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Direct_Connect_(protocol)"
  },
  "devp2p": {
   "about": "devp2p is the peer-to-peer networking stack used by Ethereum execution clients. Nodes, identified by enode URLs, connect over the encrypted RLPx transport, exchange Hello messages to agree on capabilities, and then run subprotocols such as the eth wire protocol to exchange chain status, block headers and bodies, and transactions.",
@@ -327,6 +394,13 @@
   "about": "EtherCAT is a real-time industrial Ethernet fieldbus for automation, developed by Beckhoff and standardised in IEC 61158. A master sends frames that pass through every slave device on the segment, each reading and inserting its process data on the fly, which gives short, deterministic cycle times. It is maintained by the EtherCAT Technology Group.",
   "wikipedia": "https://en.wikipedia.org/wiki/EtherCAT"
  },
+ "ethernet": {
+  "about": "Raw Ethernet framing at the data link layer (layer 2): frames carrying destination and source MAC addresses, an EtherType or length field and a payload, sent and received directly on a network interface without an IP stack in between. Raw frame access is used for custom layer 2 protocols, network testing and packet injection.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Ethernet_frame",
+  "former_slugs": [
+   "datalink"
+  ]
+ },
  "ethernet-ip": {
   "about": "EtherNet/IP is an industrial Ethernet protocol that adapts the Common Industrial Protocol (CIP) to standard Ethernet and TCP/IP, managed by ODVA. Controllers, drives and I/O devices use it for device discovery, explicit messaging to read and write CIP object attributes, and implicit cyclic I/O exchange.",
   "wikipedia": "https://en.wikipedia.org/wiki/EtherNet/IP"
@@ -343,9 +417,12 @@
   "about": "The Financial Information eXchange (FIX) protocol is a messaging standard for electronic trading. Its session layer handles logon, sequence numbers, heartbeats and resending lost messages, while application messages carry orders, executions, cancels and market data as tag=value fields between investment firms, brokers and exchanges. It is maintained by the FIX Trading Community.",
   "wikipedia": "https://en.wikipedia.org/wiki/Financial_Information_eXchange"
  },
- "fluentforward": {
+ "fluent-forward": {
   "about": "The Fluent Forward protocol is the MessagePack-based transport used by Fluentd and Fluent Bit to send log events between agents and aggregators. Each event carries a tag, a timestamp and a record, and senders can request acknowledgements so that delivery can be confirmed before data is discarded.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Fluentd"
+  "wikipedia": "https://en.wikipedia.org/wiki/Fluentd",
+  "former_slugs": [
+   "fluentforward"
+  ]
  },
  "ftp": {
   "about": "FTP (File Transfer Protocol) transfers files between a client and server using a text command connection and separate data connections for file contents and directory listings. It supports login, directory navigation, upload, download, rename and delete. It is defined in RFC 959.",
@@ -419,13 +496,19 @@
   "about": "Apache Guacamole is a clientless remote desktop gateway that gives web browsers access to VNC, RDP and SSH sessions. Its Guacamole protocol is a text-based display and input protocol spoken between clients and the guacd proxy daemon, which translates it to and from the underlying remote desktop protocols.",
   "wikipedia": "https://en.wikipedia.org/wiki/Apache_Guacamole"
  },
- "h323": {
+ "h-323": {
   "about": "H.323 is an ITU-T recommendation for audio, video and data communication over packet networks, long used for VoIP and video conferencing. It combines H.225.0 RAS for registration and admission with a gatekeeper, H.225.0 call signalling based on Q.931, and H.245 for negotiating the media channels, which are carried over RTP.",
-  "wikipedia": "https://en.wikipedia.org/wiki/H.323"
+  "wikipedia": "https://en.wikipedia.org/wiki/H.323",
+  "former_slugs": [
+   "h323"
+  ]
  },
- "h323-gatekeeper": {
+ "h-323-gatekeeper": {
   "about": "An H.323 gatekeeper is the optional control entity of an ITU-T H.323 voice and video network. Endpoints talk to it using the H.225.0 RAS (Registration, Admission and Status) protocol to discover it, register their aliases, request admission and bandwidth for calls, and resolve the addresses of other endpoints.",
-  "wikipedia": "https://en.wikipedia.org/wiki/H.323"
+  "wikipedia": "https://en.wikipedia.org/wiki/H.323",
+  "former_slugs": [
+   "h323-gatekeeper"
+  ]
  },
  "hdfs": {
   "about": "HDFS (Hadoop Distributed File System) is the distributed file system of Apache Hadoop. A NameNode holds the namespace and block locations, while DataNodes store the file blocks. Clients use Hadoop RPC to the NameNode for metadata operations and stream block data to and from DataNodes.",
@@ -447,13 +530,26 @@
   "about": "HTTP (Hypertext Transfer Protocol) is the request-response application protocol of the World Wide Web. Clients send requests with a method, target, headers and optional body, and servers return a status code, headers and content. Its semantics are defined by the IETF in RFC 9110, with HTTP/1.1, HTTP/2 and HTTP/3 as wire versions.",
   "wikipedia": "https://en.wikipedia.org/wiki/HTTP"
  },
- "http2": {
+ "http-2": {
   "about": "HTTP/2 is the second major version of the Hypertext Transfer Protocol, defined in RFC 9113 (originally RFC 7540). It keeps HTTP's semantics but uses a binary framing layer that multiplexes many concurrent request and response streams over one connection, with HPACK header compression and flow control.",
-  "wikipedia": "https://en.wikipedia.org/wiki/HTTP/2"
+  "wikipedia": "https://en.wikipedia.org/wiki/HTTP/2",
+  "former_slugs": [
+   "http2"
+  ]
  },
- "http3": {
+ "http-3": {
   "about": "HTTP/3 is the third major version of HTTP, carrying requests and responses over QUIC instead of TCP. QUIC provides encrypted, multiplexed streams over UDP, so a lost packet does not stall unrelated requests, and HTTP/3 uses QPACK for header compression. Defined in RFC 9114.",
-  "wikipedia": "https://en.wikipedia.org/wiki/HTTP/3"
+  "wikipedia": "https://en.wikipedia.org/wiki/HTTP/3",
+  "former_slugs": [
+   "http3"
+  ]
+ },
+ "http-proxy": {
+  "about": "An HTTP proxy is an intermediary server that forwards HTTP requests from clients to other servers. Clients send requests with absolute URLs for plain HTTP and use the CONNECT method to open tunnels for HTTPS and other TCP traffic; proxies are used for caching, filtering, access control and inspecting traffic.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Proxy_server",
+  "former_slugs": [
+   "proxy"
+  ]
  },
  "icap": {
   "about": "The Internet Content Adaptation Protocol (ICAP) is an HTTP-like protocol defined in RFC 3507. Proxies and gateways use it to hand HTTP requests and responses to an external server for modification or inspection, typically for virus scanning, content filtering or data loss prevention, through REQMOD and RESPMOD requests.",
@@ -487,6 +583,13 @@
   "about": "InfluxDB is an open-source time-series database. Its version 2 HTTP API accepts points written in line protocol and answers queries written in Flux or InfluxQL, and is used to store metrics, sensor readings and events sent by collectors such as Telegraf.",
   "wikipedia": "https://en.wikipedia.org/wiki/InfluxDB"
  },
+ "ip": {
+  "about": "Raw IP sockets let a program send and receive IP packets of any protocol number directly, bypassing the operating system's TCP and UDP handling. They are used to implement or observe protocols that run straight over IP, such as GRE, ESP, AH, SCTP or ICMP, and usually require administrator privileges.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Raw_socket",
+  "former_slugs": [
+   "raw-ip"
+  ]
+ },
  "ipfix": {
   "about": "IP Flow Information Export (IPFIX) is an IETF protocol, defined in RFC 7011, for exporting network flow records from routers, switches and probes to collectors. It is based on Cisco NetFlow version 9 and uses templates that describe the fields of each record, so exporters can send flexible sets of information elements.",
   "wikipedia": "https://en.wikipedia.org/wiki/IP_Flow_Information_Export"
@@ -507,17 +610,23 @@
   "about": "Internet Relay Chat (IRC) is a text-based chat protocol in which clients connect to networks of servers to join channels and exchange messages, originally described in RFC 1459. It supports group conversation in channels, private messages between users, and channel operators who manage membership and modes.",
   "wikipedia": "https://en.wikipedia.org/wiki/Internet_Relay_Chat"
  },
+ "is-is": {
+  "about": "Intermediate System to Intermediate System is a link-state interior gateway routing protocol, standardised by ISO as ISO/IEC 10589 and adapted for IP routing in RFC 1195. Routers exchange hello and link-state PDUs directly over the data link layer rather than over IP, and compute shortest paths with Dijkstra's algorithm. It is widely used in service provider networks.",
+  "wikipedia": "https://en.wikipedia.org/wiki/IS-IS",
+  "former_slugs": [
+   "isis"
+  ]
+ },
  "iscsi": {
   "about": "iSCSI carries SCSI storage commands over TCP/IP, letting an initiator use block storage on a remote target as if it were a local disk. Sessions start with a login phase, optionally with CHAP authentication, and targets expose logical units (LUNs). It is defined in RFC 7143 and is widely used in storage area networks.",
   "wikipedia": "https://en.wikipedia.org/wiki/ISCSI"
  },
- "isis": {
-  "about": "Intermediate System to Intermediate System is a link-state interior gateway routing protocol, standardised by ISO as ISO/IEC 10589 and adapted for IP routing in RFC 1195. Routers exchange hello and link-state PDUs directly over the data link layer rather than over IP, and compute shortest paths with Dijkstra's algorithm. It is widely used in service provider networks.",
-  "wikipedia": "https://en.wikipedia.org/wiki/IS-IS"
- },
- "iso8583": {
+ "iso-8583": {
   "about": "ISO 8583 is the international standard for messages exchanged in card payment systems. Acquirers, card networks and issuers use it for authorisation, financial, reversal and network-management requests and responses, each identified by a message type indicator and a bitmap of the data elements present. Framing on the wire, such as a length prefix over TCP, varies between networks.",
-  "wikipedia": "https://en.wikipedia.org/wiki/ISO_8583"
+  "wikipedia": "https://en.wikipedia.org/wiki/ISO_8583",
+  "former_slugs": [
+   "iso8583"
+  ]
  },
  "jetdirect": {
   "about": "JetDirect, also called AppSocket or raw printing, is a method of printing in which a client opens a TCP connection to a network printer and sends the print job data directly. It originated with HP's JetDirect print servers; printers also accept Printer Job Language (PJL) commands on the same connection for job control and status queries.",
@@ -699,9 +808,12 @@
   "about": "The Network Configuration Protocol (NETCONF) is an IETF protocol, defined in RFC 6241, for installing, manipulating and deleting the configuration of network devices. It uses XML-encoded remote procedure calls, usually over SSH, on datastores such as running and candidate, with data modelled in YANG.",
   "wikipedia": "https://en.wikipedia.org/wiki/NETCONF"
  },
- "netflowv9": {
+ "netflow-v9": {
   "about": "NetFlow version 9 is Cisco's template-based format for exporting IP traffic flow records. Exporters such as routers send UDP packets containing templates that describe record layouts, followed by flow records summarizing traffic by addresses, ports and byte counts, to a collector. It is documented in RFC 3954 and is the basis of IPFIX.",
-  "wikipedia": "https://en.wikipedia.org/wiki/NetFlow"
+  "wikipedia": "https://en.wikipedia.org/wiki/NetFlow",
+  "former_slugs": [
+   "netflowv9"
+  ]
  },
  "nfc": {
   "about": "Near-field communication is a set of short-range wireless standards for contactless exchange between a reader and a card, tag or phone. NFC Forum Type 4 tags and contactless smart cards are addressed with ISO/IEC 7816-4 APDU commands, typically to select an application and read NDEF data; on computers, readers are usually accessed through the PC/SC interface.",
@@ -718,6 +830,13 @@
  "nis": {
   "about": "NIS (Network Information Service), originally called Yellow Pages, is a Sun Microsystems directory service for distributing system configuration such as user accounts, groups and host names across Unix machines. Clients query NIS servers for entries in named maps through ONC RPC.",
   "wikipedia": "https://en.wikipedia.org/wiki/Network_Information_Service"
+ },
+ "nmdc": {
+  "about": "Direct Connect (NMDC) is a peer-to-peer file sharing protocol in which clients connect to a central hub for chat, user lists and file searches, while files are transferred directly between clients. DC++ is a widely used client.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Direct_Connect_(protocol)",
+  "former_slugs": [
+   "dc"
+  ]
  },
  "nmdc-peer": {
   "about": "NMDC (Neo-Modus Direct Connect) is the original protocol of the Direct Connect peer-to-peer file-sharing network. Users meet on hubs, and the client-to-client part of the protocol connects two peers directly to negotiate who uploads and to transfer file lists and files.",
@@ -795,9 +914,12 @@
   "about": "OpenFlow is a protocol that lets a software-defined networking controller program the forwarding tables of switches remotely, maintained by the Open Networking Foundation. The controller installs flow entries that match packets and specify actions, and switches send it packets that match no entry along with statistics and port status.",
   "wikipedia": "https://en.wikipedia.org/wiki/OpenFlow"
  },
- "openid": {
+ "openid-connect": {
   "about": "OpenID Connect is an identity layer on top of OAuth 2.0, maintained by the OpenID Foundation, that lets applications verify a user's identity through an identity provider. The provider authenticates the user and issues an ID token, a signed JWT, alongside OAuth tokens, and publishes discovery metadata and a userinfo endpoint.",
-  "wikipedia": "https://en.wikipedia.org/wiki/OpenID_Connect"
+  "wikipedia": "https://en.wikipedia.org/wiki/OpenID_Connect",
+  "former_slugs": [
+   "openid"
+  ]
  },
  "openvpn": {
   "about": "OpenVPN is an open-source virtual private network system that builds encrypted tunnels using its own protocol based on TLS. A control channel carries the TLS handshake for authentication and key exchange inside reliably delivered packets, while a separate data channel carries the tunnelled IP or Ethernet traffic over UDP or TCP.",
@@ -835,13 +957,12 @@
   "about": "Prometheus is an open-source monitoring system and time-series database, a Cloud Native Computing Foundation project. It collects metrics by periodically scraping HTTP endpoints, conventionally /metrics, that applications and exporters serve in a plain-text exposition format, which was the basis for OpenMetrics.",
   "wikipedia": "https://en.wikipedia.org/wiki/Prometheus_(software)"
  },
- "prometheusremotewrite": {
+ "prometheus-remote-write": {
   "about": "Prometheus Remote Write is the protocol Prometheus and compatible agents use to push collected samples to a remote storage system. The sender POSTs batches of time series, each a set of labels with timestamped samples, as Snappy-compressed Protocol Buffers over HTTP. It is specified by the Prometheus project.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Prometheus_(software)"
- },
- "proxy": {
-  "about": "An HTTP proxy is an intermediary server that forwards HTTP requests from clients to other servers. Clients send requests with absolute URLs for plain HTTP and use the CONNECT method to open tunnels for HTTPS and other TCP traffic; proxies are used for caching, filtering, access control and inspecting traffic.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Proxy_server"
+  "wikipedia": "https://en.wikipedia.org/wiki/Prometheus_(software)",
+  "former_slugs": [
+   "prometheusremotewrite"
+  ]
  },
  "ptp": {
   "about": "PTP (Precision Time Protocol) synchronizes clocks across a network, typically to sub-microsecond accuracy. A grandmaster clock sends Sync and Follow_Up messages and answers Delay_Req messages so other clocks can compute their offset and path delay, with a best master clock algorithm choosing the time source. It is defined in IEEE 1588.",
@@ -870,10 +991,6 @@
  "radsec": {
   "about": "RadSec carries RADIUS authentication, authorisation and accounting messages over TLS instead of UDP. Network access servers and RADIUS proxies use it to protect credentials and accounting data across untrusted networks, usually with mutual certificate authentication, as in the eduroam roaming federation. RADIUS over TLS is defined in RFC 6614.",
   "wikipedia": "https://en.wikipedia.org/wiki/RadSec"
- },
- "raw-ip": {
-  "about": "Raw IP sockets let a program send and receive IP packets of any protocol number directly, bypassing the operating system's TCP and UDP handling. They are used to implement or observe protocols that run straight over IP, such as GRE, ESP, AH, SCTP or ICMP, and usually require administrator privileges.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Raw_socket"
  },
  "rcon": {
   "about": "RCON is a remote console protocol defined by Valve for Source engine game servers and also adopted by Minecraft. Over TCP, a client authenticates with a password and then sends console commands, receiving their output in packets that carry a request ID, type and text body.",
@@ -951,13 +1068,19 @@
   "about": "S7comm is Siemens' proprietary protocol for communicating with SIMATIC S7 programmable logic controllers. Engineering software, HMIs and other controllers use it over ISO-on-TCP (RFC 1006) to read and write data blocks, inputs, outputs and memory areas, and to query the controller's state.",
   "wikipedia": "https://en.wikipedia.org/wiki/Simatic"
  },
- "samlidp": {
+ "saml-idp": {
   "about": "A SAML identity provider is the party in the OASIS Security Assertion Markup Language 2.0 standard that authenticates users and issues signed XML assertions about them. Service providers redirect users to the identity provider for single sign-on and receive the assertion, typically through the HTTP Redirect or HTTP POST binding.",
-  "wikipedia": "https://en.wikipedia.org/wiki/SAML_2.0"
+  "wikipedia": "https://en.wikipedia.org/wiki/SAML_2.0",
+  "former_slugs": [
+   "samlidp"
+  ]
  },
- "samlsp": {
+ "saml-sp": {
   "about": "A SAML service provider is the application side of SAML 2.0 single sign-on, an XML-based OASIS standard. Instead of authenticating users itself, the service provider redirects them to an identity provider and accepts the signed authentication assertion returned through the browser, typically by HTTP-Redirect or HTTP-POST bindings.",
-  "wikipedia": "https://en.wikipedia.org/wiki/SAML_2.0"
+  "wikipedia": "https://en.wikipedia.org/wiki/SAML_2.0",
+  "former_slugs": [
+   "samlsp"
+  ]
  },
  "scep": {
   "about": "The Simple Certificate Enrollment Protocol lets devices obtain X.509 certificates from a certificate authority over HTTP, and is widely used by network equipment and mobile device management. Clients fetch the CA certificate and capabilities and submit PKCS #10 requests wrapped in CMS messages. Originally developed at Cisco, it is documented in RFC 8894.",
@@ -994,10 +1117,6 @@
  "snowflake": {
   "about": "Snowflake is a cloud data warehouse from Snowflake Inc. Its drivers and connectors talk to the service through an HTTPS REST protocol: they log in to obtain a session token, submit SQL statements and fetch result sets as JSON or Apache Arrow data.",
   "wikipedia": "https://en.wikipedia.org/wiki/Snowflake_Inc."
- },
- "socket-file": {
-  "about": "A Unix domain socket is an inter-process communication endpoint that appears as a file in the file system rather than as a network address. Processes on the same host connect to the socket's path and exchange data with stream or datagram semantics, as with network sockets but without the network stack. Services such as Docker and database servers expose local interfaces this way.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Unix_domain_socket"
  },
  "socket-io": {
   "about": "Socket.IO is a library and protocol for real-time, bidirectional, event-based communication between web clients and servers. It runs on top of Engine.IO, which provides the connection over WebSocket or HTTP long-polling, and adds namespaces, named events, acknowledgements and rooms for broadcasting.",
@@ -1119,18 +1238,6 @@
   "about": "Tor relays are the onion routers of the Tor anonymity network, run by volunteers. Relays talk to each other and to clients over TLS using fixed-size cells, and a client builds circuits through several relays, typically a guard, a middle and an exit, wrapping its traffic in layered encryption so no single relay knows both ends.",
   "wikipedia": "https://en.wikipedia.org/wiki/Tor_(network)"
  },
- "torrent-dht": {
-  "about": "The BitTorrent Mainline DHT is a Kademlia-based distributed hash table that lets BitTorrent clients find peers for a torrent without a tracker. Nodes exchange bencoded KRPC messages over UDP, such as ping, find_node, get_peers and announce_peer, as specified in BEP 5.",
-  "wikipedia": "https://en.wikipedia.org/wiki/Mainline_DHT"
- },
- "torrent-peer": {
-  "about": "The BitTorrent peer wire protocol is how BitTorrent clients exchange pieces of shared files with each other. After a handshake that identifies the torrent by its info hash, peers announce which pieces they have, signal interest and choking, and request and send blocks of data. It is specified in BEP 3.",
-  "wikipedia": "https://en.wikipedia.org/wiki/BitTorrent"
- },
- "torrent-tracker": {
-  "about": "A BitTorrent tracker is a server that helps peers in the BitTorrent file-sharing protocol find each other. Clients periodically announce the torrents they are downloading or seeding, identified by info hash, and receive lists of other peers; a scrape request returns seeder and leecher counts for a torrent.",
-  "wikipedia": "https://en.wikipedia.org/wiki/BitTorrent_tracker"
- },
  "tr-069": {
   "about": "TR-069, the CPE WAN Management Protocol (CWMP), is a Broadband Forum standard for remote management of customer premises equipment such as home routers, modems and set-top boxes. The device opens a session to an auto-configuration server with an Inform message, and the server uses SOAP-over-HTTP RPCs to read and set parameters, download firmware or reboot.",
   "wikipedia": "https://en.wikipedia.org/wiki/TR-069"
@@ -1151,6 +1258,13 @@
   "about": "UDP (User Datagram Protocol) is a connectionless transport protocol that sends individual datagrams between ports on networked hosts. It adds only port numbers, a length and a checksum to IP, with no handshake, delivery guarantee, ordering or congestion control. It is defined in RFC 768 and underlies DNS, DHCP and many real-time protocols.",
   "wikipedia": "https://en.wikipedia.org/wiki/User_Datagram_Protocol"
  },
+ "unix-socket": {
+  "about": "A Unix domain socket is an inter-process communication endpoint that appears as a file in the file system rather than as a network address. Processes on the same host connect to the socket's path and exchange data with stream or datagram semantics, as with network sockets but without the network stack. Services such as Docker and database servers expose local interfaces this way.",
+  "wikipedia": "https://en.wikipedia.org/wiki/Unix_domain_socket",
+  "former_slugs": [
+   "socket-file"
+  ]
+ },
  "usb": {
   "about": "Universal Serial Bus is the standard interface for connecting peripherals to computers, maintained by the USB Implementers Forum. A host enumerates each device by reading its descriptors, then exchanges data through control, bulk, interrupt and isochronous transfers on endpoints; libraries such as libusb give applications direct access to devices from user space.",
   "wikipedia": "https://en.wikipedia.org/wiki/USB"
@@ -1163,9 +1277,12 @@
   "about": "A USB keyboard is a device of the USB Human Interface Device (HID) class. It describes itself to the host with a report descriptor and sends input reports listing modifier keys and currently pressed key codes; the boot protocol variant lets firmware use it before an operating system loads.",
   "wikipedia": "https://en.wikipedia.org/wiki/USB_human_interface_device_class"
  },
- "usb-massstorage": {
+ "usb-mass-storage": {
   "about": "The USB mass storage device class lets a host computer access storage devices such as flash drives, memory card readers and external disks as block devices. Most such devices use the Bulk-Only Transport, in which the host wraps SCSI commands in command blocks and the device returns data and a status block.",
-  "wikipedia": "https://en.wikipedia.org/wiki/USB_mass_storage_device_class"
+  "wikipedia": "https://en.wikipedia.org/wiki/USB_mass_storage_device_class",
+  "former_slugs": [
+   "usb-massstorage"
+  ]
  },
  "usb-mouse": {
   "about": "A USB mouse is a device of the USB Human Interface Device (HID) class. It describes its data format in a HID report descriptor and sends the host periodic input reports carrying button state and relative movement over an interrupt endpoint, so standard operating system drivers work without vendor software.",
@@ -1175,9 +1292,12 @@
   "about": "USB CDC ACM (Communications Device Class, Abstract Control Model) is the standard USB device class for virtual serial ports. A device using it appears to the host as a serial port, such as /dev/ttyACM0 on Linux or a COM port on Windows, without a vendor driver, and is common on microcontroller boards, modems and debug consoles. It is defined by the USB Implementers Forum.",
   "wikipedia": "https://en.wikipedia.org/wiki/USB_communications_device_class"
  },
- "usb-smartcard": {
+ "usb-smart-card": {
   "about": "CCID (Chip Card Interface Device) is the USB device class for smart card readers. The host sends commands to the reader to power the card and exchange ISO/IEC 7816-4 APDUs with it, which lets standard PC/SC middleware work with smart cards such as PIV and other identity cards.",
-  "wikipedia": "https://en.wikipedia.org/wiki/CCID_(protocol)"
+  "wikipedia": "https://en.wikipedia.org/wiki/CCID_(protocol)",
+  "former_slugs": [
+   "usb-smartcard"
+  ]
  },
  "vault": {
   "about": "The HashiCorp Vault HTTP API is the interface applications and operators use to work with Vault, a secrets management system. Clients authenticate through an auth method to obtain a token, then read and write secrets; the KV version 2 secrets engine stores versioned key-value secrets with metadata. OpenBao, a fork, offers a compatible API.",

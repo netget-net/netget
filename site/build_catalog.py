@@ -963,6 +963,41 @@ def redirect_page():
 """
 
 
+def moved_page(entry):
+    """protocols/<former slug>.html for a protocol that was renamed: a link to its old page
+    lands on its page."""
+    target = f'{entry["slug"]}.html'
+    name = esc(entry["name"])
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>{name} | NetGet</title>
+    <meta name="description" content="{name} is now at protocols/{target}.">
+    <meta name="robots" content="noindex">
+    <link rel="canonical" href="{SITE_URL}/protocols/{target}">
+    <meta http-equiv="refresh" content="0; url={target}">
+</head>
+<body>
+    <p>This protocol's page is <a href="{target}">{name}</a>.</p>
+</body>
+</html>
+"""
+
+
+def former_slugs(entries):
+    """{former slug: entry}: the slugs `protocol_about.json` lists under `former_slugs` for a
+    renamed protocol, none of them a current page."""
+    current = {entry["slug"] for entry in entries}
+    moved = {}
+    for entry in entries:
+        for old in about_of(entry).get("former_slugs", []):
+            if old in current or old in moved:
+                raise SystemExit(f"{ABOUT_FILE.name}: former slug {old!r} of {entry['slug']} is taken")
+            moved[old] = entry
+    return moved
+
+
 def sitemap(entries):
     urls = [f"{SITE_URL}/{page}" for page in STATIC_PAGES]
     urls.extend(f'{SITE_URL}/protocols/{entry["slug"]}.html' for entry in entries)
@@ -1000,12 +1035,15 @@ def build(catalog, out):
     pages = out / "protocols"
     pages.mkdir(parents=True, exist_ok=True)
     entries = catalog["protocols"]
-    wanted = {"index.html"} | {f'{entry["slug"]}.html' for entry in entries}
+    moved = former_slugs(entries)
+    wanted = {"index.html"} | {f'{entry["slug"]}.html' for entry in entries} | {f"{old}.html" for old in moved}
     # A protocol that left the registry leaves no page behind.
     for stale in pages.glob("*.html"):
         if stale.name not in wanted:
             stale.unlink()
     (pages / "index.html").write_text(redirect_page())
+    for old, entry in moved.items():
+        (pages / f"{old}.html").write_text(moved_page(entry))
     data = index_data(catalog)
     (pages / "index.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     landing = out / "index.html"
@@ -1187,7 +1225,9 @@ def check(out):
         meta = data["meta"]
     except (ValueError, KeyError):
         raise SystemExit(f"{index} is not a catalogue index: run {how}")
-    pages = {p.stem for p in (out / "protocols").glob("*.html")} - {"index"}
+    # Pages for a renamed protocol's former slugs only point at its page.
+    former = {old for about in json.loads(ABOUT_FILE.read_text()).values() for old in about.get("former_slugs", [])}
+    pages = {p.stem for p in (out / "protocols").glob("*.html")} - {"index"} - former
     slugs = set(data["protocols"])
     if slugs != pages:
         problems.append(
