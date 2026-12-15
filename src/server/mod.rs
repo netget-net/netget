@@ -1175,7 +1175,6 @@ pub mod libp2p;
 pub mod lmtp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lorawan;
-// Zigbee: an EZSP network co-processor over ASH, reached over TCP.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chromecast;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1255,6 +1254,7 @@ pub mod wsdiscovery;
 pub mod zenoh;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod zeromq;
+// Zigbee: an EZSP network co-processor over ASH, reached over TCP.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod zigbee;
 #[cfg(not(target_arch = "wasm32"))]
