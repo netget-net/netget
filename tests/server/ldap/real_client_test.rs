@@ -371,8 +371,14 @@ async fn ldapsearch_completes_a_session_against_the_ldap_server() -> E2EResult<(
     .await
     .map_err(|_| "netget startup timed out")??;
     helpers::wait_for_server_listening(&server, Duration::from_secs(30)).await?;
-    let port = server.port;
-    println!("  LDAP server on port {port}");
+    // Through a recording relay, so Wireshark's LDAP dissector reads both sessions below:
+    // the entries with their long-form lengths, the multi-valued SETs, and the noSuchObject.
+    let (relay, streams) = crate::helpers::recording_relay::tcp_relay(
+        format!("127.0.0.1:{}", server.port).parse().unwrap(),
+    )
+    .await;
+    let port = relay.port();
+    println!("  LDAP server on port {}, relayed on {port}", server.port);
 
     // ---- Session 1: bind, search, and the entries ldapsearch rendered ----
     let (stdout, stderr, code) = ldapsearch(&bin, port, "dc=example,dc=com").await?;
@@ -482,6 +488,16 @@ async fn ldapsearch_completes_a_session_against_the_ldap_server() -> E2EResult<(
         parse_ldif(&err_stdout).is_empty(),
         "ldapsearch rendered entries for a search the server refused.\nstdout:\n{err_stdout}"
     );
+
+    let sessions = crate::helpers::recording_relay::recorded(&streams);
+    assert_eq!(sessions.len(), 2, "two ldapsearch runs, two connections");
+    for chunks in &sessions {
+        crate::helpers::recording_relay::replay(
+            crate::helpers::pcap_oracle::PcapOracle::tcp("ldap"),
+            chunks,
+        )
+        .assert_clean();
+    }
 
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;

@@ -419,6 +419,21 @@ fn close_connection_action() -> ActionDefinition {
 // ---------------------------------------------------------------------------
 
 impl Protocol for MemcachedProtocol {
+    fn get_startup_parameters(&self) -> Vec<crate::llm::actions::ParameterDefinition> {
+        vec![crate::llm::actions::ParameterDefinition {
+            name: "idle_timeout_secs".to_string(),
+            type_hint: "number".to_string(),
+            description: "Seconds a client that has sent a command may then send nothing \
+                          before the server closes its connection. Default 120."
+                .to_string(),
+            required: false,
+            example: serde_json::json!(120),
+            default: Some(serde_json::json!(
+                super::IDLE_BETWEEN_COMMANDS_TIMEOUT.as_secs()
+            )),
+        }]
+    }
+
     fn get_async_actions(&self, _state: &AppState) -> Vec<ActionDefinition> {
         Vec::new()
     }
@@ -471,7 +486,7 @@ impl Protocol for MemcachedProtocol {
 
         ProtocolMetadataV2::builder()
             .connect_hint("memstat --servers={addr}")
-            .state(DevelopmentState::Beta)
+            .state(DevelopmentState::Stable)
             // 11211 is above 1023; PrivilegedPort here would be dead code.
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(11211)
@@ -493,20 +508,23 @@ impl Protocol for MemcachedProtocol {
                  stored anywhere in this server.",
             )
             .e2e_testing(
-                "libmemcached 1.0.18's C tools are the independent peer, in \
-                 tests/server/memcached/real_client_test.rs: memcat reads a model-invented \
-                 value (it parses the VALUE header and reads exactly that many bytes, so a \
-                 wrong count shows up as an empty or truncated result rather than a pass), \
-                 and memstat and memping accept our STAT/END and VERSION replies. They are a \
-                 separate C implementation invoked as subprocesses, never linked. Neither \
-                 test is #[ignore]d and both now FAIL rather than skip when the binaries are \
-                 absent; until September 2026 they printed SKIPPED and returned Ok(()), a \
-                 silent pass, which is what held this at Experimental. The always-running \
-                 raw-socket tests remain the byte-level check - exact VALUE/END framing, byte \
-                 counts, a payload containing CRLF, and a rejected storage header consuming \
-                 its data block instead of leaving it to be parsed as commands. Untested \
-                 against any client for the binary protocol or the meta commands, neither of \
-                 which is implemented.",
+                "THREE independent clients, none linked and none sharing the server's framer, \
+                 none #[ignore]d and all failing rather than skipping when absent. \
+                 (1) pymemcache and (2) python-memcached, pure-Python clients, in \
+                 tests/server/memcached/python_clients_test.rs: each runs one session through \
+                 every verb the server implements -- get, multi-get, gets, set, add, replace, \
+                 append, prepend, cas, delete, incr, decr, touch, stats, flush_all, plus version \
+                 and quit from pymemcache -- with stores acknowledged only when the data block \
+                 the server counted is the one sent, the verbs the server decoded recorded and \
+                 required, and both sessions read by Wireshark's memcache dissector. \
+                 (3) libmemcached 1.0.18's C tools in real_client_test.rs: memcat reads a \
+                 model-invented value (a wrong VALUE byte count shows as an empty or truncated \
+                 result), memstat and memping accept the STAT/END and VERSION replies. The \
+                 raw-socket tests remain the byte-level check: VALUE/END framing, a payload \
+                 containing CRLF, a rejected storage header consuming its data block, and the \
+                 line, value, key and connection bounds on both sides. Untested against any \
+                 client for the binary protocol or the meta commands, neither of which is \
+                 implemented.",
             )
             .notes(
                 "STORES NOTHING BY DESIGN: there is no map or table in the Rust code, so \

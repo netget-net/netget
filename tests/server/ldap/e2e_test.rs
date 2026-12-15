@@ -433,6 +433,34 @@ mod e2e_ldap {
                 ]))
                 .expect_calls(1)
                 .and()
+                // Mock 3: the add, acknowledged only if it is the entry the client sent
+                .on_event("ldap_add")
+                .respond_with_actions_from_event(|event| {
+                    let attrs = &event["attributes"];
+                    let values = |name: &str| -> Vec<String> {
+                        let mut v: Vec<String> = attrs[name]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|x| x.as_str().map(String::from))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        v.sort();
+                        v
+                    };
+                    let ok = event["dn"] == "cn=testuser,dc=example,dc=com"
+                        && values("objectClass") == ["person", "top"]
+                        && values("cn") == ["testuser"]
+                        && values("sn") == ["User"];
+                    serde_json::json!([{
+                        "type": "ldap_add_response",
+                        "message_id": event["message_id"],
+                        "result_code": if ok { 0 } else { 53 }
+                    }])
+                })
+                .expect_calls(1)
+                .and()
         });
 
         let server = start_netget_server(server_config).await?;
@@ -470,9 +498,10 @@ mod e2e_ldap {
             )
             .await?;
 
-        // Check result - may succeed or fail depending on LLM response
-        println!("  [TEST] Add operation result code: {}", add_result.rc);
-        println!("  [TEST] ✓ Add operation completed");
+        assert_eq!(
+            add_result.rc, 0,
+            "the add must be decoded as sent and acknowledged: {add_result:?}"
+        );
 
         // Unbind
         ldap.unbind().await?;
@@ -523,6 +552,23 @@ mod e2e_ldap {
                 ]))
                 .expect_calls(1)
                 .and()
+                // Mock 3: the modify, acknowledged only if it is the change the client sent
+                .on_event("ldap_modify")
+                .respond_with_actions_from_event(|event| {
+                    let change = &event["changes"][0];
+                    let ok = event["dn"] == "cn=testuser,dc=example,dc=com"
+                        && event["changes"].as_array().map(|c| c.len()) == Some(1)
+                        && change["operation"] == "replace"
+                        && change["attribute"] == "mail"
+                        && change["values"] == serde_json::json!(["newemail@example.com"]);
+                    serde_json::json!([{
+                        "type": "ldap_modify_response",
+                        "message_id": event["message_id"],
+                        "result_code": if ok { 0 } else { 53 }
+                    }])
+                })
+                .expect_calls(1)
+                .and()
         });
 
         let server = start_netget_server(server_config).await?;
@@ -553,12 +599,10 @@ mod e2e_ldap {
         )];
         let modify_result = ldap.modify("cn=testuser,dc=example,dc=com", mods).await?;
 
-        // Check result
-        println!(
-            "  [TEST] Modify operation result code: {}",
-            modify_result.rc
+        assert_eq!(
+            modify_result.rc, 0,
+            "the modify must be decoded as sent and acknowledged: {modify_result:?}"
         );
-        println!("  [TEST] ✓ Modify operation completed");
 
         // Unbind
         ldap.unbind().await?;
@@ -609,6 +653,18 @@ mod e2e_ldap {
                 ]))
                 .expect_calls(1)
                 .and()
+                // Mock 3: the delete, acknowledged only for the DN the client named
+                .on_event("ldap_delete")
+                .respond_with_actions_from_event(|event| {
+                    let ok = event["dn"] == "cn=testuser,dc=example,dc=com";
+                    serde_json::json!([{
+                        "type": "ldap_delete_response",
+                        "message_id": event["message_id"],
+                        "result_code": if ok { 0 } else { 53 }
+                    }])
+                })
+                .expect_calls(1)
+                .and()
         });
 
         let server = start_netget_server(server_config).await?;
@@ -634,12 +690,10 @@ mod e2e_ldap {
         println!("  [TEST] Deleting entry cn=testuser,dc=example,dc=com");
         let delete_result = ldap.delete("cn=testuser,dc=example,dc=com").await?;
 
-        // Check result
-        println!(
-            "  [TEST] Delete operation result code: {}",
-            delete_result.rc
+        assert_eq!(
+            delete_result.rc, 0,
+            "the delete must be decoded as sent and acknowledged: {delete_result:?}"
         );
-        println!("  [TEST] ✓ Delete operation completed");
 
         // Unbind
         ldap.unbind().await?;

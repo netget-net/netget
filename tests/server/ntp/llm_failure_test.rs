@@ -45,7 +45,7 @@ async fn test_ntp_answers_kiss_of_death_when_llm_fails() -> E2EResult<()> {
             .expect_calls(1)
             .and()
         // No rule for `ntp_request`: the mock answers 500, the LLM call fails, and the
-        // server must fall back to the correct static time response.
+        // server must answer with a Kiss-o'-Death, never a time sample.
     });
 
     let server = start_netget_server(server_config).await?;

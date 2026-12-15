@@ -325,3 +325,69 @@ async fn a_bind_parked_for_a_human_is_never_closed_by_the_deadline() {
         Ok(Err(e)) => panic!("the connection was reset while parked: {e}"),
     }
 }
+
+/// The idle bound these tests drive, passed to the server as `idle_timeout_secs`. The default
+/// (`src/server/ldap/mod.rs::IDLE_BETWEEN_MESSAGES_TIMEOUT`) is 900 seconds; the override is the
+/// operator's and is what makes the bound reachable from a test.
+const IDLE_BETWEEN_MESSAGES_TIMEOUT: Duration = Duration::from_secs(3);
+
+#[tokio::test]
+async fn an_answered_session_that_goes_quiet_is_closed_at_the_idle_bound() {
+    // The idle bound driven to expiry, not only shown to outlast the first one. The first-message
+    // bound stays at a minute here so it cannot be what fires. Remove the deadline around the
+    // idle read and this connection is still open when the assertion window ends.
+    let state = new_state().await;
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let server_id = ServerForm {
+        protocol: "ldap".to_string(),
+        port: Some(0),
+        instruction: Some(String::new()),
+        startup_params: Some(serde_json::json!({
+            "first_byte_timeout_secs": 60,
+            "idle_timeout_secs": IDLE_BETWEEN_MESSAGES_TIMEOUT.as_secs(),
+        })),
+        ..Default::default()
+    }
+    .create(&state, tx)
+    .await
+    .expect("create ldap server");
+    let port = wait_for_port(&state, server_id).await;
+
+    let mut peer = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connect");
+    peer.write_all(ANONYMOUS_BIND).await.expect("write bind");
+    peer.flush().await.expect("flush");
+    let mut reply = [0u8; 256];
+    let n = tokio::time::timeout(Duration::from_secs(30), peer.read(&mut reply))
+        .await
+        .expect("the server should answer the bind promptly")
+        .expect("read");
+    assert!(
+        n >= 7 && reply[5] == 0x61,
+        "expected a BindResponse, got {:02x?}",
+        &reply[..n]
+    );
+
+    let started = std::time::Instant::now();
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(30), peer.read_to_end(&mut rest)).await;
+    let elapsed = started.elapsed();
+    assert!(
+        read.is_ok(),
+        "a bound session idle for 30s was still open with a {}s idle bound — the idle deadline \
+         is not being applied",
+        IDLE_BETWEEN_MESSAGES_TIMEOUT.as_secs()
+    );
+    read.unwrap().expect("read to EOF");
+    assert!(
+        rest.is_empty(),
+        "a peer dropped for silence is not refused, so nothing is written: {:02x?}",
+        rest
+    );
+    assert!(
+        elapsed >= IDLE_BETWEEN_MESSAGES_TIMEOUT / 2,
+        "closed after only {}ms — that is not the configured idle bound",
+        elapsed.as_millis()
+    );
+}

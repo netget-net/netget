@@ -298,11 +298,7 @@ impl Protocol for LdapProtocol {
 
         ProtocolMetadataV2::builder()
             .connect_hint("ldapsearch -x -H ldap://{addr} -b dc=example,dc=com '(objectClass=*)'")
-            // Beta: exercised against TWO real, independent clients — ldap3 (Rust) and
-            // OpenLDAP's own `ldapsearch` (C) — covering bind and search, with the write
-            // operations covered by ldap3 alone. Not Stable: Stable additionally wants spec
-            // compliance and scripting support reviewed, which has not been done here.
-            .state(DevelopmentState::Beta)
+            .state(DevelopmentState::Stable)
             // 389 is below 1024 and is the port every LDAP client defaults to, so the
             // preflight check in server_startup.rs should fire rather than letting the bind
             // fail later with a bare EPERM.
@@ -311,41 +307,32 @@ impl Protocol for LdapProtocol {
             .implementation("Manual ASN.1 BER encoding/decoding, no LDAP crate")
             .llm_control("Bind decisions, search results, add/modify/delete outcomes")
             .e2e_testing(
-                "TWO independent clients, neither of them the crate this server frames with. \
-                 (1) ldap3 0.11, a Rust LDAP client, in tests/server/ldap/e2e_test.rs: it \
-                 binds, searches, adds, modifies and deletes, and parses entries through its \
-                 own SearchEntry::construct, so a reply it rejected would fail rather than be \
-                 counted as bytes on a socket. It is independent of `ldap3_proto` despite the \
-                 similar name: different project, different authors. \
-                 (2) OpenLDAP's `ldapsearch` -- C, written by the project that wrote the RFC -- \
-                 in tests/server/ldap/real_client_test.rs: it completes a simple bind and a \
-                 search, and the test parses the LDIF it rendered and asserts every value of \
-                 each multi-valued SET OF, an entry long enough to force the long-form BER \
-                 length, the bind diagnosticMessage, and noSuchObject (32) read off \
-                 ldapsearch's own exit status. \
-                 NEITHER is #[ignore]d and NEITHER is skip-gated: ldap3 is a plain optional \
-                 dependency the `ldap` feature turns on, and the ldapsearch test FAILS, naming \
-                 the install command, when no ldapsearch is found. \
-                 The ldapsearch test was verified non-vacuous by breaking the server twice and \
-                 watching the client's rendering change: truncating the attribute SET OF to its \
-                 first value made ldapsearch print one objectClass instead of three, and \
-                 forcing encode_ber_length to the short form made it print no LDIF at all and \
-                 exit 254 with `ldap_result: Local error (-2)`. \
-                 THIS FIELD ONCE CLAIMED `the ldapsearch/ldapadd command-line tools` WHILE \
-                 NOTHING ASSERTING DROVE THEM -- ldapsearch appeared only in tests/eval, the \
-                 real-model harness, which skips unless NETGET_USE_OLLAMA=1 and reports rather \
-                 than asserts. That claim is now true for ldapsearch; `ldapadd` is still driven \
-                 by nothing. \
-                 UNPROVEN: LDAPS and StartTLS, SASL, referrals, and the write operations, which \
-                 are acknowledged without anything changing.",
+                "TWO independent clients, neither of them the crate this server frames with, \
+                 and each sends every verb the server implements: bind, search, add, modify, \
+                 delete, unbind. (1) ldap3 0.11, a Rust LDAP client with its own BER codec \
+                 (lber), in tests/server/ldap/e2e_test.rs; independent of `ldap3_proto` despite \
+                 the similar name. (2) OpenLDAP's tools -- C, libldap/liblber, from the project \
+                 that wrote the RFC -- in real_client_test.rs (ldapsearch: the rendered LDIF, \
+                 every value of a multi-valued SET OF, a long-form BER length, the bind \
+                 diagnosticMessage, noSuchObject as an exit status) and openldap_write_test.rs \
+                 (ldapadd, ldapmodify, ldapdelete, and ldapcompare/ldapmodrdn/ldapwhoami reading \
+                 the refusals 53/53/2). Every write either client sends is acknowledged only \
+                 when the event carries exactly what the client sent, and success is asserted. \
+                 The OpenLDAP sessions cross a recording relay that Wireshark's LDAP dissector \
+                 reads. Neither client is #[ignore]d or skip-gated: the OpenLDAP tests FAIL, \
+                 naming the install command, when a tool is missing. \
+                 UNPROVEN: LDAPS and StartTLS, SASL, referrals, controls, and the write \
+                 operations' effect, since they are acknowledged without anything changing.",
             )
             .notes(
                 "LDAPv3 simple bind only - no SASL, no StartTLS, no LDAPS. Search filters, \
                  scope and requested-attribute lists are parsed off the wire but not \
                  evaluated: the model is given the base DN and scope and decides what to \
                  return. No directory is stored; add/modify/delete are acknowledged, not \
-                 applied. No referrals, no schema validation, no access control beyond what \
-                 the model chooses.",
+                 applied. Compare and modifyDN are refused with unwillingToPerform, an \
+                 extended operation with protocolError, an abandon is not answered, and bytes \
+                 that are not LDAP get the Notice of Disconnection. No referrals, no schema \
+                 validation, no access control beyond what the model chooses.",
             )
             .max_inbound_bytes(crate::server::ldap::MAX_LDAP_MESSAGE)
             .history(crate::protocol::metadata::HistoryMode::Last(
@@ -1217,34 +1204,47 @@ pub fn get_ldap_event_types() -> Vec<EventType> {
 // BER Encoding Helpers
 // ============================================================================
 
+/// A BER definite length in its shortest form. The same encoder as `mod.rs`'s (this file builds
+/// on targets where that one is not compiled); `tests/server/ldap/ber_encoding_test.rs` holds the
+/// two to the same bytes. The long form used to stop at three octets, so 16 MiB and more lost
+/// its top byte.
 fn encode_ber_length(length: usize) -> Vec<u8> {
     if length < 128 {
-        vec![length as u8]
-    } else if length < 256 {
-        vec![0x81, length as u8]
-    } else if length < 65536 {
-        vec![0x82, (length >> 8) as u8, length as u8]
-    } else {
-        vec![
-            0x83,
-            (length >> 16) as u8,
-            (length >> 8) as u8,
-            length as u8,
-        ]
+        return vec![length as u8];
     }
+    let octets = length.to_be_bytes();
+    let first = octets
+        .iter()
+        .position(|&b| b != 0)
+        .unwrap_or(octets.len() - 1);
+    let mut out = vec![0x80 | (octets.len() - first) as u8];
+    out.extend_from_slice(&octets[first..]);
+    out
 }
 
+/// An ENUMERATED (tag 0x0A) resultCode, in the same minimal two's-complement form as an INTEGER.
+/// A resultCode of 128 or more used to be written as one octet, which BER reads as negative.
+fn encode_ber_enumerated(value: u8) -> Vec<u8> {
+    let mut encoded = encode_ber_integer(i32::from(value));
+    encoded[0] = 0x0A;
+    encoded
+}
+
+/// A BER INTEGER in the minimal two's-complement form X.690 §8.3.2 requires. Every messageID
+/// from 128 up used to go out as four octets (`02 04 00 00 00 C8`), which X.690 forbids.
 fn encode_ber_integer(value: i32) -> Vec<u8> {
-    let mut result = vec![0x02]; // INTEGER tag
-
-    if value >= 0 && value < 128 {
-        result.push(0x01); // length
-        result.push(value as u8);
-    } else {
-        result.push(0x04); // length (4 bytes)
-        result.extend_from_slice(&value.to_be_bytes());
+    let octets = value.to_be_bytes();
+    let mut start = 0;
+    while start < octets.len() - 1 {
+        let redundant = (octets[start] == 0x00 && octets[start + 1] & 0x80 == 0)
+            || (octets[start] == 0xFF && octets[start + 1] & 0x80 != 0);
+        if !redundant {
+            break;
+        }
+        start += 1;
     }
-
+    let mut result = vec![0x02, (octets.len() - start) as u8];
+    result.extend_from_slice(&octets[start..]);
     result
 }
 
@@ -1272,9 +1272,7 @@ fn encode_bind_response(msg_id: i32, result_code: u8, diagnostic_message: &str) 
     let mut bind_resp = Vec::new();
 
     // resultCode (ENUMERATED)
-    bind_resp.push(0x0A);
-    bind_resp.push(0x01);
-    bind_resp.push(result_code);
+    bind_resp.extend_from_slice(&encode_ber_enumerated(result_code));
 
     // matchedDN (empty)
     bind_resp.push(0x04);
@@ -1356,9 +1354,7 @@ fn encode_search_done(msg_id: i32, result_code: u8, diagnostic_message: &str) ->
     let mut result = Vec::new();
 
     // resultCode (ENUMERATED)
-    result.push(0x0A);
-    result.push(0x01);
-    result.push(result_code);
+    result.extend_from_slice(&encode_ber_enumerated(result_code));
 
     // matchedDN (empty)
     result.push(0x04);
@@ -1384,9 +1380,7 @@ fn encode_ldap_result(
     let mut result = Vec::new();
 
     // resultCode (ENUMERATED)
-    result.push(0x0A);
-    result.push(0x01);
-    result.push(result_code);
+    result.extend_from_slice(&encode_ber_enumerated(result_code));
 
     // matchedDN (empty)
     result.push(0x04);

@@ -13,16 +13,19 @@
 //! model's memory to keep.
 //!
 //! Not implemented: SASL (the mechanism is reported so it can be refused), StartTLS, LDAPS,
-//! referrals, controls, extended operations, compare, modifyDN, and abandon. Search scope,
-//! filter and requested-attribute list are decoded and handed to the model as text, but never
-//! evaluated here.
+//! referrals and controls. Compare and modifyDN are refused with `unwillingToPerform` under
+//! their own response tags, an extended operation with `protocolError` under ExtendedResponse,
+//! and an abandon is not answered (RFC 4511 §4.11). A message that is not LDAP gets the Notice
+//! of Disconnection with `protocolError` and the session ends. Search scope, filter and
+//! requested-attribute list are decoded and handed to the model as text, but never evaluated
+//! here.
 pub mod actions;
 
 use anyhow::{Context, Result};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::mpsc;
-use tracing::{debug, error, trace, warn};
+use tracing::{debug, trace, warn};
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::llm::action_helper::call_llm;
@@ -117,6 +120,21 @@ const MAX_CONNECTIONS: usize = crate::server::accept_bounded::DEFAULT_MAX_CONNEC
 #[cfg(not(target_arch = "wasm32"))]
 const CONNECTION_CAP_REFUSAL: &[u8] = &[
     0x30, 0x18, 0x02, 0x01, 0x00, 0x78, 0x13, 0x0A, 0x01, 0x34, 0x04, 0x00, 0x04, 0x00, 0x8A, 0x0A,
+    0x2B, 0x06, 0x01, 0x04, 0x01, 0x8B, 0x3A, 0x81, 0x9C, 0x44,
+];
+
+/// What a peer whose bytes are not LDAP is told before the socket closes: the same Notice of
+/// Disconnection with `resultCode = protocolError (2)`.
+///
+/// RFC 4511 §4.1.1: when the LDAPMessage SEQUENCE tag, the messageID or the protocolOp tag
+/// cannot be recognised, or an encoding or length is wrong, the server "SHOULD return the Notice
+/// of Disconnection with the resultCode set to protocolError and MUST immediately terminate the
+/// LDAP session". The session used to close in silence, which a client reports as a reset
+/// rather than as the protocol error it made. Byte for byte [`CONNECTION_CAP_REFUSAL`] with
+/// `0A 01 02` in place of `0A 01 34`.
+#[cfg(not(target_arch = "wasm32"))]
+const PROTOCOL_ERROR_NOTICE: &[u8] = &[
+    0x30, 0x18, 0x02, 0x01, 0x00, 0x78, 0x13, 0x0A, 0x01, 0x02, 0x04, 0x00, 0x04, 0x00, 0x8A, 0x0A,
     0x2B, 0x06, 0x01, 0x04, 0x01, 0x8B, 0x3A, 0x81, 0x9C, 0x44,
 ];
 
@@ -315,7 +333,8 @@ impl LdapSession {
                     Ok(Some(len)) => len,
                     Ok(None) => break, // need more bytes
                     Err(e) => {
-                        Log::new(Some(&self.status_tx)).error(format!("LDAP framing error: {}", e));
+                        self.disconnect_with_protocol_error(&format!("framing: {e}"))
+                            .await;
                         return Ok(());
                     }
                 };
@@ -326,7 +345,7 @@ impl LdapSession {
                 let step = match self.handle_message(&message).await {
                     Ok(step) => step,
                     Err(e) => {
-                        Log::new(Some(&self.status_tx)).error(format!("LDAP parse error: {}", e));
+                        self.disconnect_with_protocol_error(&format!("{e:#}")).await;
                         return Ok(());
                     }
                 };
@@ -334,6 +353,7 @@ impl LdapSession {
                 let (response, close_after) = match step {
                     SessionStep::Respond(response) => (Some(response), false),
                     SessionStep::RespondAndClose(response) => (Some(response), true),
+                    SessionStep::NoReply => (None, false),
                     SessionStep::Close => (None, true),
                 };
 
@@ -355,12 +375,10 @@ impl LdapSession {
                 }
             }
 
-            if buffer.len() >= MAX_LDAP_MESSAGE {
-                // Only reachable when a peer sends a long-form length header promising a huge
-                // message; ldap_message_len rejects those, so this is belt and braces.
-                error!("LDAP receive buffer exceeded {} bytes", MAX_LDAP_MESSAGE);
-                return Ok(());
-            }
+            // No separate check on `buffer.len()`: after the drain above, what is buffered is
+            // the front of one message whose declared total `ldap_message_len` has already held
+            // to MAX_LDAP_MESSAGE, so the buffer cannot reach it. A second check here could
+            // never fire, and a bound that cannot fire is a comment.
 
             // The deadline wraps the read and nothing else. `handle_message` above may sit in an
             // LLM round-trip, or in a `manual` rule parked for a human at the dashboard, for
@@ -399,6 +417,26 @@ impl LdapSession {
         Ok(())
     }
 
+    /// Answer bytes that are not LDAP with the protocolError Notice of Disconnection and end the
+    /// session (RFC 4511 §4.1.1). The reason goes to the log only; the notice carries no text.
+    async fn disconnect_with_protocol_error(&mut self, why: &str) {
+        use tokio::io::AsyncWriteExt;
+        Log::new(Some(&self.status_tx)).warn(format!(
+            "LDAP connection {} sent something that is not LDAP; answering protocolError and \
+             closing decision=fail_closed_protocol_error",
+            self.connection_id
+        ));
+        Log::new(Some(&self.status_tx)).debug(format!(
+            "LDAP connection {} protocol error: {}",
+            self.connection_id, why
+        ));
+        if self.stream.write_all(PROTOCOL_ERROR_NOTICE).await.is_ok() {
+            let _ = self.stream.flush().await;
+            self.record_bytes(0, PROTOCOL_ERROR_NOTICE.len() as u64)
+                .await;
+        }
+    }
+
     /// Keep the connection's byte counters and `last_activity` current.
     ///
     /// The rail's down/up figures and every connection-scoped scheduled-task prompt read
@@ -435,20 +473,55 @@ impl LdapSession {
             OP_MODIFY_REQUEST => self.handle_modify_request(msg_id, op_value).await,
             OP_DELETE_REQUEST => self.handle_delete_request(msg_id, op_value).await,
             OP_UNBIND_REQUEST => self.handle_unbind_request().await,
-            other => {
-                Log::new(Some(&self.status_tx))
-                    .debug(format!("LDAP unsupported operation: 0x{:02x}", other));
-                // Answer with the response type that matches the request where we know it, so
-                // the client's decoder does not reject the reply outright. This used to always
-                // send a BindResponse, which an ldap3 client answering a search reports as a
-                // protocol violation rather than as the protocolError it is.
+            // RFC 4511 §4.11: "There is no response defined in the Abandon operation." The
+            // operation it names has been answered already (this server finishes every operation
+            // before reading the next message), so there is nothing to abandon either. An answer
+            // here used to be an ExtendedResponse on the abandon's own messageID — a reply to a
+            // request that has none, which a client either chokes on or files against the wrong
+            // operation.
+            OP_ABANDON_REQUEST => {
+                Log::new(Some(&self.status_tx)).debug(format!(
+                    "LDAP abandon (messageID {}) on connection {}: nothing outstanding, no reply",
+                    msg_id, self.connection_id
+                ));
+                Ok(SessionStep::NoReply)
+            }
+            // Requests RFC 4511 defines and this server does not implement: refused under their
+            // own response tag, so the client reads a refusal rather than a stray message.
+            OP_COMPARE_REQUEST | OP_MODIFY_DN_REQUEST => {
+                Log::new(Some(&self.status_tx)).info(format!(
+                    "LDAP operation 0x{:02x} on connection {} is not implemented; answered \
+                     unwillingToPerform decision=fail_closed_unsupported_operation",
+                    op_tag, self.connection_id
+                ));
                 Ok(SessionStep::Respond(encode_ldap_result(
                     msg_id,
-                    response_tag_for(other),
-                    RESULT_PROTOCOL_ERROR,
+                    response_tag_for(op_tag),
+                    RESULT_UNWILLING_TO_PERFORM,
                     "Operation not supported by this server",
                 )))
             }
+            // §4.12: an extended operation whose requestName the server does not recognise —
+            // every one, here, StartTLS and WhoAmI included — MUST be answered protocolError.
+            OP_EXTENDED_REQUEST => {
+                Log::new(Some(&self.status_tx)).info(format!(
+                    "LDAP extended operation on connection {} is not implemented; answered \
+                     protocolError decision=fail_closed_unsupported_operation",
+                    self.connection_id
+                ));
+                Ok(SessionStep::Respond(encode_ldap_result(
+                    msg_id,
+                    RESPONSE_EXTENDED,
+                    RESULT_PROTOCOL_ERROR,
+                    "Extended operation not supported by this server",
+                )))
+            }
+            // A tag that is no request at all — a response, or nothing RFC 4511 defines. §4.1.1:
+            // protocolError Notice of Disconnection, and terminate.
+            other => Err(anyhow::anyhow!(
+                "protocolOp tag 0x{:02x} is not an LDAP request",
+                other
+            )),
         }
     }
 
@@ -556,32 +629,12 @@ impl LdapSession {
     }
 
     async fn handle_bind_request(&mut self, msg_id: i32, data: &[u8]) -> Result<SessionStep> {
-        // BindRequest ::= [APPLICATION 0] SEQUENCE {
-        //     version INTEGER, name LDAPDN, authentication AuthenticationChoice }
-        let version_element = read_ber_element(data).context("bind version")?;
-        let version = ber_integer(version_element.value).context("bind version value")?;
-
-        let after_version = &data[version_element.total_len..];
-        let name_element = read_ber_element(after_version).context("bind name")?;
-        let dn = ber_string(name_element.value);
-
-        let after_name = &after_version[name_element.total_len..];
-        let (auth_type, password) = if after_name.is_empty() {
-            ("none".to_string(), String::new())
-        } else {
-            let auth = read_ber_element(after_name).context("bind authentication")?;
-            match auth.tag {
-                AUTH_SIMPLE => ("simple".to_string(), ber_string(auth.value)),
-                AUTH_SASL => {
-                    // SaslCredentials ::= SEQUENCE { mechanism LDAPString, credentials OPTIONAL }
-                    let mechanism = read_ber_element(auth.value)
-                        .map(|m| ber_string(m.value))
-                        .unwrap_or_default();
-                    (format!("sasl:{}", mechanism), String::new())
-                }
-                other => (format!("unknown:0x{:02x}", other), String::new()),
-            }
-        };
+        let BindRequestFields {
+            version,
+            dn,
+            auth_type,
+            password,
+        } = parse_bind_request(data)?;
 
         Log::new(Some(&self.status_tx)).debug(format!(
             "LDAP Bind request: version={}, dn={}, auth={}, password_len={}",
@@ -677,15 +730,7 @@ impl LdapSession {
     }
 
     async fn handle_add_request(&mut self, msg_id: i32, data: &[u8]) -> Result<SessionStep> {
-        // AddRequest ::= [APPLICATION 8] SEQUENCE {
-        //     entry LDAPDN, attributes AttributeList }
-        let entry_element = read_ber_element(data).context("add entry DN")?;
-        let dn = ber_string(entry_element.value);
-
-        let attributes = match read_ber_element(&data[entry_element.total_len..]) {
-            Ok(list) => parse_attribute_list(list.value),
-            Err(_) => serde_json::Map::new(),
-        };
+        let AddRequestFields { dn, attributes } = parse_add_request(data)?;
 
         Log::new(Some(&self.status_tx)).debug(format!(
             "LDAP Add request: dn={}, {} attributes",
@@ -717,42 +762,7 @@ impl LdapSession {
     }
 
     async fn handle_modify_request(&mut self, msg_id: i32, data: &[u8]) -> Result<SessionStep> {
-        // ModifyRequest ::= [APPLICATION 6] SEQUENCE {
-        //     object LDAPDN,
-        //     changes SEQUENCE OF SEQUENCE { operation ENUMERATED, modification PartialAttribute } }
-        let object_element = read_ber_element(data).context("modify object DN")?;
-        let dn = ber_string(object_element.value);
-
-        let mut changes = Vec::new();
-        if let Ok(change_list) = read_ber_element(&data[object_element.total_len..]) {
-            let mut cursor = change_list.value;
-            while let Ok(change) = read_ber_element(cursor) {
-                cursor = &cursor[change.total_len..];
-
-                let Ok(operation_element) = read_ber_element(change.value) else {
-                    continue;
-                };
-                let operation = match ber_integer(operation_element.value).unwrap_or(-1) {
-                    0 => "add",
-                    1 => "delete",
-                    2 => "replace",
-                    3 => "increment",
-                    _ => "unknown",
-                };
-
-                let modification = &change.value[operation_element.total_len..];
-                let (attribute, values) = match read_ber_element(modification) {
-                    Ok(partial) => parse_partial_attribute(partial.value),
-                    Err(_) => (String::new(), Vec::new()),
-                };
-
-                changes.push(serde_json::json!({
-                    "operation": operation,
-                    "attribute": attribute,
-                    "values": values,
-                }));
-            }
-        }
+        let ModifyRequestFields { dn, changes } = parse_modify_request(data)?;
 
         Log::new(Some(&self.status_tx)).debug(format!(
             "LDAP Modify request: dn={}, {} changes",
@@ -784,8 +794,7 @@ impl LdapSession {
     }
 
     async fn handle_delete_request(&mut self, msg_id: i32, data: &[u8]) -> Result<SessionStep> {
-        // DelRequest ::= [APPLICATION 10] LDAPDN - the DN is the primitive value itself.
-        let dn = ber_string(data);
+        let dn = parse_delete_request(data);
 
         Log::new(Some(&self.status_tx)).debug(format!("LDAP Delete request: dn={}", dn));
 
@@ -874,6 +883,8 @@ enum Decided {
 enum SessionStep {
     Respond(Vec<u8>),
     RespondAndClose(Vec<u8>),
+    /// Nothing to write, and the session goes on (Abandon).
+    NoReply,
     Close,
 }
 
@@ -920,6 +931,15 @@ const OP_ADD_REQUEST: u8 = 0x68;
 const OP_DELETE_REQUEST: u8 = 0x4A;
 #[cfg(not(target_arch = "wasm32"))]
 const OP_UNBIND_REQUEST: u8 = 0x42;
+/// `[APPLICATION 16]` AbandonRequest, a primitive INTEGER.
+#[cfg(not(target_arch = "wasm32"))]
+const OP_ABANDON_REQUEST: u8 = 0x50;
+#[cfg(not(target_arch = "wasm32"))]
+const OP_MODIFY_DN_REQUEST: u8 = 0x6C;
+#[cfg(not(target_arch = "wasm32"))]
+const OP_COMPARE_REQUEST: u8 = 0x6E;
+#[cfg(not(target_arch = "wasm32"))]
+const OP_EXTENDED_REQUEST: u8 = 0x77;
 
 #[cfg(not(target_arch = "wasm32"))]
 const RESPONSE_BIND: u8 = 0x61;
@@ -933,6 +953,10 @@ const RESPONSE_ADD: u8 = 0x69;
 const RESPONSE_DELETE: u8 = 0x6B;
 #[cfg(not(target_arch = "wasm32"))]
 const RESPONSE_EXTENDED: u8 = 0x78;
+#[cfg(not(target_arch = "wasm32"))]
+const RESPONSE_MODIFY_DN: u8 = 0x6D;
+#[cfg(not(target_arch = "wasm32"))]
+const RESPONSE_COMPARE: u8 = 0x6F;
 
 #[cfg(not(target_arch = "wasm32"))]
 const AUTH_SIMPLE: u8 = 0x80;
@@ -961,6 +985,8 @@ fn response_tag_for(request_tag: u8) -> u8 {
         OP_MODIFY_REQUEST => RESPONSE_MODIFY,
         OP_ADD_REQUEST => RESPONSE_ADD,
         OP_DELETE_REQUEST => RESPONSE_DELETE,
+        OP_MODIFY_DN_REQUEST => RESPONSE_MODIFY_DN,
+        OP_COMPARE_REQUEST => RESPONSE_COMPARE,
         _ => RESPONSE_EXTENDED,
     }
 }
@@ -1253,6 +1279,148 @@ pub fn parse_search_request(data: &[u8]) -> Result<SearchRequestFields> {
     })
 }
 
+/// What a BindRequest tells the model: the fields of `ldap_bind`'s event data.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BindRequestFields {
+    pub version: i64,
+    pub dn: String,
+    /// `simple`, `sasl:<mechanism>`, `none` (no authentication choice at all) or
+    /// `unknown:0x<tag>`.
+    pub auth_type: String,
+    /// The simple password; empty for every other kind of bind.
+    pub password: String,
+}
+
+/// Decode a BindRequest's content octets.
+///
+/// ```text
+/// BindRequest ::= [APPLICATION 0] SEQUENCE {
+///     version INTEGER, name LDAPDN, authentication AuthenticationChoice }
+/// ```
+///
+/// Public, like every request decoder here, so `fuzz/fuzz_targets/ldap_filter.rs` drives the
+/// session's own path. A bind is the first message of most sessions and needs nothing before it.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn parse_bind_request(data: &[u8]) -> Result<BindRequestFields> {
+    let version_element = read_ber_element(data).context("bind version")?;
+    let version = ber_integer(version_element.value).context("bind version value")?;
+
+    let after_version = &data[version_element.total_len..];
+    let name_element = read_ber_element(after_version).context("bind name")?;
+    let dn = ber_string(name_element.value);
+
+    let after_name = &after_version[name_element.total_len..];
+    let (auth_type, password) = if after_name.is_empty() {
+        ("none".to_string(), String::new())
+    } else {
+        let auth = read_ber_element(after_name).context("bind authentication")?;
+        match auth.tag {
+            AUTH_SIMPLE => ("simple".to_string(), ber_string(auth.value)),
+            AUTH_SASL => {
+                // SaslCredentials ::= SEQUENCE { mechanism LDAPString, credentials OPTIONAL }
+                let mechanism = read_ber_element(auth.value)
+                    .map(|m| ber_string(m.value))
+                    .unwrap_or_default();
+                (format!("sasl:{}", mechanism), String::new())
+            }
+            other => (format!("unknown:0x{:02x}", other), String::new()),
+        }
+    };
+    Ok(BindRequestFields {
+        version,
+        dn,
+        auth_type,
+        password,
+    })
+}
+
+/// What an AddRequest tells the model.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddRequestFields {
+    pub dn: String,
+    /// Attribute name to every value, in wire order.
+    pub attributes: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Decode an AddRequest's content octets.
+///
+/// ```text
+/// AddRequest ::= [APPLICATION 8] SEQUENCE { entry LDAPDN, attributes AttributeList }
+/// ```
+#[cfg(not(target_arch = "wasm32"))]
+pub fn parse_add_request(data: &[u8]) -> Result<AddRequestFields> {
+    let entry_element = read_ber_element(data).context("add entry DN")?;
+    let dn = ber_string(entry_element.value);
+    let attributes = match read_ber_element(&data[entry_element.total_len..]) {
+        Ok(list) => parse_attribute_list(list.value),
+        Err(_) => serde_json::Map::new(),
+    };
+    Ok(AddRequestFields { dn, attributes })
+}
+
+/// What a ModifyRequest tells the model.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModifyRequestFields {
+    pub dn: String,
+    /// `{operation, attribute, values}` per change, in wire order.
+    pub changes: Vec<serde_json::Value>,
+}
+
+/// Decode a ModifyRequest's content octets.
+///
+/// ```text
+/// ModifyRequest ::= [APPLICATION 6] SEQUENCE {
+///     object LDAPDN,
+///     changes SEQUENCE OF SEQUENCE { operation ENUMERATED, modification PartialAttribute } }
+/// ```
+#[cfg(not(target_arch = "wasm32"))]
+pub fn parse_modify_request(data: &[u8]) -> Result<ModifyRequestFields> {
+    let object_element = read_ber_element(data).context("modify object DN")?;
+    let dn = ber_string(object_element.value);
+
+    let mut changes = Vec::new();
+    if let Ok(change_list) = read_ber_element(&data[object_element.total_len..]) {
+        let mut cursor = change_list.value;
+        while let Ok(change) = read_ber_element(cursor) {
+            cursor = &cursor[change.total_len..];
+
+            let Ok(operation_element) = read_ber_element(change.value) else {
+                continue;
+            };
+            let operation = match ber_integer(operation_element.value).unwrap_or(-1) {
+                0 => "add",
+                1 => "delete",
+                2 => "replace",
+                3 => "increment",
+                _ => "unknown",
+            };
+
+            let modification = &change.value[operation_element.total_len..];
+            let (attribute, values) = match read_ber_element(modification) {
+                Ok(partial) => parse_partial_attribute(partial.value),
+                Err(_) => (String::new(), Vec::new()),
+            };
+
+            changes.push(serde_json::json!({
+                "operation": operation,
+                "attribute": attribute,
+                "values": values,
+            }));
+        }
+    }
+    Ok(ModifyRequestFields { dn, changes })
+}
+
+/// Decode a DelRequest's content octets: `DelRequest ::= [APPLICATION 10] LDAPDN`, so the DN is
+/// the primitive value itself.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn parse_delete_request(data: &[u8]) -> String {
+    ber_string(data)
+}
+
 /// Render a search filter back into RFC 4515 text for the event.
 ///
 /// Depth-limited: `depth` counts nesting and the renderer stops at MAX_FILTER_DEPTH rather
@@ -1352,36 +1520,55 @@ fn bind_succeeded(response: &[u8]) -> bool {
         .unwrap_or(false)
 }
 
+/// A BER definite length in its shortest form: short below 128, else `0x8N` and N octets.
+///
+/// Public so `tests/server/ldap/ber_encoding_test.rs` can hold `actions.rs`'s copy to it. The
+/// long form used to stop at three octets, so a length of 16 MiB or more was written with its
+/// top byte dropped — a response the client then read as some other, shorter message.
 #[cfg(not(target_arch = "wasm32"))]
-fn encode_ber_length(length: usize) -> Vec<u8> {
+pub fn encode_ber_length(length: usize) -> Vec<u8> {
     if length < 128 {
-        vec![length as u8]
-    } else if length < 256 {
-        vec![0x81, length as u8]
-    } else if length < 65536 {
-        vec![0x82, (length >> 8) as u8, length as u8]
-    } else {
-        vec![
-            0x83,
-            (length >> 16) as u8,
-            (length >> 8) as u8,
-            length as u8,
-        ]
+        return vec![length as u8];
     }
+    let octets = length.to_be_bytes();
+    let first = octets
+        .iter()
+        .position(|&b| b != 0)
+        .unwrap_or(octets.len() - 1);
+    let mut out = vec![0x80 | (octets.len() - first) as u8];
+    out.extend_from_slice(&octets[first..]);
+    out
 }
 
+/// An ENUMERATED (tag 0x0A) resultCode, in the same minimal two's-complement form as an INTEGER.
+/// A resultCode of 128 or more used to be written as one octet, which BER reads as negative.
 #[cfg(not(target_arch = "wasm32"))]
-fn encode_ber_integer(value: i32) -> Vec<u8> {
-    let mut result = vec![0x02]; // INTEGER tag
+fn encode_ber_enumerated(value: u8) -> Vec<u8> {
+    let mut encoded = encode_ber_integer(i32::from(value));
+    encoded[0] = 0x0A;
+    encoded
+}
 
-    if value >= 0 && value < 128 {
-        result.push(0x01); // length
-        result.push(value as u8);
-    } else {
-        result.push(0x04); // length (4 bytes)
-        result.extend_from_slice(&value.to_be_bytes());
+/// A BER INTEGER (tag 0x02) in the minimal two's-complement form X.690 §8.3.2 requires.
+///
+/// It used to write every value from 128 up, and every negative one, as four octets. X.690
+/// forbids a first octet that is all zeros followed by a clear top bit (or all ones followed by
+/// a set one), so messageID 200 went out as `02 04 00 00 00 C8` — malformed BER on every reply
+/// after a client's 127th operation on one connection.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn encode_ber_integer(value: i32) -> Vec<u8> {
+    let octets = value.to_be_bytes();
+    let mut start = 0;
+    while start < octets.len() - 1 {
+        let redundant = (octets[start] == 0x00 && octets[start + 1] & 0x80 == 0)
+            || (octets[start] == 0xFF && octets[start + 1] & 0x80 != 0);
+        if !redundant {
+            break;
+        }
+        start += 1;
     }
-
+    let mut result = vec![0x02, (octets.len() - start) as u8];
+    result.extend_from_slice(&octets[start..]);
     result
 }
 
@@ -1396,9 +1583,7 @@ fn encode_bind_response(msg_id: i32, result_code: u8, diagnostic_message: &str) 
     let mut bind_resp = Vec::new();
 
     // resultCode (ENUMERATED - same encoding as INTEGER)
-    bind_resp.push(0x0A); // ENUMERATED tag
-    bind_resp.push(0x01); // length
-    bind_resp.push(result_code);
+    bind_resp.extend_from_slice(&encode_ber_enumerated(result_code));
 
     // matchedDN (OCTET STRING)
     bind_resp.push(0x04); // OCTET STRING tag
@@ -1426,9 +1611,7 @@ fn encode_search_done(msg_id: i32, result_code: u8, diagnostic_message: &str) ->
     let mut result = Vec::new();
 
     // resultCode (ENUMERATED)
-    result.push(0x0A);
-    result.push(0x01);
-    result.push(result_code);
+    result.extend_from_slice(&encode_ber_enumerated(result_code));
 
     // matchedDN (empty)
     result.push(0x04);
@@ -1464,9 +1647,7 @@ fn encode_ldap_result(
     let mut result = Vec::new();
 
     // resultCode (ENUMERATED)
-    result.push(0x0A);
-    result.push(0x01);
-    result.push(result_code);
+    result.extend_from_slice(&encode_ber_enumerated(result_code));
 
     // matchedDN (empty OCTET STRING)
     result.push(0x04);

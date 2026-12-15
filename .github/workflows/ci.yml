@@ -714,6 +714,18 @@ jobs:
           python3 -c "import grpc, google.protobuf.message_factory; print('grpcio', grpc.__version__)"
           python3 -c "import psycopg; print('psycopg', psycopg.__version__)"
 
+      # memcached::python_clients_test drives pymemcache and python-memcached, two pure-Python
+      # memcached clients with their own framers; mongodb::pymongo_client_test drives pymongo
+      # with its own C BSON codec; ntp::ntplib_client_test drives ntplib. PyPI only; the import
+      # checks name a failed install here.
+      - name: Install the memcached, MongoDB and NTP client libraries
+        continue-on-error: true
+        run: |
+          python3 -m pip install --user 'pymemcache==4.*' 'python-memcached==1.62' 'pymongo==4.*' 'ntplib==0.4.*'
+          python3 -c "import pymemcache, memcache; print('pymemcache', pymemcache.__version__)"
+          python3 -c "import pymongo, bson; assert bson.has_c(); print('pymongo', pymongo.version)"
+          python3 -c "import ntplib; print('ntplib ok')"
+
       # Debian and Ubuntu ship libmemcached's client tools under a `memc` prefix -
       # `memccat`, `memcstat`, `memcping`, `memccp` - while libmemcached's own build and Homebrew's
       # bottle install them as `memcat`, `memstat`, `memping`, `memcp`, which is what the tests
@@ -1128,11 +1140,14 @@ jobs:
             kafka::connection_task_cleanup_test kafka::peer_inject_test \
             kafka::event_description_bound_test kafka::metadata_topic_bound_test \
             kubernetes::e2e_test ldap::real_client_test \
+            ldap::openldap_write_test \
             maven::e2e_test \
             memcached::real_client_test modbus::real_client_test \
+            memcached::python_clients_test mongodb::pymongo_client_test \
             mongodb::real_client_test mqtt::real_client_test mqtt::qos_real_client_test \
             mercurial::real_client_test mysql::real_client_test mysql::connector_python_test \
             npm::e2e_test nut::real_client_test \
+            ntp::ntplib_client_test \
             oci_registry::e2e_test ollama::real_client_test openvpn:: \
             postgresql::real_client_test postgresql::psycopg_client_test \
             postgresql::parameters_test postgresql::bounds_test \

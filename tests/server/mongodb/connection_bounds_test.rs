@@ -382,3 +382,85 @@ async fn the_connection_past_the_cap_is_closed_without_a_fabricated_reply_and_th
          held past the life of the connection, which wedges the server shut"
     );
 }
+
+// ---------------------------------------------------------------------------------------
+// The idle bound, driven to expiry
+// ---------------------------------------------------------------------------------------
+
+/// The idle bound the test below drives, passed as `idle_timeout_secs`. The default,
+/// `src/server/mongodb/mod.rs::IDLE_BETWEEN_MESSAGES_TIMEOUT`, is ten minutes.
+const IDLE_OVERRIDE: Duration = Duration::from_secs(4);
+
+/// Send `hello` and read its whole reply.
+async fn hello_round_trip(peer: &mut TcpStream, request_id: i32) {
+    peer.write_all(&op_msg(request_id, &hello_document()))
+        .await
+        .expect("write hello");
+    let mut header = [0u8; 16];
+    tokio::time::timeout(Duration::from_secs(20), peer.read_exact(&mut header))
+        .await
+        .expect("a hello reply within 20s")
+        .expect("read the reply header");
+    let len = i32::from_le_bytes([header[0], header[1], header[2], header[3]]);
+    assert!(len >= 16, "the hello reply announced a length of {len}");
+    let mut body = vec![0u8; (len - 16) as usize];
+    peer.read_exact(&mut body)
+        .await
+        .expect("read the reply body");
+}
+
+#[tokio::test]
+async fn an_answered_session_that_goes_quiet_is_closed_at_the_idle_bound() {
+    // Both sides of the idle bound. Under it, the session stays open, has written nothing and
+    // still answers. Past it, the session is closed with nothing written. Remove the deadline
+    // around the header read and the second half fails; apply the bound early and the first
+    // half fails.
+    let state = new_state().await;
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let server_id = ServerForm {
+        protocol: "mongodb".to_string(),
+        port: Some(0),
+        instruction: Some(String::new()),
+        startup_params: Some(serde_json::json!({
+            "idle_timeout_secs": IDLE_OVERRIDE.as_secs(),
+        })),
+        ..Default::default()
+    }
+    .create(&state, tx)
+    .await
+    .expect("create mongodb server");
+    let port = wait_for_port(&state, server_id).await;
+
+    let mut peer = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connect");
+    hello_round_trip(&mut peer, 1).await;
+
+    let mut probe = [0u8; 64];
+    let early = tokio::time::timeout(IDLE_OVERRIDE / 2, peer.read(&mut probe)).await;
+    assert!(
+        early.is_err(),
+        "within half the idle bound the session was closed or written to: {early:?}"
+    );
+    hello_round_trip(&mut peer, 2).await;
+
+    let started = std::time::Instant::now();
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(30), peer.read_to_end(&mut rest)).await;
+    let elapsed = started.elapsed();
+    assert!(
+        read.is_ok(),
+        "an answered session idle for 30s was still open with a {}s idle bound — the idle \
+         deadline is not being applied",
+        IDLE_OVERRIDE.as_secs()
+    );
+    read.unwrap().expect("read to EOF");
+    assert!(rest.is_empty(), "an idle close writes nothing: {rest:02x?}");
+    assert!(
+        elapsed >= IDLE_OVERRIDE / 2,
+        "closed after only {}ms — that is not the configured idle bound",
+        elapsed.as_millis()
+    );
+
+    let _ = state.remove_server(server_id).await;
+}

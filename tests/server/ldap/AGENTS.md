@@ -8,17 +8,23 @@ server frames with:
 - `ldap3` 0.11 (Rust) drives bind, search, add, modify and delete, parsing entries back through
   its own `SearchEntry::construct` — so a reply it rejected would fail rather than be counted as
   bytes on a socket.
-- OpenLDAP's `ldapsearch` (C, from the project that wrote the RFC) completes a bind and a search
-  and *renders* the result, which is the half a deserialiser cannot check.
+- OpenLDAP's tools (C, from the project that wrote the RFC): `ldapsearch` completes a bind and a
+  search and *renders* the result, which is the half a deserialiser cannot check; `ldapadd`,
+  `ldapmodify` and `ldapdelete` write; `ldapcompare`, `ldapmodrdn` and `ldapwhoami` read the
+  three refusals.
+
+Every write either client sends is acknowledged only when the event carries exactly what the
+client sent, and the test asserts success — so both clients' add, modify and delete are
+assertions about the request decoder, not just about a reply.
 
 **`ldap3` used to be the only one, and the protocol's `e2e_testing` said so.** That field once
 claimed "the ldapsearch/ldapadd command-line tools" as well while nothing asserting drove them:
 `ldapsearch` appeared only in `tests/eval/`, the real-model harness, which skips unless
 `NETGET_USE_OLLAMA=1` and reports rather than asserts. An eval probe is a useful signal and is
-not maturity evidence. `real_client_test.rs` is what that claim always should have been.
-`ldapadd` is still driven by nothing.
+not maturity evidence. `real_client_test.rs` and `openldap_write_test.rs` are what that claim
+always should have been.
 
-## The six files, and what each is for
+## The files, and what each is for
 
 This doc described `e2e_test.rs` alone until 22 September 2026 — the files beside it went
 unmentioned, including the two that exist because of real defects. A test nothing points at is a
@@ -31,7 +37,10 @@ test nobody re-reads.
 | `result_code_range_test.rs` | a narrowing cast that encoded LDAP **success** |
 | `answer_with_test.rs` | the `ldap_bind` hint names the kind of bind (anonymous, a DN with or without a password, SASL), and the bind is offered `ldap_bind_response` alone |
 | `connection_bounds_test.rs` | the read deadlines and the connection cap, driven from the wire |
-| `real_client_test.rs` | the **second** client: OpenLDAP's `ldapsearch`, asserted on the LDIF it rendered |
+| `real_client_test.rs` | the **second** client: OpenLDAP's `ldapsearch`, asserted on the LDIF it rendered, through the recording relay and the pcap oracle |
+| `openldap_write_test.rs` | OpenLDAP's `ldapadd` (two entries, one multi-valued with a long-form length), `ldapmodify` (replace with two values, add, delete), `ldapdelete`, then `ldapcompare` and `ldapmodrdn` (`unwillingToPerform (53)`) and `ldapwhoami` (`Protocol error (2)`); six sessions through the relay and the oracle |
+| `protocol_error_test.rs` | raw socket, no model: an abandon is not answered; compare, modify-DN and extended requests are refused under their own response tags and the session continues; five kinds of non-LDAP bytes get the Notice of Disconnection with `protocolError` and EOF; a message of exactly `MAX_LDAP_MESSAGE` is answered and one byte more is refused from its header alone |
+| `ber_encoding_test.rs` | the BER encoders byte for byte (minimal INTEGER, ENUMERATED resultCode, long-form lengths through four octets — the 16 MiB case that used to lose its top byte — the executor's messageID), and `MAX_FILTER_DEPTH` on both sides with a 60 000-level bomb that must be rendered in under five seconds |
 
 **`result_code_range_test.rs` is the one to read first.** A model-supplied `result_code` was
 narrowed with `as u8`, and the wrap lands on the worst possible value: `256 as u8` is `0`, and
@@ -58,10 +67,16 @@ were still composing a bind. What the test asserts is that the deadline is appli
 `read()` and to nothing else — the *value* is the operator's to choose, and is argued beside the
 constant in `src/server/ldap/mod.rs`.
 
+`an_answered_session_that_goes_quiet_is_closed_at_the_idle_bound` does the same for the idle
+bound through `idle_timeout_secs: 3`, with the first-message bound held at a minute so it
+cannot be what fires: a bind, its answer, then EOF with nothing written, no sooner than half
+the bound. Verified by removal: with the idle deadline multiplied a thousandfold the connection
+is still open after 30 s and the test fails.
+
 ## Test Strategy
 
 - **Consolidated per operation** - Each test focuses on a specific LDAP operation
-- **Multiple server instances** - 6 separate servers (one per test)
+- **Multiple server instances** - 7 separate servers in `e2e_test.rs` (one per test)
 - **Real LDAP client** - Uses `ldap3` Rust library for protocol correctness
 - **No scripting** - Action-based responses only
 
@@ -76,7 +91,14 @@ constant in `src/server/ldap/mod.rs`.
 - `test_ldap_delete_entry()`: 1 startup call + 2 operations (bind, delete)
 - `ldapsearch_completes_a_session_against_the_ldap_server()`: 1 startup + 2 binds + 2 searches
   + up to 2 unbinds = **7** (one server, two `ldapsearch` invocations against it)
-- **Total: 26 LLM calls** (8 startups + 18 operations)
+- `openldap_tools_add_modify_delete_and_read_the_refusals()`: 1 startup + 6 binds + 2 adds +
+  1 modify + 1 delete + up to 6 unbinds = **up to 17**
+- `protocol_error_test.rs`, `ber_encoding_test.rs`, `connection_bounds_test.rs`: **0** (dead LLM
+  endpoint, or no server)
+- `llm_failure_test.rs`: 1 startup, then calls the mock refuses on purpose
+- Each `e2e_test.rs` test's `ldap.unbind()` also raises `ldap_unbind`, which no rule there
+  matches; it is answered 500 and discarded, since nothing answers an unbind
+- **Total: about 45 LLM calls**, all mocked
 
 The unbind calls are why the `ldap_unbind` rule is `expect_at_most(2)` rather than
 `expect_calls`: RFC 4511 forbids a response to an unbind and the event declares no actions, so
@@ -88,7 +110,7 @@ for (an unmatched request is an HTTP 500), not because anything asserts on it.
 
 ## Scripting Usage
 
-**Scripting Disabled** (`ServerConfig::new_no_scripts()`)
+**Scripting Disabled** (`NetGetConfig::new_no_scripts()`)
 
 - LDAP protocol requires context-aware responses (authentication state, directory contents)
 - Script generation not beneficial for stateful operations
@@ -134,18 +156,8 @@ reassembles continuation lines; a parser that ignored them would silently trunca
 
 ## Expected Runtime
 
-- Model: qwen3-coder:30b
-- Runtime: ~80-120 seconds for full test suite
-- Moderate speed due to 19 LLM calls
-
-## Failure Rate
-
-- **Medium-High** (15-25%) - LLM struggles with ASN.1 BER encoding expectations
-- Common issues:
-    - LLM returns prose instead of LDAP response actions
-    - Search response format errors (missing entries or malformed attributes)
-    - Result code inconsistencies
-    - LLM forgets to include `message_id` in responses
+Every model call is mocked, so the suite's time is the clients' and the deadlines': under a
+minute, most of it `connection_bounds_test.rs` waiting out its first-message bound.
 
 ## Test Cases
 
@@ -159,9 +171,6 @@ reassembles continuation lines; a parser that ignored them would silently trunca
 
 ## Known Issues
 
-- **Binary protocol complexity** - LLM must understand BER encoding indirectly
-- Tests sleep 2 seconds after server start for initialization
-- Some tests check result codes loosely (any success vs specific code)
 - Anonymous bind test assumes LLM accepts empty DN/password
 - No verification of entry persistence across operations
 
@@ -169,7 +178,7 @@ reassembles continuation lines; a parser that ignored them would silently trunca
 
 ```rust
 // Start server with --no-scripts flag
-let server = start_netget_server(ServerConfig::new_no_scripts(prompt)).await?;
+let server = start_netget_server(NetGetConfig::new_no_scripts(prompt)).await?;
 sleep(Duration::from_secs(2)).await;
 
 // Connect to LDAP server
@@ -208,5 +217,5 @@ server.stop().await?;
 ## Performance Considerations
 
 - LDAP client connection has ~1-2 second overhead
-- LLM must generate BER-encoded binary responses correctly
+- The model answers with structured actions; the server does all the BER encoding
 - Test suite slower than protocols with simpler text-based formats

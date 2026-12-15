@@ -163,10 +163,8 @@ fn assert_reply_envelope(reply: &NtpPacket, request_version: u8, request_transmi
         reply.transmit_timestamp
     );
 
-    // Only the seconds half is checked: `NtpProtocol::get_current_ntp_time` builds its
-    // timestamps from `Duration::as_secs()` and leaves the 32-bit fraction zero, so the
-    // server's time resolution is one second. Clients accept that — it costs accuracy, not
-    // compatibility — so this is recorded here rather than asserted against.
+    // Only the seconds half is checked here; the fraction is asserted by
+    // ntplib_client_test.rs, which measures the offset a client computes from it.
     let now = unix_now() as i64;
     for (what, timestamp) in [
         ("receive", reply.receive_timestamp),

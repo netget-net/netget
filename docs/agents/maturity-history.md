@@ -18,8 +18,9 @@ python3 scripts/beta_evidence_table.py --check    # counts; exit 1 on a defectiv
 ```
 
 Re-derived 21 November 2026: 11 Stable, 64 Beta, 211 Experimental servers; `kafka` went
-Stable on 13 December 2026, and `ftp` and `telnet` (from Experimental) on 14 December 2026,
-which makes it 14 Stable and 62 Beta. Telnet's six-condition table is at the foot of
+Stable on 13 December 2026, and `ftp` and `telnet` (from Experimental) and `ntp`, `ldap`,
+`memcached` and `mongodb` (from Beta) on 14 December 2026; re-derived the same day, that makes
+18 Stable and 62 Beta. Telnet's six-condition table is at the foot of
 `src/server/telnet/AGENTS.md`.
 
 Contents: Stable (who holds it, the coap fuzz target, the six conditions, what the passes
@@ -29,8 +30,9 @@ Incomplete.
 
 ## Stable
 
-**Stable** — **fourteen as of 14 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
-`doh`, `etcd`, `postgresql`, `websocket`, `mqtt`, `kafka`, `ftp` and `telnet`.** Before
+**Stable** — **eighteen as of 14 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
+`doh`, `etcd`, `postgresql`, `websocket`, `mqtt`, `kafka`, `ftp`, `telnet`, `ntp`, `ldap`,
+`memcached` and `mongodb`.** Before
 16 September 2026 there were none, and three protocols had held the rating and lost it, each
 for the same reason: nobody had said what it required, so "Stable" meant whoever set it felt
 good about the code. The bar below is what replaced that, and these eleven are the ones
@@ -279,6 +281,15 @@ in its file name but `dns`):
 ```bash
 grep -rln pcap_oracle tests/server/<p>/ ; grep -ln "<p>\|<decoder crate>" fuzz/fuzz_targets/*.rs
 ```
+
+**`ntp`, `ldap`, `memcached` and `mongodb` (14 December 2026)** were each one client short.
+The second client found defects in every one. ntplib measured an offset of half the model's
+latency and a zero fraction in every timestamp. OpenLDAP's tools found five BER and refusal
+defects `ldap3` had accepted. pymongo and a mongosh with no server API declared found the
+legacy handshake closing the connection and unacknowledged writes being answered. Condition 4
+found the memcached line bound holding only once a CRLF had arrived, and two idle bounds (two
+and ten minutes) no test could wait out; both are now `idle_timeout_secs`. Each protocol's
+"Maturity: the six conditions" section has the detail.
 
 ### Single-client candidates, and the three demotions
 
