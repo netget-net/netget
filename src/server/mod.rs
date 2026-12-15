@@ -1144,6 +1144,8 @@ pub mod bfd;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capnp_rpc;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod chromecast;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod clickhouse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod consul;
@@ -1164,6 +1166,8 @@ pub mod gpsd;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod guacamole;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod icecast;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod inetd;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ipmi;
@@ -1183,10 +1187,6 @@ pub mod libp2p;
 pub mod lmtp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lorawan;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod chromecast;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod icecast;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lpd;
 #[cfg(not(target_arch = "wasm32"))]
