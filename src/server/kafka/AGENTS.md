@@ -271,9 +271,9 @@ Kept from the earlier audit and still enforced:
   reach the model; the rest are answered UNKNOWN_SERVER_ERROR (-1) unasked. A Fetch answer is
   cut at `MAX_RECORDS_PER_FETCH` (1000) records and at `MAX_FETCH_PAYLOAD_BYTES` (4 MiB) of
   key and value bytes — the record that would cross it and every one after are not sent. The
-  payload bound is half the 8 MiB of JSON a script's stdout, a static rule or an operator's
-  answer may carry (`MAX_INTERPOLATION_BYTES`), so every kind of handler can reach it; at 8 MiB
-  only a model's answer could have. `request_bounds_test.rs` holds the unit bound (on the
+  payload bound is half the 8 MiB a script's stdout may carry (`MAX_STDOUT_BYTES`), the
+  smallest handler bound (static rules and operator answers are held to the 40 MiB shared JSON
+  budget, `MAX_INTERPOLATION_BYTES`), so every kind of handler can reach it. `request_bounds_test.rs` holds the unit bound (on the
   produce path), the record bound and the payload bound on both sides, the last through an
   operator's answer to a parked fetch. `event_description_bound_test.rs` holds
   `MAX_EVENT_RECORDS` and `MAX_EVENT_VALUE_BYTES`.

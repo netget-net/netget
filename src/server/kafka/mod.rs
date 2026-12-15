@@ -720,9 +720,10 @@ pub const MAX_METADATA_TOPICS: usize = 1024;
 const MAX_RECORDS_PER_FETCH: usize = 1000;
 
 /// Upper bound on the total record payload (key and value bytes) encoded into one Fetch
-/// response partition. Half of the 8 MiB of JSON a script's stdout, a static rule or an
-/// operator's answer may carry (`scripting::event_handler::MAX_INTERPOLATION_BYTES`), so every
-/// kind of handler can reach it; at 8 MiB only a model's answer could.
+/// response partition. Half of the 8 MiB a script's stdout may carry
+/// (`scripting::process_io::MAX_STDOUT_BYTES`), the smallest of the handler bounds (a static
+/// rule or an operator's answer is held to the larger shared JSON budget,
+/// `scripting::event_handler::MAX_INTERPOLATION_BYTES`), so every kind of handler can reach it.
 const MAX_FETCH_PAYLOAD_BYTES: usize = 4 * 1024 * 1024;
 
 /// How many produced records are described to the model in one `kafka_produce_request`

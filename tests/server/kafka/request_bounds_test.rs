@@ -15,7 +15,7 @@
 //!
 //! The handler is a script; what it was asked is read from the access log. The payload test
 //! parks the fetch for a person and answers it through `resolve_intercept`, which runs the
-//! answer as a static rule — bounded at 8 MiB of JSON, which is why the payload bound is 4 MiB.
+//! answer as a static rule. The payload bound is 4 MiB, half of a script's 8 MiB of stdout.
 
 use std::time::Duration;
 
@@ -277,8 +277,8 @@ async fn a_fetch_answer_is_cut_at_1000_records() {
 
 /// `MAX_FETCH_PAYLOAD_BYTES` (4 MiB of key and value bytes per Fetch answer), reached by a
 /// person's answer: the fetch is parked by a `manual` rule and answered through
-/// `resolve_intercept`. The answer runs as a static rule does, bounded at 8 MiB of JSON, so
-/// two 2 MiB values fit in it with room to spare.
+/// `resolve_intercept`. The answer runs as a static rule does, bounded by the shared JSON
+/// budget, so two 2 MiB values fit in it with room to spare.
 #[tokio::test]
 async fn a_fetch_answer_is_cut_at_4_mib_of_keys_and_values() {
     let (state, id, port) = super::support::broker(
