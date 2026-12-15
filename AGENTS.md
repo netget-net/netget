@@ -87,7 +87,9 @@ Every bullet is CRITICAL unless it says otherwise. The document named in the tab
   above 1023, no `Root` where `CAP_NET_RAW` is enough); `well_known_port`; `.history(…)` and
   `.batching(…)` (`Unsupported` unless you implemented batching); `.connectionless()` only where
   there is no connection concept at all (a UDP protocol with a transfer or session is *not*);
-  `.answers_on_failure()` or `.deliberately_silent()`; `.max_inbound_bytes(…)`. Ratchets
+  `.answers_on_failure()` or `.deliberately_silent()`; `.max_inbound_bytes(…)`;
+  `.connect_hint(…)` (a command checked against the tool's own manual) or
+  `.no_connect_hint(reason)`. Ratchets
   hold these.
 - **Port and host are the caller's.** No port means the well-known port through
   `protocol::default_port`; an explicit port (`0` included) or host (`0.0.0.0` included) is bound
@@ -122,7 +124,8 @@ Every bullet is CRITICAL unless it says otherwise. The document named in the tab
 - **A client that loses its target refuses to connect.** A vendor SDK's default endpoint is
   production.
 - **Handler modes**: script, static, manual (parks for a person; fails closed at
-  `timeout_secs`), then the model. Scripts and static handlers are the default for anything
+  `timeout_secs`), upstream (forwards to a real server of the same protocol and records its
+  answer; unreachable fails closed; `src/llm/upstream.rs`), then the model. Scripts and static handlers are the default for anything
   deterministic. A static rule with empty `actions` is a real answer and costs no model call.
 - **A yes/no event is `EventType::decision_only`.** `notify_operator` is a note on the
   operator's screen, never the wire answer. Facts about one peer go in connection memory,
@@ -200,7 +203,7 @@ Every bullet is CRITICAL unless it says otherwise. The document named in the tab
   `decision_tag_ratchet_test`, `hand_rolled_dual_logging_ratchet_test`,
   `control_character_sanitizer_ratchet_test`, `detached_task_drift_test`,
   `real_client_evidence_is_run_test`, `test_suite_hygiene_test`, `doc_paths_exist_test`,
-  `doc_test_counts_test`. A baseline may only shrink.
+  `doc_test_counts_test`, `connect_hint_declaration_test`. A baseline may only shrink.
 - **A red run proves nothing alone**: diff against the same suite at unmodified `HEAD`, re-run a
   suspect in isolation — and if it reproduces at all, find the defect; "load-flaky" has hidden a
   real bug every time.
