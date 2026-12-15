@@ -134,6 +134,7 @@ impl Protocol for TelnetProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("telnet {host} {port}")
             .state(DevelopmentState::Stable)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(23))
             .well_known_port(23)

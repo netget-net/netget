@@ -59,6 +59,11 @@ pub struct ServerRow {
     pub batching: bool,
     /// The pcap NetGet is writing of this instance (`src/capture/`), if it is capturing.
     pub capture: Option<crate::capture::CaptureStatus>,
+    /// The command that reaches this server with a real client, rendered for its bound
+    /// address (`crate::protocol::connect_hint`); `None` where its protocol declares none.
+    pub connect_hint: Option<String>,
+    /// NetGet's own counters for it (`crate::state::metrics`).
+    pub metrics: crate::state::metrics::InstanceMetrics,
 }
 
 #[derive(Debug, Clone)]
@@ -265,6 +270,14 @@ pub async fn build_snapshot(state: &AppState) -> RailSnapshot {
             capture: state
                 .capture
                 .status(crate::capture::CaptureOwner::Server(server.id)),
+            connect_hint: crate::protocol::connect_hint::for_server(
+                &server.protocol_name,
+                server.startup_params.as_ref(),
+                server.local_addr,
+            ),
+            metrics: state
+                .metrics
+                .get(AccessLogOwner::Server(server.id.as_u32())),
         });
     }
     server_rows.sort_by_key(|s| s.id.as_u32());

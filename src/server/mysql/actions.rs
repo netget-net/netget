@@ -102,6 +102,7 @@ impl Protocol for MysqlProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("mysql -h {host} -P {port} -u root --protocol=TCP")
             // Beta: exercised against two independent clients — mysql_async and the real
             // `mysql` CLI — covering handshake, queries, errors and prepared statements.
             // Not Stable: the Stable bar additionally wants a green pcap oracle, a fuzz

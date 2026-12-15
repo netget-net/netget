@@ -56,6 +56,7 @@ impl Protocol for SvnProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("svn ls svn://{addr}/")
             .state(DevelopmentState::Beta)
             // svn:// is port 3690, which is above 1024 and needs no privilege. This used to
             // declare PrivilegedPort(3690); server_startup.rs only refuses to spawn when the

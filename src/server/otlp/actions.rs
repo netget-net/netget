@@ -104,6 +104,7 @@ impl Protocol for OtlpProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint(r#"curl -H 'Content-Type: application/json' --data '{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"hello"}}]}]}]}' http://{addr}/v1/logs"#)
             // HTTP has independent exporter evidence; the expanded gRPC scope stays Experimental.
             .state(DevelopmentState::Experimental)
             .well_known_port(4318)

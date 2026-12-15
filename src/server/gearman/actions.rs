@@ -104,6 +104,7 @@ impl Protocol for GearmanProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("gearman -h {host} -p {port} -f reverse 'hello world'")
             .state(DevelopmentState::Beta)
             .well_known_port(4730)
             // 4730 is unprivileged, and so is every port a test picks.

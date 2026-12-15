@@ -284,7 +284,17 @@ pub(crate) async fn ready_report(state: &AppState) -> serde_json::Value {
             "port": s.local_addr.map(|a| a.port()),
             "address": s.local_addr.map(|a| a.to_string()),
             "status": s.status.to_string(),
+            // The command that reaches it, where its protocol declares one
+            // (`crate::protocol::connect_hint`); null otherwise.
+            "connect_hint": crate::protocol::connect_hint::for_server(
+                &s.protocol_name,
+                s.startup_params.as_ref(),
+                s.local_addr,
+            ),
         })).collect::<Vec<_>>(),
+        // `--metrics-port`'s address, and `--access-log-file`'s path; null when not given.
+        "metrics_address": state.metrics_endpoint().map(|a| a.to_string()),
+        "access_log_file": state.access_log_file_path().map(|p| p.display().to_string()),
         "clients": clients.iter().map(|c| serde_json::json!({
             "id": c.id.as_u32(),
             "protocol": c.protocol_name,
@@ -324,6 +334,7 @@ pub async fn run_non_interactive(
     let state = AppState::new_with_options(args.include_disabled_protocols, base_url);
     state.set_min_stability(args.parse_min_stability()?).await;
     state.capture.set_capture_all_dir(args.capture.clone())?;
+    super::observability::apply(args, &state).await?;
 
     // Configure rate limiter from CLI args
     let rate_limiter_config = args.build_rate_limiter_config();
@@ -691,6 +702,7 @@ pub async fn run_with_actions(
     let state = AppState::new_with_options(args.include_disabled_protocols, base_url);
     state.set_min_stability(args.parse_min_stability()?).await;
     state.capture.set_capture_all_dir(args.capture.clone())?;
+    super::observability::apply(args, &state).await?;
 
     // Configure rate limiter from CLI args
     let rate_limiter_config = args.build_rate_limiter_config();

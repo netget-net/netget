@@ -70,6 +70,7 @@ impl Protocol for UdpProtocol {
         use crate::protocol::metadata::{DevelopmentState, PortTransport, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("nc -u {host} {port}")
             .port_transport(PortTransport::Udp)
             .connectionless()
             // Deliberately silent: raw UDP has no error vocabulary of its own. Whatever the payload

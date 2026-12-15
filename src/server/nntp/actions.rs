@@ -273,6 +273,7 @@ impl Protocol for NntpProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("telnet {host} {port}")
             .state(DevelopmentState::Experimental)
             .well_known_port(119)
             .implementation("Bounded NNTP reader, posting and sequential feed framing (RFC 3977/4643/4644); optional implicit TLS")
@@ -344,6 +345,19 @@ impl Protocol for NntpProtocol {
 
 // Implement Server trait (server-specific functionality)
 impl Server for NntpProtocol {
+    /// `use_tls` is implicit TLS (`p2p_support::server_tls`).
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_bool, metadata::ConnectHint};
+        if param_bool(startup_params, "use_tls") == Some(true) {
+            ConnectHint::Command("openssl s_client -quiet -connect {addr}")
+        } else {
+            self.metadata().connect_hint
+        }
+    }
+
     fn spawn(
         &self,
         ctx: crate::protocol::SpawnContext,

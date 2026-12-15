@@ -72,6 +72,7 @@ impl Protocol for StatsdProtocol {
     }
     fn metadata(&self) -> ProtocolMetadataV2 {
         ProtocolMetadataV2::builder().connectionless()
+            .connect_hint("echo 'page.views:1|c' | nc -u -w1 {host} {port}")
             // StatsD/DogStatsD is one-way UDP: no acknowledgment or negative response exists.
             .deliberately_silent().state(DevelopmentState::Experimental).well_known_udp_port(8125)
             .max_inbound_bytes(MAX_DATAGRAM_BYTES)

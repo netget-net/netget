@@ -171,6 +171,7 @@ impl Protocol for ProxyProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl -x http://{addr} http://example.com/")
             .state(DevelopmentState::Experimental)
             .well_known_port(8080)
             .implementation("Manual HTTP/1.1 with rcgen v0.14 + rustls")

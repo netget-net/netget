@@ -631,6 +631,7 @@ impl Protocol for CouchDbProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/_all_dbs")
             .state(DevelopmentState::Experimental)
             .well_known_port(5984)
             .implementation("hyper v1.5 HTTP server with CouchDB REST API")

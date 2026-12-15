@@ -81,6 +81,7 @@ impl Protocol for ZabbixProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("zabbix_sender -z {host} -p {port} -s netget-host -k netget.test -o 42")
             .state(DevelopmentState::Beta)
             .well_known_port(10051)
             // 10051 is unprivileged, and so is every port a test picks.

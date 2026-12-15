@@ -218,6 +218,7 @@ impl Protocol for GraphqlProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint(r#"curl -H 'Content-Type: application/json' --data '{"query":"{ __typename }"}' http://{addr}/graphql"#)
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("hyper HTTP/1.1 per the GraphQL-over-HTTP draft (POST JSON and GET, application/graphql-response+json and application/json) plus graphql-transport-ws subscriptions on the same endpoint (tokio-tungstenite after hyper's upgrade); apollo-compiler 1.33 parses, validates, introspects and executes")
@@ -277,6 +278,19 @@ impl GraphqlProtocol {
 }
 
 impl Server for GraphqlProtocol {
+    /// The hint names the default endpoint; with another `endpoint` nothing is offered rather
+    /// than a URL that 404s.
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_str, metadata::ConnectHint};
+        match param_str(startup_params, "endpoint") {
+            Some(endpoint) if endpoint != super::DEFAULT_ENDPOINT => ConnectHint::Undeclared,
+            _ => self.metadata().connect_hint,
+        }
+    }
+
     fn spawn(
         &self,
         ctx: SpawnContext,

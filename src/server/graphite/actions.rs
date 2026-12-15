@@ -66,6 +66,7 @@ impl Protocol for GraphiteProtocol {
     }
     fn metadata(&self) -> ProtocolMetadataV2 {
         ProtocolMetadataV2::builder().request_only("Carbon plaintext collectors never send application replies or unsolicited peer messages").deliberately_silent().state(DevelopmentState::Experimental).well_known_port(2003)
+            .connect_hint(r#"echo "netget.test 42 $(date +%s)" | nc -w1 {host} {port}"#)
             .max_inbound_bytes(MAX_LINE_BYTES)
             .request_only("Carbon plaintext is a one-way metric stream; the collector has no replies or unsolicited server messages")
             .implementation("Native bounded Carbon plaintext TCP codec, no added dependencies")

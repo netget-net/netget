@@ -145,6 +145,7 @@ impl Protocol for DynamoProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("AWS_ACCESS_KEY_ID=netget AWS_SECRET_ACCESS_KEY=netget aws dynamodb list-tables --endpoint-url http://{addr} --region us-east-1")
             .state(DevelopmentState::Beta)
             .well_known_port(8000)
             .implementation("hyper v1.5 HTTP with manual DynamoDB API")

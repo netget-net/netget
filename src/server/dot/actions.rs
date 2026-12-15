@@ -114,6 +114,7 @@ impl Protocol for DotProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("kdig @{host} -p {port} +tls example.com")
             .state(DevelopmentState::Stable)
             // RFC 7858 assigns DoT to TCP/853, which is a privileged port.
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(853))

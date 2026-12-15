@@ -273,6 +273,7 @@ impl Protocol for RsyncProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint("rsync rsync://{addr}/")
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(873))
             .well_known_port(873)

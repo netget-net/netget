@@ -72,6 +72,7 @@ impl Protocol for IrcProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("irssi -c {host} -p {port} -n netget")
             .state(DevelopmentState::Experimental)
             .well_known_port(6667)
             .implementation("Manual line-based IRC parsing, plain TCP only")

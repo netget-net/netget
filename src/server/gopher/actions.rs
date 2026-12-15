@@ -95,6 +95,7 @@ impl Protocol for GopherProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl gopher://{addr}/")
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(70))
             .well_known_port(70)

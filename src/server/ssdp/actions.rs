@@ -624,6 +624,7 @@ impl Protocol for SsdpProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint(r#"printf 'M-SEARCH * HTTP/1.1\r\nHOST: {addr}\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n' | nc -u -w10 {host} {port}"#)
             // Every datagram is its own peer entry and nothing closes it, so the 10-second
             // idle sweep is what keeps the connection list from growing without bound. This
             // flag is what enables it (see the root CLAUDE.md).

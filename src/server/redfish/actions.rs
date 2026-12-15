@@ -210,6 +210,7 @@ impl Protocol for RedfishProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/redfish/v1/")
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("hyper HTTP/1.1; Rust serves the service root, /redfish/v1/odata, $metadata, SessionService (X-Auth-Token sessions, Basic auth) and TaskService (202 task monitors); handler answers every other resource, PATCH, create, delete and action; envelopes and Base-registry errors checked by Rust")

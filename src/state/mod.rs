@@ -2,12 +2,14 @@
 //!
 //! Manages application state including mode, protocol, and connection information
 
+pub mod access_log_file;
 pub mod app_state;
 pub mod client;
 pub mod client_handles;
 pub mod exchange_history;
 pub mod intercepts;
 pub mod llm_activity;
+pub mod metrics;
 pub mod server;
 pub mod server_handles;
 pub mod sqlite;

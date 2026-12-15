@@ -253,6 +253,7 @@ impl Protocol for TftpProtocol {
         // connection entry, its block counter and its close all targeted a record that was
         // already gone.
         ProtocolMetadataV2::builder()
+            .connect_hint("curl tftp://{addr}/hello.txt")
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(69))
             .well_known_udp_port(69)

@@ -141,6 +141,7 @@ impl Protocol for DoqProtocol {
             DevelopmentState, PrivilegeRequirement, ProtocolMetadataV2,
         };
         ProtocolMetadataV2::builder().state(DevelopmentState::Beta)
+            .connect_hint("kdig @{host} -p {port} +quic example.com")
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(853)).well_known_udp_port(853)
             .max_inbound_bytes(super::wire::MAX_FRAME_BYTES)
             .implementation("quinn 0.11 and rustls 0.23 for QUIC; queries answered through the DNS server's own rules (dns::StreamQuery) on hickory-proto 0.26")

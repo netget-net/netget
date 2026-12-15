@@ -179,6 +179,7 @@ impl Protocol for RedisProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("redis-cli -h {host} -p {port}")
             // Stable, measured against the six conditions in the root AGENTS.md on 31 October
             // 2026 — see "Maturity: the six conditions" in src/server/redis/AGENTS.md. The
             // rating covers the surface this server implements (RESP2/RESP3 framing, the reply

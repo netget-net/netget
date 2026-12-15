@@ -97,6 +97,7 @@ impl Protocol for DictProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("dict -h {host} -p {port} hello")
             .state(DevelopmentState::Beta)
             // 2628 is unprivileged, and so is every port a test picks.
             .privilege_requirement(PrivilegeRequirement::None)

@@ -297,6 +297,7 @@ impl Protocol for LdapProtocol {
         use crate::protocol::metadata::PrivilegeRequirement;
 
         ProtocolMetadataV2::builder()
+            .connect_hint("ldapsearch -x -H ldap://{addr} -b dc=example,dc=com '(objectClass=*)'")
             // Beta: exercised against TWO real, independent clients — ldap3 (Rust) and
             // OpenLDAP's own `ldapsearch` (C) — covering bind and search, with the write
             // operations covered by ldap3 alone. Not Stable: Stable additionally wants spec

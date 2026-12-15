@@ -89,6 +89,7 @@ impl Protocol for GitProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("git clone http://{addr}/repo.git")
             .state(DevelopmentState::Beta)
             .implementation("Hand-rolled Git Smart HTTP v0 (pkt-line + pack v2) on hyper")
             .llm_control("Branch, commit metadata and file contents; object IDs are computed")

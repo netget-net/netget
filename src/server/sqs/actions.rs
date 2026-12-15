@@ -175,6 +175,7 @@ impl Protocol for SqsProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("AWS_ACCESS_KEY_ID=netget AWS_SECRET_ACCESS_KEY=netget aws sqs list-queues --endpoint-url http://{addr} --region us-east-1")
             // Beta: exercised against a real, independent client — aws-sdk-sqs —
             // covering the AWS SDK issuing real SQS operations. Not Stable: Stable additionally wants spec
             // compliance and scripting support reviewed, which has not been done here.

@@ -18,6 +18,8 @@ Install first ([below](guides/INSTALL.md)); each of these then runs with no mode
 - [Fault injection](guides/FAULT_INJECTION.md) — a server that answers late, fails on a schedule,
   goes silent, or resets the connection mid-response.
 - [Interop testing](guides/INTEROP_TESTING.md) — one client against many protocols.
+- [Observability](guides/OBSERVABILITY.md) — the command that reaches a server, NetGet's own
+  counters (MCP, dashboard, Prometheus `--metrics-port`) and the redacted `--access-log-file`.
 
 ## Installation and development
 

@@ -167,6 +167,56 @@ pub fn handlers_section(config: Option<&EventHandlerConfig>) -> String {
     out
 }
 
+/// The `### Metrics` lines for one instance (`crate::state::metrics`): connections, model
+/// calls and their latency, rule hits by kind, failed events by the category the peer was
+/// told, and answer latency. `get_metrics` has the same counters as Prometheus text.
+pub fn metrics_section(m: &crate::state::metrics::InstanceMetrics) -> String {
+    use crate::state::metrics::{failure_category, human_secs, Latency};
+    let latency = |l: &Latency| match (l.mean_secs(), l.quantile_bound_secs(0.95)) {
+        (Some(mean), Some(p95)) => format!(
+            "avg {} · p95 ≤ {} · max {} over {}",
+            human_secs(mean),
+            human_secs(p95),
+            human_secs(l.max_secs),
+            l.count
+        ),
+        _ => "none yet".to_string(),
+    };
+    let mut out = String::from("\n### Metrics\n\n");
+    out.push_str(&format!("- **Connections accepted**: {}\n", m.connections));
+    out.push_str(&format!(
+        "- **Model calls made**: {} ({} failed); time per call: {}\n",
+        m.model_calls,
+        m.model_call_failures,
+        latency(&m.model_latency)
+    ));
+    let hits: Vec<String> = m
+        .rule_hits
+        .iter()
+        .map(|(k, n)| format!("{k} {n}"))
+        .collect();
+    out.push_str(&format!(
+        "- **Answered by rules**: {}\n",
+        if hits.is_empty() {
+            "none".to_string()
+        } else {
+            hits.join(", ")
+        }
+    ));
+    out.push_str(&format!(
+        "- **Failed events by what the peer was told**: {} {}, {} {}\n",
+        failure_category::OVERLOADED,
+        m.failures.get(failure_category::OVERLOADED).unwrap_or(&0),
+        failure_category::UNAVAILABLE,
+        m.failures.get(failure_category::UNAVAILABLE).unwrap_or(&0),
+    ));
+    out.push_str(&format!(
+        "- **Time to answer an event**: {}\n",
+        latency(&m.event_latency)
+    ));
+    out
+}
+
 /// The `### Activity` and `### Recent events` sections for one instance.
 ///
 /// `llm_calls` is a client's `(used, limit)` model-call budget, where it has one.
@@ -238,6 +288,7 @@ pub async fn activity_section(
             out.push_str(&format!("- **Model calls**: {used} of {limit}\n"));
         }
     }
+    out.push_str(&metrics_section(&state.metrics.get(owner)));
 
     if recent.is_empty() {
         out.push_str(

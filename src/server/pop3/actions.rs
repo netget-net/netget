@@ -677,6 +677,7 @@ impl Protocol for Pop3Protocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl -u alice:secret pop3://{addr}/")
             .state(DevelopmentState::Beta)
             .implementation(
                 "Manual line-based TCP implementation with full LLM control over protocol responses",

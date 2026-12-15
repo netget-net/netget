@@ -74,6 +74,7 @@ impl Protocol for BootpProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .no_connect_hint("BOOTP clients use the fixed ports 67/68 and need root to bind them; none takes a server address and port")
             .connectionless()
             .state(DevelopmentState::Experimental)
             // Deliberately silent: BOOTP has no error reply: a BOOTREPLY is an offer of an

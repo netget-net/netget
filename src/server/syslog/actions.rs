@@ -50,6 +50,7 @@ impl Protocol for SyslogProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("echo '<13>Dec 14 12:00:00 myhost app: hello' | nc -u -w1 {host} {port}")
             .connectionless()
             // Deliberately silent: syslog is one-way. RFC 5424/5426 define no reply message at all,
             // so there is nothing to answer a sender with, whatever the model does.

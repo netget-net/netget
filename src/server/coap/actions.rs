@@ -96,6 +96,7 @@ impl Protocol for CoapProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("coap-client -m get coap://{addr}/.well-known/core")
             .connectionless()
             // Answers on failure: 5.03 Service Unavailable, never an invented 2.05.
             .answers_on_failure()

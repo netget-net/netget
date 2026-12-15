@@ -77,6 +77,7 @@ impl Protocol for LokiProtocol {
     }
     fn metadata(&self) -> ProtocolMetadataV2 {
         ProtocolMetadataV2::builder().answers_on_failure().state(DevelopmentState::Experimental).well_known_port(3100).max_inbound_bytes(MAX_BODY_BYTES).request_only("HTTP push request/response; no unsolicited messages")
+.connect_hint(r#"curl -H 'Content-Type: application/json' --data '{"streams":[{"stream":{"app":"netget"},"values":[["1700000000000000000","hello"]]}]}' http://{addr}/loki/api/v1/push"#)
 .implementation("Native public push schema and bounded Snappy block codec; JSON and existing flate2 gzip; owned Hyper HTTP/1.1 collector")
 .llm_control("Typed logs/labels/metadata and tenant facts through common handlers/shared memory; unmatched collection has no model calls unless llm_fallback=true")
 .e2e_testing("Pinned official Loki3.7.8 service readback and maintained Alloy1.20.1 protobuf/Snappy writer; native pair, malformed/bounds/auth/error/cancellation checks")

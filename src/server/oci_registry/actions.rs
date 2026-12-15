@@ -539,6 +539,7 @@ impl Protocol for OciRegistryProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("crane catalog {addr} --insecure")
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(5000)

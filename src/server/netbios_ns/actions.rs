@@ -226,6 +226,7 @@ impl Protocol for NetbiosNsProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .no_connect_hint("nmblookup, the standard NetBIOS name client, has no option for a port other than 137")
             // UDP: its "connections" are per-remote-address bookkeeping that nothing ever
             // closes, so the 10-second idle sweep is what reaps them.
             .connectionless()

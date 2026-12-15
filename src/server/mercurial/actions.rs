@@ -111,6 +111,7 @@ impl Protocol for MercurialProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("hg clone http://{addr}/ netget-repo")
             .state(DevelopmentState::Beta)
             .well_known_port(8000)
             .implementation(

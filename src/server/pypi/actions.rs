@@ -53,6 +53,9 @@ impl Protocol for PypiProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint(
+                "python3 -m pip index versions hello-world --index-url http://{addr}/simple/",
+            )
             .state(DevelopmentState::Experimental)
             .implementation("PEP 503 Simple Repository API on hyper HTTP server")
             .llm_control("Package availability, version lists, and file serving")

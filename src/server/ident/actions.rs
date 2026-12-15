@@ -190,6 +190,7 @@ impl Protocol for IdentProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint(r#"printf '6191, 23\r\n' | nc {host} {port}"#)
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(113))
             .well_known_port(113)

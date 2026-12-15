@@ -68,6 +68,7 @@ impl Protocol for RdpProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .no_connect_hint("the server implements only the X.224 connection negotiation, so no RDP client (xfreerdp, Microsoft Remote Desktop) can complete a session with it")
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(3389)

@@ -104,6 +104,7 @@ impl Protocol for RtspProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
         ProtocolMetadataV2::builder()
+            .connect_hint("ffprobe -rtsp_transport udp rtsp://{addr}/stream")
             .connectionless()
             // Answers on failure: 503 with Retry-After when overloaded, 500 otherwise.
             .answers_on_failure()

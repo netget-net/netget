@@ -170,6 +170,7 @@ impl Protocol for LlmnrProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("dig @{host} -p {port} +norecurse netget-host")
             // Every query is its own "connection" entry, and nothing ever closes one. Without
             // this flag those entries would leak until the server stops; with it the 10-second
             // idle sweep reaps them. See the sweep note in the root CLAUDE.md.

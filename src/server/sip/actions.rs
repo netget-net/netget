@@ -63,6 +63,7 @@ impl Protocol for SipProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("sipsak -vv -s sip:netget@{addr}")
             .connectionless()
             // Answers on failure: 503 Service Unavailable; nothing reaches a 2xx unless the model
             // names one.

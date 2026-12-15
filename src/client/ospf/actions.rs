@@ -520,6 +520,8 @@ impl Protocol for OspfClientProtocol {
             search_terms: &[],
             // Transport faults act on a server's connections.
             transport_faults: false,
+            // How to reach a running *server*; a client is the thing that reaches.
+            connect_hint: ConnectHint::Undeclared,
         }
     }
     fn description(&self) -> &'static str {

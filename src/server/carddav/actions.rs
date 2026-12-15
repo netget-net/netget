@@ -62,6 +62,7 @@ impl Protocol for CardDavProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
+            .connect_hint("curl -u alice:secret -X PROPFIND -H 'Depth: 0' http://{addr}/")
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("hyper HTTP/1.1; RFC 6764 well-known redirect, principals and address-book homes, PROPFIND, extended MKCOL, PROPPATCH, addressbook-query (prop-filter, text-match, anyof/allof, limit) and addressbook-multiget evaluated by Rust over handler data; vCard validated on PUT")

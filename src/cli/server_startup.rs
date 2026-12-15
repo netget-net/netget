@@ -48,6 +48,34 @@ fn is_bound_addr(addr: &SocketAddr) -> bool {
     addr.port() != 0
 }
 
+/// The status line that tells the operator how to reach a server that has just started,
+/// when its protocol declares a command (`crate::protocol::connect_hint`).
+pub const CONNECT_HINT_PREFIX: &str = "connect with: ";
+
+/// Say how to reach a server that has just started with a real client. A `[SERVER]` line like
+/// the lifecycle lines beside it: the dashboard files it with them, a non-interactive run
+/// prints it, and MCP's `start_server` puts the same hint in its own result instead.
+async fn announce_connect_hint(
+    state: &AppState,
+    server_id: crate::state::ServerId,
+    status_tx: &mpsc::UnboundedSender<String>,
+) {
+    let Some(server) = state.get_server(server_id).await else {
+        return;
+    };
+    if let Some(hint) = crate::protocol::connect_hint::for_server(
+        &server.protocol_name,
+        server.startup_params.as_ref(),
+        server.local_addr,
+    ) {
+        let _ = status_tx.send(format!(
+            "[SERVER] Server #{} ({}) {CONNECT_HINT_PREFIX}{hint}",
+            server_id.as_u32(),
+            server.protocol_name
+        ));
+    }
+}
+
 /// Check if an error is due to address already in use
 fn is_addr_in_use_error(err: &anyhow::Error) -> bool {
     // Anywhere in the chain: most protocols add context ("failed to bind …") around the
@@ -311,6 +339,7 @@ pub async fn start_server_by_id(
                 );
                 let _ = status_tx.send(update_msg);
             }
+            announce_connect_hint(state, server_id, status_tx).await;
             // Note: protocol-specific "listening on" message is also sent by the protocol's spawn method to tracing
             let _ = status_tx.send("__UPDATE_UI__".to_string());
         }
@@ -893,6 +922,7 @@ pub async fn start_server_from_action(
                 );
                 let _ = status_tx.send(update_msg);
             }
+            announce_connect_hint(state, server_id, &status_tx).await;
 
             startup_guard.disarm();
             Ok(server_id)

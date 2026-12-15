@@ -434,6 +434,7 @@ impl Protocol for OllamaProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl http://{addr}/api/tags")
             .state(DevelopmentState::Beta)
             .well_known_port(11434)
             .implementation("hyper with Ollama-compatible HTTP endpoints")

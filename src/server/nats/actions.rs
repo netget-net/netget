@@ -155,6 +155,7 @@ impl Protocol for NatsProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("nc {host} {port}")
             .state(DevelopmentState::Beta)
             // Default port 4222 is unprivileged. Declaring PrivilegedPort(4222) would be
             // dead code - the preflight only fires below 1024.

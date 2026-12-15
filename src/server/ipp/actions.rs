@@ -83,6 +83,7 @@ impl Protocol for IppProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint("ipptool -tv ipp://{addr}/ipp/print get-printer-attributes.test")
             .state(DevelopmentState::Experimental)
             // 631 is below 1024 and is the port every IPP client tries by default, so the
             // preflight check in server_startup.rs should fire rather than letting the bind

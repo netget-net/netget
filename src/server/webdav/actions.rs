@@ -286,6 +286,7 @@ impl Protocol for WebDavProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
 
         ProtocolMetadataV2::builder()
+            .connect_hint("curl -X PROPFIND -H 'Depth: 1' http://{addr}/")
             // Beta: exercised against TWO real and independent WebDAV clients —
             // `reqwest_dav` (PROPFIND parsed into typed entries, a PUT/GET round-trip,
             // MKCOL, a refusal) and the real `curl` binary issuing PROPFIND/MKCOL/PUT/GET/

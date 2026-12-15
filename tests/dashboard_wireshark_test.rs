@@ -272,6 +272,8 @@ fn the_button_is_a_wireshark_action_on_servers_and_clients() {
         history_entries: 0,
         batching: false,
         capture: None,
+        connect_hint: None,
+        metrics: Default::default(),
         id: ServerId::new(1),
         protocol: "HTTP".into(),
         port: 8080,

@@ -107,6 +107,9 @@ impl Protocol for GeminiProtocol {
         };
 
         ProtocolMetadataV2::builder()
+            .connect_hint(
+                r#"printf 'gemini://{addr}/\r\n' | openssl s_client -quiet -connect {addr}"#,
+            )
             .state(DevelopmentState::Beta)
             // 1965 is unprivileged.
             .privilege_requirement(PrivilegeRequirement::None)
