@@ -63,9 +63,9 @@ pub static MAPPING_REQUEST_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         json!({"type":"grant_mapping","lifetime":3600}),
     )
     .with_parameters(vec![
-        parameter("protocol_version", "string", "nat-pmp or pcp", true),
+        parameter("protocol_version", "string", "Protocol the request used: nat-pmp (RFC 6886) or pcp (RFC 6887)", true),
         parameter("opcode", "string", "map, or peer for a PCP PEER request", true),
-        parameter("transport", "string", "udp or tcp", true),
+        parameter("transport", "string", "Transport protocol of the mapping: udp or tcp", true),
         parameter("client_address", "string", "IP address of the host asking", true),
         parameter("internal_port", "number", "The host's own port", true),
         parameter("suggested_external_port", "number", "External port the host would like; 0 for any", true),

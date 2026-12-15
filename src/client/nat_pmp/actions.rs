@@ -36,7 +36,12 @@ fn action(
 }
 
 fn transport_parameter() -> crate::llm::actions::Parameter {
-    parameter("transport", "string", "udp or tcp", true)
+    parameter(
+        "transport",
+        "string",
+        "Transport protocol of the mapping: udp or tcp",
+        true,
+    )
 }
 
 fn internal_port_parameter() -> crate::llm::actions::Parameter {
@@ -85,7 +90,12 @@ pub static CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     )
     .with_parameters(vec![
         parameter("remote_addr", "string", "Address of the gateway", true),
-        parameter("protocol_version", "string", "nat-pmp or pcp", true),
+        parameter(
+            "protocol_version",
+            "string",
+            "Protocol this client speaks: nat-pmp (RFC 6886) or pcp (RFC 6887)",
+            true,
+        ),
     ])
     .with_actions(actions())
 });
@@ -120,7 +130,12 @@ pub static MAPPING_EVENT: LazyLock<EventType> = LazyLock::new(|| {
             "The gateway's result code by name (NAT-PMP or PCP), or no_answer",
             true,
         ),
-        parameter("transport", "string", "udp or tcp", true),
+        parameter(
+            "transport",
+            "string",
+            "Transport protocol of the mapping: udp or tcp",
+            true,
+        ),
         parameter("internal_port", "number", "This host's port", true),
         parameter(
             "external_port",

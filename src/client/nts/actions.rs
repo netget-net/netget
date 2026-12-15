@@ -54,7 +54,7 @@ pub static ESTABLISHED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     .with_parameters(vec![
         parameter("ntp_server", "string", "Where the NTP requests go", true),
         parameter("ntp_port", "number", "UDP port the NTP requests go to", true),
-        parameter("cookies", "number", "Cookies held", true),
+        parameter("cookies", "number", "NTS cookies the client now holds (each query spends one)", true),
     ])
     .with_actions(actions())
 });
@@ -78,7 +78,12 @@ pub static TIME_EVENT: LazyLock<EventType> = LazyLock::new(|| {
             "time, kiss_o_death, nts_nak (run nts_rekey), no_answer or no_cookies (run nts_rekey)",
             true,
         ),
-        parameter("stratum", "number", "Server stratum", false),
+        parameter(
+            "stratum",
+            "number",
+            "The server's NTP stratum (1-15; 0 in a kiss-o'-death)",
+            false,
+        ),
         parameter(
             "reference_id",
             "string",
