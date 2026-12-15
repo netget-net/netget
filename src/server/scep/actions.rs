@@ -261,6 +261,9 @@ impl Protocol for ScepProtocol {
         ProtocolMetadataV2::builder()
             .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
+            // Any path serves SCEP; Rust answers GetCACaps without asking the handler. sscep
+            // and scepclient need a key and a CSR before they send anything.
+            .connect_hint("curl 'http://{addr}/cgi-bin/pkiclient.exe?operation=GetCACaps'")
             .implementation("hyper HTTP/1.1; the pkiMessage's SignedData walked field by field (requester certificates in x509-cert's Raw profile), the EnvelopedData and replies as RustCrypto cms types, signatures verified with ring over the signed attributes as sent; RSA key transport with the rsa crate, AES and Triple-DES CBC with RustCrypto ciphers; PKCS#10 checks and issuance shared with EST (x509-cert, rcgen)")
             .llm_control("Whether to issue, refuse (with an RFC 8894 failInfo) or defer each enrollment, judging the subject, names, challenge password and signing certificate; which certificate answers a GetCert")
             .e2e_testing("tests/server/scep: sscep 0.10.0 (C, OpenSSL) and micromdm/scep's scepclient 2.3.0 (Go, smallstep/pkcs7) enroll, renew, poll and fetch against it under a script policy, issued certificates checked by openssl verify; bounds, refusals and a model failure from the wire")

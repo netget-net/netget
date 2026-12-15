@@ -223,6 +223,9 @@ impl Protocol for EstProtocol {
         ProtocolMetadataV2::builder()
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
+            // HTTPS only, under a certificate the startup CA issues, hence -k; Rust serves
+            // cacerts without asking the handler (RFC 7030's own curl example).
+            .connect_hint("curl -k https://{addr}/.well-known/est/cacerts")
             .implementation("hyper HTTP/1.1 over rustls with optional client certificates; PKCS#10 requests decoded with RustCrypto x509-cert and verified with ring; certificates issued with rcgen; PKCS#7 certs-only responses through the cms crate, base64 as RFC 7030 requires")
             .llm_control("Whether to issue, refuse (400, 401 or 403) or defer (202 Retry-After) each enrollment, judging the subject, names and the client's Basic credentials or certificate")
             .e2e_testing("tests/server/est: globalsign/est's estclient (Go, independent) fetches cacerts and csrattrs, enrolls with Basic credentials, is refused and deferred, and re-enrolls with its certificate; curl and openssl per RFC 7030's own examples; bounds, CSR checks and a model failure from the wire")

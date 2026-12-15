@@ -84,7 +84,6 @@ const UNDECLARED: &[&str] = &[
     "DNP3",
     "EAPOL",
     "EPP",
-    "EST",
     "EtherCAT",
     "EtherNet/IP",
     "FastCGI",

@@ -396,6 +396,7 @@ impl Protocol for KmipProtocol {
             .state(DevelopmentState::Experimental)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(5696)
+            .no_connect_hint("KMIP has no standard command-line client: clients are libraries (PyKMIP, vendor SDKs) that build binary TTLV over TLS and need a CA bundle and usually a client certificate; tests/server/kmip/pykmip_client.py drives it with PyKMIP's ProxyKmipClient")
             .implementation("TTLV codec of NetGet's own with a depth bound and declared-length checks, over rustls (TLS 1.2 and 1.3, optional client certificates); KMIP 1.x TemplateAttribute/Attribute and 2.x Attributes forms both read and written")
             .llm_control("The identifier of each created key, the key material each Get returns, which identifiers each Locate finds, and whether to refuse any of them with a KMIP result reason")
             .e2e_testing("tests/server/kmip: PyKMIP 0.10.0's client (ProxyKmipClient and KMIPProxy, Python, independent) runs Create, Get, Locate, Destroy, Query and Discover Versions over KMIP 1.2 and 2.0 under a script handler, and is refused with Item Not Found and Authentication Not Successful; bounds and a nesting bomb from a raw TLS client; a mocked model")
