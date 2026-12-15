@@ -123,6 +123,19 @@ the sequence backwards. A helper that hands entries back in arrival order revers
 (`.rev()`) and says so, as `server_events` in `tests/server/chrome_devtools/wire_test.rs` does.
 A `limit` keeps the newest `limit` entries, before you reverse.
 
+**An event parked for a `manual` handler is not in the access log until it is answered.** A test
+that counts what reached the server while intercepts are pending counts them with
+`list_intercepts`, not the access log.
+
+**Write an inline Python (or any indentation-sensitive) handler as a raw string.** A `\` at the
+end of a line in an ordinary Rust string literal swallows the next line's leading whitespace,
+so the script loses its indentation and every command fails (the IPMI suite answered `0xFF` to
+everything until its handler became `r#"…"#`).
+
+**Do not probe a real peer's port for readiness when the test asserts on that peer's
+counters.** chrony counted the harness's TCP probe of its NTS-KE port as an accepted
+connection; wait on the peer's own status command (`chronyc serverstats`) instead.
+
 ## Running tests
 
 ```bash
