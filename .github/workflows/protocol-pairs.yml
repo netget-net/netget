@@ -10849,7 +10849,8 @@ jobs:
     # macOS, because that is where this evidence was produced. chronyd runs unprivileged
     # (-Q as a client, -U -x as a server); natpmpc needs UDP 5351 on loopback, which is free
     # on a runner. PTP has no third-party peer in the suite (linuxptp is Linux-only and needs
-    # ports 319/320), so its filter runs the hand-written slave only.
+    # ports 319/320), so its filter runs the hand-written slave only. NTS is named file by
+    # file because a bare `nts::` filter also selects every `*events::` and `*clients::` test.
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -10873,11 +10874,14 @@ jobs:
           for filter in \
             ipmi:: \
             nat_pmp:: \
-            server::nts:: \
+            server::nts::e2e_test:: \
+            server::nts::real_client_test:: \
+            server::nts::wire_test:: \
             ptp:: \
             client/ipmi:: \
             client/nat_pmp:: \
-            client/nts::; do
+            client/nts::real_server_test:: \
+            client/nts::session_test::; do
             case "$filter" in
               client/*) target=client; filter=${filter#client/} ;;
               *) target=server ;;
