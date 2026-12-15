@@ -324,3 +324,7 @@ and uploads crash artefacts and the grown corpus. It is deliberately not a PR ga
 fuzzer is a search, so gating a merge on whether it found something in 300 seconds fails
 honest PRs at random. `ci.yml` is the gate. A crash from this job is a real defect on
 whatever branch it appears.
+
+**A new target needs a row in that workflow's matrix** as well as its `[[bin]]` in
+`fuzz/Cargo.toml` and its seeds in `seed_corpus.py`: the matrix is a list, not a glob, so a
+target without a row compiles and is never run.

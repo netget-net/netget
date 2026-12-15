@@ -138,6 +138,14 @@ CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 scripts/test_batches.sh > /tmp/sw
 ./cargo-isolated.sh test --test server --test client -- --test-threads=32 >> /tmp/sweep.txt 2>&1
 ```
 
+**Pass `--no-fail-fast` whenever one command names more than one target** (`--test server
+--test client`, or a group binary beside a suite). Without it cargo stops at the first failing
+binary and never runs the rest, and the log reads like a complete run with one failure.
+
+**When you test that bounds hold by removing them, remove one at a time.** A test that still
+passes with two bounds gone at once can be passing because of a third, and one that fails tells
+you nothing about which bound it covers. Mutate a bound, run its test, restore it, then the next.
+
 **A `tests/*.rs` file is a module of a group binary, not a test target.** Every test binary
 links the whole library, ~870 MB unoptimised (debug info off). When each of the 268 files was a
 binary of its own, a plain `cargo test` needed ~200 GB and filled this machine's disk in October

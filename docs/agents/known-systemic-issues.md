@@ -33,6 +33,7 @@ Read before assuming a subsystem is sound:
 24. Per-connection tasks are tracked: what `stop_server` must end
 25. `AppState` lock contention
 26. A pre-decode walker must frame exactly as the decoder does; a byte cap does not bound what the bytes decode to
+27. An implicit-TLS listener needs its own handshake deadline
 
 The order is the order they were written in; several refer to the one above or below.
 
@@ -624,3 +625,16 @@ accepts and never counts fewer elements than the decoder produced, and
 `fuzz/fuzz_targets/resp_frame.rs` checks the RESP walker differentially the same way. The
 first 30-minute Kafka run found the varint disagreement above. When you add a pre-decode
 screen, add that assertion to the protocol's target in the same change.
+
+## 27. An implicit-TLS listener needs its own handshake deadline
+
+**The TLS handshake runs before the protocol's first line, so the protocol's read timeout never
+sees it.** SMTPS and POP3S (December 2026) had idle timeouts on every command read and none on
+the accept: a peer that connected to the TLS port and sent no ClientHello, or half of one, held
+a connection slot for as long as it kept the socket open, and enough of them filled the
+connection cap. `src/server/smtp/mod.rs` (`TLS_HANDSHAKE_TIMEOUT`, overridable with
+`tls_handshake_timeout_secs`) shows the fix: wrap the acceptor's `accept` in a timeout and close
+the socket with nothing written when it fires, since there is no TLS session to answer in. DoT,
+DoH and NVMe/TCP have the same guard. **When you add TLS to a listener, or a TLS port beside a
+plaintext one, give the handshake a deadline and test it with a peer that connects and sends
+nothing.**
