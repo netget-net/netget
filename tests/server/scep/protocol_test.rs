@@ -353,7 +353,9 @@ async fn size_and_depth_bounds_from_both_sides() {
     assert_eq!(at.status, 400, "{}", at.text());
     assert!(at.text().contains("not a SCEP pkiMessage"));
     assert_eq!(scep.post(sized(max + 1)).await.status, 413);
-    let chars = max.div_ceil(3) * 4;
+    // GET: the base64 bound, which sits under the 65 534-byte URI limit.
+    let chars = netget::server::scep::MAX_GET_MESSAGE_CHARS;
+    assert!(chars % 4 == 0 && chars < max.div_ceil(3) * 4);
     let at = scep
         .get(&format!(
             "operation=PKIOperation&message={}",

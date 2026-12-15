@@ -1,4 +1,4 @@
-# SCEP server (RFC 8894) — Experimental
+# SCEP server (RFC 8894) — Beta
 
 hyper HTTP/1.1, plain HTTP (SCEP protects its messages with CMS, not TLS), any path. The
 operation is the `operation` query parameter:
@@ -8,8 +8,10 @@ operation is the `operation` query parameter:
 - `GetCACert` — the CA certificate as `application/x-x509-ca-cert` DER (a lone CA, so no
   certs-only bundle).
 - `PKIOperation` — POST (`Limited` at `message::MAX_MESSAGE_BYTES`, else 413) or GET with the
-  message in `message=` (at most `MAX_GET_MESSAGE_CHARS` of base64 before decoding, else
-  413). Standard base64 first, then URL-safe, because micromdm's `scepclient` writes the
+  message in `message=` (at most `MAX_GET_MESSAGE_CHARS` = 64 512 characters of base64
+  before decoding, else 413: a URI is at most 65 534 bytes, so the base64 of a full
+  `MAX_MESSAGE_BYTES` message could never arrive by GET, and percent-escaped `+`, `/` and `=`
+  can still push a shorter one past the URI limit). Standard base64 first, then URL-safe, because micromdm's `scepclient` writes the
   URL-safe alphabet; a `+` read back as a space is restored. Any Content-Type is accepted:
   sscep sends `application/x-pki-message`, micromdm `application/octet-stream`.
 - `GetCRL`, `GetNextCACert` and anything else: a FAILURE CertRep (`badRequest`) or 400.
@@ -64,8 +66,7 @@ the signer's SPKI: at most `max_pending` (default 64, ≤ 1024; a full table ans
 
 ## Maturity
 
-Experimental until `tests/server/scep` has run green; it is written so that it supports Beta for
-every verb above once it does: sscep 0.10.0 (C, OpenSSL) drives GetCACaps, GetCACert, PKCSReq
+Beta for every verb above, on suites that fail without their peers: sscep 0.10.0 (C, OpenSSL) drives GetCACaps, GetCACert, PKCSReq
 (AES-256 and 3DES), CertPoll and GetCert; micromdm/scep 2.3.0 `scepclient` (Go, smallstep
 `pkcs7`) drives GetCACaps, GetCACert, PKCSReq and RenewalReq, issued certificates checked with
 `openssl verify`. Neither shares NetGet's RustCrypto codec. Not Stable: no pcap oracle over

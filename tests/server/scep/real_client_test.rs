@@ -370,6 +370,9 @@ async fn scepclient_enrolls_and_renews() {
     .await;
     assert_ne!(code, Some(0), "{out}");
     assert!(out.contains("badRequest"), "{out}");
+    // scepclient keeps its request in csr.pem beside the key and sends it again on the next
+    // run, wrong challenge and all: the retry needs a fresh one.
+    std::fs::remove_file(f.path("csr.pem")).expect("scepclient wrote csr.pem beside the key");
 
     let (code, out) = scepclient(&[
         "-server-url",
@@ -386,7 +389,13 @@ async fn scepclient_enrolls_and_renews() {
         "go-1.devices.test",
     ])
     .await;
-    assert_eq!(code, Some(0), "scepclient enroll:\n{out}");
+    if code != Some(0) {
+        // What the CA's handler was shown and answered, so a refusal names its reason.
+        let seen = state
+            .list_access_logs_for(Some(AccessLogOwner::Server(f.sid.as_u32())), None)
+            .await;
+        panic!("scepclient enroll ({code:?}):\n{out}\nthe handler saw: {seen:#?}");
+    }
     let ca_der = reqwest::Client::builder()
         .no_proxy()
         .build()

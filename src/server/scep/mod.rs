@@ -313,9 +313,12 @@ async fn handle(shared: &Arc<Shared>, id: ConnectionId, req: Request<Incoming>) 
     response
 }
 
-/// The longest base64 a GET PKIOperation's message may be: [`message::MAX_MESSAGE_BYTES`]
-/// encoded.
-const MAX_GET_MESSAGE_CHARS: usize = message::MAX_MESSAGE_BYTES.div_ceil(3) * 4;
+/// The longest base64 a GET PKIOperation's message may be (48 384 bytes decoded). A request
+/// URI is at most 65 534 bytes (the `http` crate's `Uri`), so the base64 of a full
+/// [`message::MAX_MESSAGE_BYTES`] message cannot arrive by GET at all; this bound sits under
+/// that limit with room for the path and the rest of the query, so it is the one a client
+/// meets. A larger message goes by POST (`POSTPKIOperation` is advertised).
+pub const MAX_GET_MESSAGE_CHARS: usize = 64 * 1024 - 1024;
 
 async fn route(shared: &Arc<Shared>, id: ConnectionId, req: Request<Incoming>) -> Reply {
     let ctx = &shared.ctx;

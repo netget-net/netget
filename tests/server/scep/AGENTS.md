@@ -33,7 +33,9 @@ Lessons:
   value for INTEGER": the server reads it as `message::PeerCertificate`.
 - micromdm's `scepclient` only encrypts with single DES, POSTs `application/octet-stream`,
   writes GET messages in URL-safe base64 and sends RenewalReq whenever its `-certificate`
-  file exists. It sleeps 30 s on PENDING, so its tests never leave a request pending.
+  file exists. It sleeps 30 s on PENDING, so its tests never leave a request pending. It also
+  keeps its PKCS#10 in `csr.pem` beside the key and sends that file again on the next run, so a
+  retry after a refused challenge carries the old challenge unless the test removes it.
 - sscep's exit code is its failInfo: 70 badAlg, 71 badMessageCheck, 72 badRequest, 73
   badTime, 74 badCertId. `getcert -s` reads decimal unless the string has a–f.
 
