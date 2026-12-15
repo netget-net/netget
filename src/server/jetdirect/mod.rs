@@ -425,7 +425,13 @@ impl Session<'_> {
                     let window = buf.len().min(wire::MAX_PJL_LINE + 2);
                     let (end, consumed) = match buf[..window].iter().position(|b| *b == b'\n') {
                         Some(i) => (i, i + 1),
-                        None if buf.len() > wire::MAX_PJL_LINE + 1 => {
+                        // Decided the moment the bound is crossed: with no line end in sight,
+                        // byte MAX_PJL_LINE + 1 is either the CR of a CRLF that still ends a
+                        // line at the bound, or the line is already one byte too long.
+                        None if buf.len() > wire::MAX_PJL_LINE + 1
+                            || (buf.len() == wire::MAX_PJL_LINE + 1
+                                && buf[wire::MAX_PJL_LINE] != b'\r') =>
+                        {
                             self.outcome("pjl_line", "fail_closed_line_too_long");
                             return Ok(Flow::Close);
                         }

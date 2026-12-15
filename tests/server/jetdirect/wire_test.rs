@@ -300,6 +300,32 @@ async fn the_pjl_line_bound_admits_its_limit_and_closes_one_byte_over() {
 }
 
 #[tokio::test]
+async fn a_pjl_line_is_refused_the_moment_it_crosses_the_bound() {
+    let (_state, _id, addr) = start(laserjet(), json!({})).await;
+    let echo = |len: usize| {
+        let head = "@PJL ECHO ";
+        format!("{head}{}", "x".repeat(len - head.len()))
+    };
+    let mut sender = Sender::connect(addr).await;
+    sender.send(&uel_pjl()).await;
+    // Byte MAX_PJL_LINE + 1 is a CR: it may still be the CRLF of a line at the bound, so
+    // nothing is decided until the LF arrives, and then the line is answered.
+    let at_bound = echo(MAX_PJL_LINE);
+    sender.send(format!("{at_bound}\r").as_bytes()).await;
+    sender.send(b"\n").await;
+    assert_eq!(sender.message().await, format!("{at_bound}\r\n"));
+    // One byte over with no line end at all: refused at once, not when a line end arrives.
+    sender.send(echo(MAX_PJL_LINE + 1).as_bytes()).await;
+    let started = std::time::Instant::now();
+    sender.closed().await;
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "closed only after {:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
 async fn max_job_bytes_admits_its_limit_and_drops_one_byte_more() {
     let (state, id, addr) = start(laserjet(), json!({"max_job_bytes": 64})).await;
     let mut at_bound = Sender::connect(addr).await;
