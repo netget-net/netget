@@ -6,7 +6,8 @@ UDP (User Datagram Protocol) server implementing connectionless datagram handlin
 UDP packet responses. This is the foundation for UDP-based protocols like DNS, DHCP, NTP, SNMP, and custom datagram
 protocols.
 
-**Status**: Beta (Core Protocol)
+**Status**: **Stable**, set 15 December 2026, for raw datagrams. See "Maturity: the six
+conditions" at the foot of this file.
 **RFC**: RFC 768 (User Datagram Protocol)
 
 ## Library Choices
@@ -51,15 +52,27 @@ Each datagram is processed independently:
 Each datagram is registered as its own pseudo-connection in `AppState` with the peer as
 `remote_addr`. `ProtocolConnectionInfo` is a generic `serde_json::Value` wrapper - there is no
 `Udp` variant and no `recent_peers` list; this server passes `ProtocolConnectionInfo::empty()`.
-Nothing prunes these entries, so a busy port accumulates one connection record per datagram.
+
+The rows are bounded by `MAX_TRACKED_DATAGRAMS` (1024, `src/server/udp/mod.rs`): the accept
+loop remembers the rows it added, oldest first, and removes the oldest as it adds one past the
+bound. The dashboard and the MCP loop also sweep connectionless rows every 10 seconds, but a
+non-interactive run (`netget --server`) ticks neither, so without the bound it grew one row per
+datagram for as long as it ran — pre-authentication, from a peer that need not even be able to
+receive a reply. A datagram whose row is removed while it is being answered is still answered;
+only a `manual` rule parked on it is withdrawn. `tests/server/udp/bounds_test.rs` sends past
+the bound and checks the count holds and the oldest rows went first.
 
 ### 5. Maximum Datagram Size
 
-Buffer size is 65535 bytes (maximum UDP datagram size including headers):
+The receive buffer is 65535 bytes, which no datagram can exceed: the largest UDP payload IPv4
+carries is 65507 bytes. So this is a buffer size, not a bound a peer can cross, and there is no
+`bound + 1` to test. `tests/server/udp/bounds_test.rs` sends a 65507-byte datagram (raising
+`SO_SNDBUF`, since macOS caps `net.inet.udp.maxdgram` at 9216 by default) and checks it arrives
+whole: `data_length` is 65507.
 
 - IP MTU typically 1500 bytes, so most datagrams are much smaller
-- Large datagrams may be fragmented by network layer
-- LLM receives entire datagram (no partial reads like TCP)
+- Large datagrams are fragmented and reassembled by the network layer
+- The model sees the first 200 bytes (`PREVIEW_BYTES`) plus the full `data_length`
 
 ### 6. Dual Logging
 
@@ -143,7 +156,8 @@ for `"Hello"` and had to reconstruct the payload from decimal byte codes.
 2. **Register**: Create new `ConnectionId` and add to `ServerInstance`
 3. **Process**: Spawn async task to call LLM and generate response
 4. **Send**: Use same socket to send response via `send_to()`
-5. **Track**: Connection remains in UI until pruned
+5. **Track**: Connection remains in UI until the 10-second sweep (dashboard, MCP) or the
+   `MAX_TRACKED_DATAGRAMS` bound removes it
 
 ### Connection Data Structure
 
@@ -183,13 +197,15 @@ UDP is unreliable by nature:
 - Packets may be lost, duplicated, or reordered
 - LLM responses may never reach the client
 
-### 4. No Rate Limiting
+### 4. No Per-Peer Rate Limiting
 
-Server processes every received datagram:
+Server processes every received datagram, one task each:
 
-- No protection against UDP flood attacks
-- No throttling of LLM calls
-- Can be overwhelmed by high packet rates
+- Script and static handlers answer in-process, so a flood costs CPU, not a growing queue
+- Model calls go through the shared limiter (`src/llm/rate_limiter.rs`), which queues at most
+  `DEFAULT_MAX_QUEUED` (128) network requests and fails the rest fast as overloaded; this
+  server answers those with silence and `decision=fail_closed_llm_overloaded`
+- Nothing distinguishes one flooding peer from many honest ones: the limiter is global
 
 ### 5. `send_to_address` — fixed, and worth knowing as the shape of the bug
 
@@ -216,9 +232,6 @@ receives the payload, and the triggering peer does not.
 LLM can send only one response datagram per received datagram. No built-in support for protocols that require multiple
 responses (though the LLM could use `send_to_address` async action for additional sends).
 
-### 7. Peer Tracking Never Pruned
-
-One connection record is created per datagram and nothing removes them, so a busy port grows the AppState connection list without bound.
 
 ## Example Prompts
 
@@ -269,9 +282,8 @@ Respond with JSON: {"status": "ok", "echo": <received_data>}
 
 ### Concurrency
 
-- Unlimited concurrent datagrams (bounded by system resources)
+- One task per datagram; model calls among them are bounded by the shared LLM limiter
 - All datagrams share the same socket
-- Ollama lock serializes LLM API calls across all datagrams
 
 ### Packet Loss
 
@@ -355,3 +367,18 @@ that `data_preview` *is* the datagram. `data_preview` now says it is the whole p
 ends in `...`, and `send_udp_response` says an echo puts it in `data` with its `data_encoding`.
 Wording only; with seed 42 `udp/echo` and `udp/fixed-reply` are 5/5.
 
+## Maturity: the six conditions
+
+Measured in December 2026 against the root `AGENTS.md`'s Stable bar. **`udp` is Stable** for
+what it implements: raw datagrams, each answered to the address it came from, with no session
+above them. What a third-party client means for a transport is in
+`tests/server/udp/AGENTS.md`.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes**: `nc -u` (OpenBSD) and `ncat -u` (Nmap, on `nsock`), text and binary datagrams answered to the address each client chose (`real_client_test.rs`). Both fail when the binary is missing |
+| 2 | the pcap oracle is green over its wire traffic | **yes**: every datagram the server sent, judged by Wireshark on a live loopback capture |
+| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes**: `raw_transport` drives `udp::event_payload` beside `tcp`'s paths; 30 minutes clean on 14 December 2026 (199 690 executions, dev instrumented build). Nothing recurses; the depth bomb is a tripwire |
+| 4 | every declared bound has a test | **yes**: `MAX_TRACKED_DATAGRAMS` keeps the bound and evicts the oldest one past it, watched failing with the eviction removed; the largest IPv4 datagram arrives whole (`bounds_test.rs`). The receive buffer is not a bound, because no IPv4 datagram exceeds it |
+| 5 | both `AGENTS.md` files verified against source in this pass | **yes**, December 2026 |
+| 6 | no `#[ignore]`, no skip-when-missing gate | **yes** |

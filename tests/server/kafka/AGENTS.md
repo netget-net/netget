@@ -353,8 +353,9 @@ what pins the constants. The 600 s default itself is not waited out on the wire.
 `MAX_FETCH_PAYLOAD_BYTES` (4 MiB) is reached by a person's answer: a `manual` rule parks the
 fetch and the test answers it through `AppState::resolve_intercept` with two values of 2 MiB
 (sent whole, exactly 4 MiB) and then 2 MiB + 2 MiB + 1 (only the first sent). The answer runs
-as a static rule does, so it is bounded at 8 MiB of JSON (`MAX_INTERPOLATION_BYTES`) before
-the broker sees it; that is why the payload bound is half of it.
+as a static rule does, so it is bounded by the shared JSON budget (`MAX_INTERPOLATION_BYTES`,
+40 MiB) before the broker sees it. The payload bound is half of a script's 8 MiB of stdout
+(`MAX_STDOUT_BYTES`), the smallest handler bound.
 
 ## Metadata topics (`metadata_topic_bound_test.rs`)
 

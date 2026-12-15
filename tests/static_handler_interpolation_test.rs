@@ -14,6 +14,7 @@
 
 use netget::scripting::event_handler::{
     contains_event_reference, interpolate_actions, interpolate_value, validate_event_references,
+    MAX_INTERPOLATION_BYTES,
 };
 use netget::scripting::{EventHandler, EventHandlerConfig, EventHandlerType, EventPattern};
 use serde_json::{json, Value};
@@ -560,8 +561,12 @@ async fn executor_fails_loudly_on_a_typod_field() {
 
 #[test]
 fn expansion_has_a_shared_budget_across_repeated_references_and_actions() {
-    let event = json!({"body": "x".repeat(1024 * 1024)});
+    // An eighth of the budget: seven copies fit, ten do not.
+    let event = json!({"body": "x".repeat(MAX_INTERPOLATION_BYTES / 8)});
     let action = json!({"type":"send_data", "value":"{{event.body}}"});
+    let fits = interpolate_actions(&vec![action.clone(); 7], Some(&event))
+        .expect("seven copies of an eighth of the budget fit in it");
+    assert_eq!(fits.len(), 7);
     let error = interpolate_actions(&vec![action; 10], Some(&event)).unwrap_err();
     assert!(error.to_string().contains("budget"));
     let embedded = json!(format!("prefix{}", "{{event.body}}".repeat(10)));

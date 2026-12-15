@@ -4,4 +4,6 @@ mod mptcp_test;
 mod peer_lifecycle_test;
 mod read_order_test;
 mod read_queue_test;
+mod real_client_test;
+mod stream_lifecycle_test;
 mod test;

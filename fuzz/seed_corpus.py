@@ -2254,6 +2254,59 @@ write("mongodb_wire", "op_query_find", b"\x01" + op_query_body(b"test.users", bs
 write("mongodb_wire", "op_query_depth_bomb",
       b"\x01" + op_query_body(b"admin.$cmd", bson_nested(20000)))
 
+
+# ---- http_request: hyper's HTTP/1 parser, then NetGet's request extraction and event ----
+# The input is a byte stream a peer sends; requests may be pipelined.
+def http_req(method, target, headers=(), body=b"", chunked=False):
+    head = "%s %s HTTP/1.1\r\nHost: 127.0.0.1\r\n" % (method, target)
+    for k, v in headers:
+        head += "%s: %s\r\n" % (k, v)
+    if chunked:
+        head += "Transfer-Encoding: chunked\r\n\r\n"
+        out = head.encode()
+        for i in range(0, len(body), 3):
+            part = body[i:i + 3]
+            out += b"%x\r\n" % len(part) + part + b"\r\n"
+        return out + b"0\r\n\r\n"
+    if body:
+        head += "Content-Length: %d\r\n" % len(body)
+    return (head + "\r\n").encode() + body
+
+
+write("http_request", "get_query", http_req("GET", "/a/b?x=1&y=two+words&z=%2B"))
+write("http_request", "post_json", http_req("POST", "/api", [("Content-Type", "application/json")],
+                                            b'{"a": [1, 2, {"b": null}]}'))
+write("http_request", "post_binary", http_req("POST", "/bin", body=bytes(range(256))))
+write("http_request", "chunked", http_req("POST", "/c", body=b"chunked body here", chunked=True))
+write("http_request", "pipelined", http_req("GET", "/1") + http_req("HEAD", "/2")
+      + http_req("DELETE", "/3"))
+write("http_request", "h2c_upgrade", http_req("GET", "/up", [
+    ("Connection", "Upgrade, HTTP2-Settings"), ("Upgrade", "h2c"),
+    ("HTTP2-Settings", "AAMAAABkAAQCAAAAAAIAAAAA"), ("Te", "trailers"), ("X-A", "b")]))
+write("http_request", "h2c_upgrade_with_body", http_req("POST", "/up", [
+    ("Connection", "Upgrade, HTTP2-Settings"), ("Upgrade", "h2c"),
+    ("HTTP2-Settings", "AAMAAABkAAQCAAAAAAIAAAAA")], b"body"))
+# h2c with a header block near the one-frame limit, so both sides of it are reachable.
+write("http_request", "h2c_large_headers", http_req("GET", "/up", [
+    ("Connection", "Upgrade, HTTP2-Settings"), ("Upgrade", "h2c"),
+    ("HTTP2-Settings", "AAMAAABkAAQCAAAAAAIAAAAA"), ("X-Big", "v" * 16300)]))
+# Depth bombs. Nothing on this path recurses — the query is parsed flat, the body is handed
+# over as text and never parsed — and these are here to keep it that way: a nested query
+# parser or a JSON body decoder added later meets them on the first run.
+write("http_request", "depth_bomb_query", http_req("GET", "/q?" + "a" + "[" * 10000 + "]" * 10000 + "=1"))
+write("http_request", "depth_bomb_body", http_req("POST", "/j", [("Content-Type", "application/json")],
+                                                  b"[" * 100000 + b"]" * 100000))
+write("http_request", "depth_bomb_header", http_req("GET", "/h", [("X-Nest", "(" * 8000 + ")" * 8000)]))
+
+# ---- raw_transport: tcp's and udp's event rendering and the read queue tcp answers from ----
+# Op stream: see fuzz_targets/raw_transport.rs. 0x00 n bytes = admit n bytes; 0x01 = answer
+# done (next_or_idle); 0x02 = wait_for_more; the low bit of a following byte is batching.
+write("raw_transport", "text_lines", b"\x00\x06\x00hello\n\x00\x06\x00world\n\x01\x00\x01\x00")
+write("raw_transport", "binary", b"\x00\x04\x01\x00\x01\xfe\xff\x02\x00\x00\x02\x00ab\x01\x00")
+write("raw_transport", "many_small_reads", b"\x00\x01\x00a" * 3000 + b"\x01\x00" * 3000)
+write("raw_transport", "depth_bomb", b"\x00\xff\x00" + b"[" * 255 + b"\x00\xff\x00" + b"]" * 255
+      + b"\x02\x00\x01\x01")
+
 total = sum(len(files) for _, _, files in os.walk(CORPUS))
 print("seeded %d corpus files across %d targets" %
       (total, len(os.listdir(CORPUS))))

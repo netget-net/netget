@@ -32,7 +32,24 @@ use actions::{TCP_CONNECTION_OPENED_EVENT, TCP_DATA_RECEIVED_EVENT};
 /// means the peer is not waiting for answers at all — so the connection is closed rather than
 /// the queue trimmed, which would hand the model a truncated message it had no way to know was
 /// truncated.
+///
+/// The whole queue can become one event (batching on, or a `wait_for_more` join), rendered as
+/// hex at worst ([`HEX_EXPANSION`] characters a byte), and every event must fit the shared JSON
+/// budget (`MAX_INTERPOLATION_BYTES`) or the call fails closed with a FIN. The assertion below
+/// holds the worst-case event of a queue at this bound inside that budget, so a queue the bound
+/// admits is never refused when it is answered.
 pub const MAX_QUEUED_BYTES: usize = 8 * 1024 * 1024;
+
+/// What the event costs per queued byte at worst: data that is not text is rendered as hex.
+const HEX_EXPANSION: usize = 2;
+
+/// Room for the event's other fields beside a queue of [`MAX_QUEUED_BYTES`] rendered as hex.
+const EVENT_FIELDS_ALLOWANCE: usize = 64 * 1024;
+const _: () = assert!(
+    HEX_EXPANSION * MAX_QUEUED_BYTES + EVENT_FIELDS_ALLOWANCE
+        <= crate::scripting::event_handler::MAX_INTERPOLATION_BYTES,
+    "tcp::MAX_QUEUED_BYTES admits a queue whose event the shared JSON budget refuses"
+);
 
 /// How long to wait for the first byte from a peer that has only connected.
 ///
@@ -125,6 +142,40 @@ where
 /// An accepted connection, as packet capture sees it.
 type CapturedTcp = crate::capture::tcp::CapturedStream<TcpStream>;
 
+/// Why an answer did not reach the peer.
+enum WriteFailed {
+    /// The socket failed.
+    Io(std::io::Error),
+    /// The write did not finish within the connection's write deadline: the peer has stopped
+    /// reading.
+    Stalled,
+}
+
+/// Write one answer and flush it, giving up after `deadline`.
+///
+/// The read deadlines cannot see a peer that stops *reading*: the answering task holds a
+/// `BusyGuard` for its whole run, which is what keeps them from closing a connection that is
+/// being answered, so a `write_all` blocked on a full window held the connection, its task and
+/// its connection-cap permit for as long as the peer cared to keep its socket open. The
+/// deadline is the connection's idle bound: a peer that has not taken an answer in as long as
+/// the server tolerates it sending nothing has stopped being a reader.
+async fn write_bounded(
+    write: &mut tokio::io::WriteHalf<CapturedTcp>,
+    bytes: &[u8],
+    deadline: Duration,
+) -> std::result::Result<(), WriteFailed> {
+    let write_and_flush = async {
+        write.write_all(bytes).await?;
+        write.flush().await?;
+        Ok::<(), std::io::Error>(())
+    };
+    match tokio::time::timeout(deadline, write_and_flush).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(WriteFailed::Io(e)),
+        Err(_) => Err(WriteFailed::Stalled),
+    }
+}
+
 /// Per-connection data for LLM handling
 struct ConnectionData {
     /// The Idle → Processing → Accumulating machine and the reads waiting behind the answer in
@@ -136,6 +187,33 @@ struct ConnectionData {
     /// Whether this connection negotiated MPTCP, on a `multipath` server; `None` on a plain
     /// one. Copied into every event of the connection as `mptcp`.
     mptcp: Option<bool>,
+    /// The peer has half-closed (its FIN arrived) while an answer was in flight. It will send
+    /// nothing more, but it is still reading: the answer in flight and everything it sent
+    /// before the FIN are answered, and then the connection is closed — by
+    /// [`TcpServer::close_after_peer_fin`] when the queue runs dry.
+    peer_finished: bool,
+    /// How long one answer may take to reach the peer; see [`write_bounded`].
+    write_deadline: Duration,
+    /// Dropped with this entry, whichever path removes it. A reader that saw the peer's FIN
+    /// while an answer was in flight waits on the other end, so it — and the connection-cap
+    /// permit it holds — lives exactly as long as the connection is still being answered.
+    _entry_alive: tokio::sync::oneshot::Sender<()>,
+}
+
+/// The `data` and `encoding` of a `tcp_data_received` event for `bytes`: the bytes as text when
+/// every one of them is printable ASCII or whitespace, otherwise hex. `encoding` names which,
+/// and is what `send_tcp_data` takes back, so an echo is exact either way.
+///
+/// The only thing this server derives from what a peer sends. Public so `fuzz/` can drive it.
+pub fn event_payload(bytes: &[u8]) -> (String, &'static str) {
+    if bytes
+        .iter()
+        .all(|&b| b.is_ascii_graphic() || b.is_ascii_whitespace())
+    {
+        (String::from_utf8_lossy(bytes).into_owned(), "utf8")
+    } else {
+        (hex::encode(bytes), "hex")
+    }
 }
 
 /// TCP server that listens for incoming connections
@@ -322,6 +400,7 @@ impl TcpServer {
                         // connection. The connect task moves it to `Idle` and hands over the
                         // queue. Without `send_first` no connect event is raised, so it starts
                         // `Idle`.
+                        let (entry_alive_tx, entry_gone_rx) = tokio::sync::oneshot::channel::<()>();
                         connections.lock().await.insert(
                             connection_id,
                             ConnectionData {
@@ -333,6 +412,9 @@ impl TcpServer {
                                 memory: String::new(),
                                 write_half: write_half_arc.clone(),
                                 mptcp,
+                                peer_finished: false,
+                                write_deadline: idle_timeout,
+                                _entry_alive: entry_alive_tx,
                             },
                         );
 
@@ -436,6 +518,7 @@ impl TcpServer {
                                 let mut buffer = vec![0u8; 8192];
                                 let mut read_half = read_half;
                                 let mut seen_bytes = false;
+                                let mut entry_gone = entry_gone_rx;
 
                                 // `send_first`: nothing is read until the connect event has
                                 // been answered, so the greeting is on the wire before the
@@ -490,7 +573,52 @@ impl TcpServer {
                                     };
                                     match read {
                                         Ok(0) => {
-                                            // Connection closed
+                                            // The peer's FIN. It will send nothing more, but a
+                                            // half-close is not a hang-up: `nc`, `ncat` and
+                                            // every `printf … | client` pipeline send their
+                                            // request, half-close, and read the answer to EOF.
+                                            // So when an answer is in flight, it and everything
+                                            // queued behind it are still answered, and the
+                                            // answering task closes the connection when the
+                                            // queue runs dry. Dropping the entry here, as this
+                                            // did, threw away every read queued behind the
+                                            // answer: a two-line request got one reply.
+                                            let draining = {
+                                                let mut conns = connections_clone.lock().await;
+                                                match conns.get_mut(&connection_id) {
+                                                    Some(conn) if conn.reads.is_answering() => {
+                                                        conn.peer_finished = true;
+                                                        true
+                                                    }
+                                                    Some(conn) => {
+                                                        let held = conn.reads.queued_len();
+                                                        if held > 0 {
+                                                            // `wait_for_more` was holding the
+                                                            // front of a message; the FIN says
+                                                            // the rest is never coming.
+                                                            Log::new(Some(&status_tx_clone)).info(
+                                                                format!(
+                                                                    "Connection {connection_id} \
+                                                                     half-closed with {held} \
+                                                                     bytes held for \
+                                                                     wait_for_more; closing"
+                                                                ),
+                                                            );
+                                                        }
+                                                        false
+                                                    }
+                                                    None => false,
+                                                }
+                                            };
+                                            if draining {
+                                                Log::new(Some(&status_tx_clone)).info(format!(
+                                                    "Connection {connection_id} half-closed; \
+                                                     answering what it sent before closing"
+                                                ));
+                                                // Resolves when the answering task removes the
+                                                // entry (or anything else does).
+                                                let _ = (&mut entry_gone).await;
+                                            }
                                             connections_clone.lock().await.remove(&connection_id);
                                             app_state_clone
                                                 .remove_peer_handle(
@@ -525,14 +653,11 @@ impl TcpServer {
                                                 b.is_ascii_graphic() || b.is_ascii_whitespace()
                                             }) {
                                                 let data_str = String::from_utf8_lossy(&data);
-                                                let preview = if data_str.len() > 100 {
-                                                    format!("{}...", &data_str[..100])
-                                                } else {
-                                                    data_str.to_string()
-                                                };
                                                 log.debug(format!(
                                                     "TCP received {} bytes on {}: {}",
-                                                    n, connection_id, preview
+                                                    n,
+                                                    connection_id,
+                                                    crate::utils::truncate_for_log(&data_str, 100)
                                                 ));
                                                 log.trace(format!(
                                                     "TCP data (text): {:?}",
@@ -634,12 +759,19 @@ impl TcpServer {
                                                 connection_id, e
                                             ));
                                             connections_clone.lock().await.remove(&connection_id);
+                                            // A reset peer is a closed connection. This path
+                                            // used to forget the row, so every connection a
+                                            // peer reset stayed `Active` in the server's state
+                                            // for the life of the server: nothing sweeps a
+                                            // connection-oriented server's live rows.
                                             app_state_clone
-                                                .remove_peer_handle(
+                                                .close_connection_on_server(
                                                     server_id,
-                                                    connection_id.as_u32(),
+                                                    connection_id,
                                                 )
                                                 .await;
+                                            let _ =
+                                                status_tx_clone.send("__UPDATE_UI__".to_string());
                                             break;
                                         }
                                     }
@@ -732,14 +864,23 @@ impl TcpServer {
 
                 let mut wrote = false;
                 let mut close = false;
+                let mut stalled = false;
+                let write_deadline = connections
+                    .lock()
+                    .await
+                    .get(&connection_id)
+                    .map_or(IDLE_BETWEEN_MESSAGES_TIMEOUT, |c| c.write_deadline);
                 for protocol_result in execution_result.protocol_results {
                     match protocol_result {
                         ActionResult::Output(output_data) => {
                             let mut write = write_half.lock().await;
-                            if let Err(e) = write.write_all(&output_data).await {
+                            let written =
+                                write_bounded(&mut write, &output_data, write_deadline).await;
+                            if let Err(WriteFailed::Io(e)) = written {
                                 log.error(format!("Failed to send greeting: {}", e));
-                            } else if let Err(e) = write.flush().await {
-                                log.error(format!("Failed to flush greeting: {}", e));
+                            } else if let Err(WriteFailed::Stalled) = written {
+                                stalled = true;
+                                break;
                             } else {
                                 drop(write);
                                 // Sent-data summary + payload are FileOnly: the send_tcp_data
@@ -785,7 +926,7 @@ impl TcpServer {
                     }
                 }
 
-                if close {
+                if close || stalled {
                     {
                         let mut write = write_half.lock().await;
                         let _ = write.shutdown().await;
@@ -794,9 +935,17 @@ impl TcpServer {
                     app_state
                         .close_connection_on_server(server_id, connection_id)
                         .await;
-                    log.info(format!(
-                        "Closed connection {connection_id} on connect: decision=model_close"
-                    ));
+                    if stalled {
+                        log.warn(format!(
+                            "Closed connection {connection_id} on connect: the peer did not take \
+                             the greeting within {}s: decision=fail_closed_peer_not_reading",
+                            write_deadline.as_secs()
+                        ));
+                    } else {
+                        log.info(format!(
+                            "Closed connection {connection_id} on connect: decision=model_close"
+                        ));
+                    }
                     let _ = opened.send(());
                     return;
                 }
@@ -869,13 +1018,23 @@ impl TcpServer {
             .server_conversation_settings(server_id)
             .await
             .is_some_and(|(_, batching)| batching);
-        let queued = {
+        let (queued, finished) = {
             let mut conns = connections.lock().await;
             let Some(conn) = conns.get_mut(&connection_id) else {
                 return;
             };
-            conn.reads.next_or_idle(batching)
+            let next = conn.reads.next_or_idle(batching);
+            let finished = next.is_none() && conn.peer_finished;
+            if finished {
+                conns.remove(&connection_id);
+            }
+            (next, finished)
         };
+        if finished {
+            Self::close_after_peer_fin(connection_id, server_id, &write_half, &app_state, &log)
+                .await;
+            return;
+        }
         if let Some(queued) = queued {
             Self::answer(
                 connection_id,
@@ -890,6 +1049,29 @@ impl TcpServer {
             )
             .await;
         }
+    }
+
+    /// Close a connection whose peer half-closed while it was being answered, now that
+    /// everything the peer sent has been answered. The caller has already removed the entry
+    /// under the same lock that found the queue empty, which releases the reader waiting on it.
+    async fn close_after_peer_fin(
+        connection_id: ConnectionId,
+        server_id: crate::state::ServerId,
+        write_half: &Mutex<tokio::io::WriteHalf<CapturedTcp>>,
+        app_state: &AppState,
+        log: &Log<'_>,
+    ) {
+        {
+            let mut write = write_half.lock().await;
+            let _ = write.shutdown().await;
+        }
+        app_state
+            .close_connection_on_server(server_id, connection_id)
+            .await;
+        log.info(format!(
+            "Connection {connection_id} closed: everything the peer sent before its FIN has \
+             been answered"
+        ));
     }
 
     /// Take one read into the connection's state machine, in the order the reader got it.
@@ -993,10 +1175,12 @@ impl TcpServer {
             // Get write_half for context
             let write_half = {
                 let conns = connections.lock().await;
-                conns.get(&connection_id).map(|c| c.write_half.clone())
+                conns
+                    .get(&connection_id)
+                    .map(|c| (c.write_half.clone(), c.write_deadline))
             };
 
-            let Some(write_half) = write_half else {
+            let Some((write_half, write_deadline)) = write_half else {
                 debug!(
                     "TCP connection {} went away before its response could be written",
                     connection_id
@@ -1007,14 +1191,7 @@ impl TcpServer {
             // Format data for event parameter. Printable ASCII is passed through as text,
             // anything else is hex-encoded. `encoding` tells the LLM which one it got, so it
             // can echo the payload back with a matching `encoding` on send_tcp_data.
-            let (data_str, data_encoding) = if all_data
-                .iter()
-                .all(|&b| b.is_ascii_graphic() || b.is_ascii_whitespace())
-            {
-                (String::from_utf8_lossy(&all_data).to_string(), "utf8")
-            } else {
-                (hex::encode(&all_data), "hex")
-            };
+            let (data_str, data_encoding) = event_payload(&all_data);
 
             // Create data received event
             let mut data = serde_json::json!({
@@ -1055,15 +1232,19 @@ impl TcpServer {
                     let mut should_close = false;
                     let mut should_wait = false;
                     let mut wrote_output = false;
+                    let mut stalled = false;
 
                     for protocol_result in execution_result.protocol_results {
                         match protocol_result {
                             ActionResult::Output(output_data) => {
                                 let mut write = write_half.lock().await;
-                                if let Err(e) = write.write_all(&output_data).await {
+                                let written =
+                                    write_bounded(&mut write, &output_data, write_deadline).await;
+                                if let Err(WriteFailed::Io(e)) = written {
                                     log.error(format!("Failed to send response: {}", e));
-                                } else if let Err(e) = write.flush().await {
-                                    log.error(format!("Failed to flush response: {}", e));
+                                } else if let Err(WriteFailed::Stalled) = written {
+                                    stalled = true;
+                                    break;
                                 } else {
                                     // Sent-data summary + payload are FileOnly: the
                                     // send_tcp_data action template already reports the
@@ -1073,16 +1254,11 @@ impl TcpServer {
                                         .all(|&b| b.is_ascii_graphic() || b.is_ascii_whitespace())
                                     {
                                         let data_str = String::from_utf8_lossy(&output_data);
-                                        let preview = if data_str.len() > 100 {
-                                            format!("{}...", &data_str[..100])
-                                        } else {
-                                            data_str.to_string()
-                                        };
                                         log.debug(format!(
                                             "TCP sent {} bytes to {}: {}",
                                             output_data.len(),
                                             connection_id,
-                                            preview
+                                            crate::utils::truncate_for_log(&data_str, 100)
                                         ));
                                         log.trace(format!("TCP sent (text): {:?}", data_str));
                                     } else {
@@ -1133,20 +1309,43 @@ impl TcpServer {
                     // front of the message again and could only reassemble it by having copied
                     // it into memory first. Now the accumulation the action's name promises
                     // actually happens.
-                    if should_wait {
+                    if should_wait && !stalled {
                         // If bytes arrived while the model was thinking, they *are* the "more"
                         // it asked for. Parking them would wait for a read that may never come —
                         // the peer has sent its whole message and is waiting for us — so
                         // `hold_for_more` hands the joined payload straight back, still
                         // `Processing`, in the same step that would otherwise have parked it.
-                        let (held, write_half_for_close) = {
+                        let (held, write_half_for_close, finished) = {
                             let mut conns = connections.lock().await;
                             let Some(conn) = conns.get_mut(&connection_id) else {
                                 return;
                             };
-                            (conn.reads.hold_for_more(&all_data), conn.write_half.clone())
+                            let held = conn.reads.hold_for_more(&all_data);
+                            // Nothing more is coming from a peer that has half-closed, so a
+                            // fragment held for more is as complete as it will ever be.
+                            let finished = conn.peer_finished && matches!(held, Held::Waiting(_));
+                            let write_half = conn.write_half.clone();
+                            if finished {
+                                conns.remove(&connection_id);
+                            }
+                            (held, write_half, finished)
                         };
                         let queued_len = held.len();
+                        if finished {
+                            log.info(format!(
+                                "Connection {connection_id}: wait_for_more held {queued_len} \
+                                 bytes, but the peer has half-closed and will send no more"
+                            ));
+                            Self::close_after_peer_fin(
+                                connection_id,
+                                server_id,
+                                &write_half_for_close,
+                                &app_state,
+                                &log,
+                            )
+                            .await;
+                            return;
+                        }
 
                         // Same bound as the Processing queue: a model that answers
                         // `wait_for_more` to everything must not be a way to grow memory
@@ -1186,6 +1385,26 @@ impl TcpServer {
                     }
 
                     // Handle close_connection
+                    if stalled {
+                        // The peer is not reading, so nothing queued behind this answer can
+                        // reach it either. Its reader ends at the idle bound, which this
+                        // answer's busy marking no longer holds off.
+                        {
+                            let mut write = write_half.lock().await;
+                            let _ = write.shutdown().await;
+                        }
+                        connections.lock().await.remove(&connection_id);
+                        app_state
+                            .close_connection_on_server(server_id, connection_id)
+                            .await;
+                        log.warn(format!(
+                            "Closed connection {connection_id}: the peer did not take the answer \
+                             within {}s: decision=fail_closed_peer_not_reading",
+                            write_deadline.as_secs()
+                        ));
+                        return;
+                    }
+
                     if should_close {
                         // FIN, then forget the connection. Removing it from the map alone
                         // closed nothing: the reader task still owns the read half of the
@@ -1225,13 +1444,32 @@ impl TcpServer {
                     // Taken, not peeked: leaving it in place re-sent the SAME bytes to the
                     // model on every pass and never emptied the queue — one response per
                     // iteration, forever, for a single line of input.
-                    let queued = {
+                    //
+                    // A peer that half-closed while this answer was composed has now had
+                    // everything it sent answered, so that is when its connection closes.
+                    let (queued, finished) = {
                         let mut conns = connections.lock().await;
                         let Some(conn) = conns.get_mut(&connection_id) else {
                             return;
                         };
-                        conn.reads.next_or_idle(batching)
+                        let next = conn.reads.next_or_idle(batching);
+                        let finished = next.is_none() && conn.peer_finished;
+                        if finished {
+                            conns.remove(&connection_id);
+                        }
+                        (next, finished)
                     };
+                    if finished {
+                        Self::close_after_peer_fin(
+                            connection_id,
+                            server_id,
+                            &write_half,
+                            &app_state,
+                            &log,
+                        )
+                        .await;
+                        return;
+                    }
                     let Some(queued) = queued else {
                         return;
                     };

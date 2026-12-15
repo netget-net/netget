@@ -17,6 +17,43 @@ use crate::protocol::Event;
 use crate::state::app_state::AppState;
 use actions::UDP_DATAGRAM_RECEIVED_EVENT;
 
+/// Most datagram rows this server keeps in `AppState` at once.
+///
+/// Each datagram is registered as a pseudo-connection so the dashboard and `server_status` can
+/// show it, and nothing else removes those rows in a non-interactive run: the 10-second sweep
+/// of connectionless rows is ticked only by the dashboard and the MCP loop. So `netget --server`
+/// grew one row per datagram for as long as it ran, and even with the sweep a flood of N
+/// datagrams a second held 10·N rows — pre-authentication, from a peer that need not even be
+/// able to receive a reply. Past this many the oldest row is removed as each new one is added.
+/// A datagram whose row is removed while its answer is still being composed is still answered;
+/// only a `manual` rule parked on it is withdrawn, as it would be for a closed connection.
+pub const MAX_TRACKED_DATAGRAMS: usize = 1024;
+
+/// The `data_encoding` and `data_preview` of a `udp_datagram_received` event for `datagram`:
+/// the first [`PREVIEW_BYTES`] bytes as text when they are all printable ASCII or whitespace,
+/// otherwise as hex, followed by `...` when the datagram is longer.
+///
+/// The only thing this server derives from what a peer sends. Public so `fuzz/` can drive it.
+pub fn event_payload(datagram: &[u8]) -> (&'static str, String) {
+    let shown = &datagram[..datagram.len().min(PREVIEW_BYTES)];
+    let printable = !shown.is_empty()
+        && shown
+            .iter()
+            .all(|&b| b.is_ascii_graphic() || b.is_ascii_whitespace());
+    let (data_encoding, mut data_preview) = if printable {
+        ("text", String::from_utf8_lossy(shown).into_owned())
+    } else {
+        ("hex", hex::encode(shown))
+    };
+    if datagram.len() > PREVIEW_BYTES {
+        data_preview.push_str("...");
+    }
+    (data_encoding, data_preview)
+}
+
+/// How much of a datagram the model is shown.
+pub const PREVIEW_BYTES: usize = 200;
+
 /// UDP server that manages UDP connections
 pub struct UdpServer;
 
@@ -39,6 +76,9 @@ impl UdpServer {
         let task_registrar = app_state.clone();
         let accept_handle = tokio::spawn(async move {
             let mut buffer = vec![0u8; 65535]; // Maximum UDP datagram size
+                                               // The rows this server has added, oldest first; see `MAX_TRACKED_DATAGRAMS`.
+            let mut tracked: std::collections::VecDeque<ConnectionId> =
+                std::collections::VecDeque::with_capacity(MAX_TRACKED_DATAGRAMS);
 
             loop {
                 match socket.recv_from(&mut buffer).await {
@@ -67,6 +107,14 @@ impl UdpServer {
                             status_changed_at: now,
                             protocol_info: ProtocolConnectionInfo::empty(),
                         };
+                        if tracked.len() >= MAX_TRACKED_DATAGRAMS {
+                            if let Some(oldest) = tracked.pop_front() {
+                                app_state
+                                    .remove_connection_from_server(server_id, oldest)
+                                    .await;
+                            }
+                        }
+                        tracked.push_back(connection_id);
                         app_state
                             .add_connection_to_server(server_id, conn_state)
                             .await;
@@ -83,14 +131,11 @@ impl UdpServer {
                                 .all(|&b| b.is_ascii_graphic() || b.is_ascii_whitespace())
                             {
                                 let data_str = String::from_utf8_lossy(&data);
-                                let preview = if data_str.len() > 100 {
-                                    format!("{}...", &data_str[..100])
-                                } else {
-                                    data_str.to_string()
-                                };
                                 log.debug(format!(
                                     "UDP received {} bytes from {}: {}",
-                                    n, peer_addr, preview
+                                    n,
+                                    peer_addr,
+                                    crate::utils::truncate_for_log(&data_str, 100)
                                 ));
                                 log.trace(format!("UDP data (text): {:?}", data_str));
                             } else {
@@ -121,20 +166,7 @@ impl UdpServer {
                             // payloads are now shown as text and binary ones as hex, and
                             // data_encoding tells the model which it is looking at - and so
                             // which `encoding` to use in send_udp_response.
-                            const PREVIEW_BYTES: usize = 200;
-                            let shown = &data[..data.len().min(PREVIEW_BYTES)];
-                            let printable = !shown.is_empty()
-                                && shown
-                                    .iter()
-                                    .all(|&b| b.is_ascii_graphic() || b.is_ascii_whitespace());
-                            let (data_encoding, mut data_preview) = if printable {
-                                ("text", String::from_utf8_lossy(shown).into_owned())
-                            } else {
-                                ("hex", hex::encode(shown))
-                            };
-                            if data.len() > PREVIEW_BYTES {
-                                data_preview.push_str("...");
-                            }
+                            let (data_encoding, data_preview) = event_payload(&data);
 
                             let event = Event::new(
                                 &UDP_DATAGRAM_RECEIVED_EVENT,
@@ -217,16 +249,13 @@ impl UdpServer {
                                                 }) {
                                                     let data_str =
                                                         String::from_utf8_lossy(output_data);
-                                                    let preview = if data_str.len() > 100 {
-                                                        format!("{}...", &data_str[..100])
-                                                    } else {
-                                                        data_str.to_string()
-                                                    };
                                                     log.debug(format!(
                                                         "UDP sent {} bytes to {}: {}",
                                                         output_data.len(),
                                                         peer_addr,
-                                                        preview
+                                                        crate::utils::truncate_for_log(
+                                                            &data_str, 100
+                                                        )
                                                     ));
                                                     log.trace(format!(
                                                         "UDP sent (text): {:?}",

@@ -741,17 +741,14 @@ def independent_peers(row: dict) -> list[str]:
 # Keep this tiny and argued. An entry here is a claim that no second implementation could
 # exist to be pointed at — not that nobody has got to it, which is what the baselines in the
 # ratchet tests are for.
-TRANSPORT_IS_THE_PROTOCOL = {
-    "tcp": (
-        "the transport IS the protocol, so the independent implementation is the peer's OS "
-        "network stack, which every test on both sides already goes through. A 'third-party "
-        "TCP client' here would be testing tokio."
-    ),
-    "udp": (
-        "as `tcp`: the datagram layer is the protocol, and the peer's kernel is the "
-        "independent implementation."
-    ),
-}
+#
+# Empty. `tcp` and `udp` were exempt on the argument that the peer's kernel is the
+# independent implementation and a third-party client "would be testing tokio". It was
+# wrong: a netcat's stream discipline (write, half-close on stdin EOF, read to EOF) found the
+# tcp server dropping every read queued behind an answer at the peer's FIN, a defect no test
+# written with tokio had reached. Both now carry `nc` and `ncat` evidence; see
+# `tests/server/{tcp,udp}/AGENTS.md` for what a third-party client means there.
+TRANSPORT_IS_THE_PROTOCOL: dict[str, str] = {}
 
 
 def blocking_defects(row: dict, side: str) -> list[str]:

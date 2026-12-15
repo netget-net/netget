@@ -59,7 +59,7 @@ impl Protocol for HttpProtocol {
 
         ProtocolMetadataV2::builder()
             .connect_hint("curl http://{addr}/")
-            .state(DevelopmentState::Beta)
+            .state(DevelopmentState::Stable)
             // Default HTTP port is privileged; the preflight check only fires
             // when the requested port is actually < 1024.
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(80))
@@ -67,9 +67,9 @@ impl Protocol for HttpProtocol {
             .implementation("hyper v1.0 HTTP/1.1 server, optional TLS via rustls")
             .llm_control("Response content (status, headers, text body) — one response per request")
             .e2e_testing(
-                "THREE independent clients, none #[ignore]d and none able to skip. \
-                 (1) reqwest (hyper) in tests/server/http/test.rs, 7 scenarios. \
-                 (2) the real curl binary and (3) Python's http.client, both in \
+                "TWO independent clients, none #[ignore]d and none able to skip. reqwest \
+                 also drives tests/server/http/test.rs, but it is hyper at both ends and is \
+                 not counted. (1) the real curl binary and (2) Python's http.client, both in \
                  tests/server/http/real_client_test.rs, which FAILS naming the install when \
                  either is missing. curl is libcurl, C, and parses the status line itself -- \
                  `--fail` on a 404 is asserted, so a 200 carrying the words `no such thing` \
@@ -84,14 +84,23 @@ impl Protocol for HttpProtocol {
                  Note the generic-HTTP-client caveat in the project CLAUDE.md does NOT apply \
                  here: it is about protocols layered OVER http, where reqwest proves only that \
                  an HTTP server answered. Here HTTP is the protocol. \
-                 UNPROVEN: TLS (the server supports it; no test drives a real client through \
-                 it), the h2c upgrade path, chunked or streaming responses, and binary bodies.",
+                 tests/server/http/verbs_real_client_test.rs drives both curl and http.client \
+                 over every verb the server implements (GET with a query on a kept-alive \
+                 connection, HEAD, POST, chunked POST, PUT 204, DELETE, 404), TLS with the \
+                 generated certificate, and the h2c upgrade answered as HTTP/2 stream 1; every \
+                 cleartext session is judged by the pcap oracle. \
+                 Bounds: an 8 MiB non-UTF-8 body under a 15 000-key query is answered and one \
+                 byte more is 413 (body_bound_test.rs); the connection cap and both read \
+                 deadlines (connection_bounds_test.rs). Fuzzed by http_request behind hyper's \
+                 parser (30 minutes clean, December 2026). Stable for the surface above: one \
+                 text response per request. \
+                 UNPROVEN: chunked or streaming responses, and binary bodies.",
             )
             .notes(
                 "Text bodies only: no binary response bodies, no chunked/streaming responses, \
                  and request bodies are fully buffered before the LLM sees them",
             )
-            .max_inbound_bytes(crate::server::http_common::MAX_REQUEST_BODY_BYTES)
+            .max_inbound_bytes(crate::server::http::MAX_BODY_BYTES)
             .request_only(
                 "HTTP only answers requests; a server cannot send a peer anything unprompted",
             )

@@ -55,13 +55,47 @@ const FIRST_BYTE_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 /// for, which is the `.connectionless()`/TFTP lesson read in reverse.
 const IDLE_BETWEEN_REQUESTS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(75);
 
+/// The largest request body this server reads; one byte more is refused `413` before any model
+/// call.
+///
+/// The shared HTTP family bound (`http_common::MAX_REQUEST_BODY_BYTES`, 8 MiB). The body reaches
+/// the model as text, and bytes that are not UTF-8 become U+FFFD
+/// (`http_common::LOSSY_TEXT_EXPANSION` bytes each), so the event of a binary body is up to
+/// three times the body. Every event must fit the shared JSON budget (`MAX_INTERPOLATION_BYTES`)
+/// or the call fails closed with a `500`; the assertions below hold the worst-case event of a
+/// body at this bound, with the largest request head hyper admits
+/// (`http_common::REQUEST_HEAD_ALLOWANCE`), inside that budget.
+pub const MAX_BODY_BYTES: usize = crate::server::http_common::MAX_REQUEST_BODY_BYTES;
+
+const LOSSY_TEXT_EXPANSION: usize = crate::server::http_common::handler::LOSSY_TEXT_EXPANSION;
+const REQUEST_HEAD_ALLOWANCE: usize = crate::server::http_common::handler::REQUEST_HEAD_ALLOWANCE;
+const _: () = assert!(
+    LOSSY_TEXT_EXPANSION * MAX_BODY_BYTES + REQUEST_HEAD_ALLOWANCE
+        <= crate::scripting::event_handler::MAX_INTERPOLATION_BYTES,
+    "http::MAX_BODY_BYTES admits a body whose event the shared JSON budget refuses"
+);
+// After an `h2c` upgrade the request is answered by `http2::h2_server`, whose event carries the
+// body the same way and whose per-connection budget bounds one request's body.
+const _: () = assert!(
+    LOSSY_TEXT_EXPANSION * crate::server::http2::h2_server::CONNECTION_BODY_BUDGET_BYTES
+        + REQUEST_HEAD_ALLOWANCE
+        <= crate::scripting::event_handler::MAX_INTERPOLATION_BYTES,
+    "an h2c request body the HTTP/2 budget admits makes an event the shared JSON budget refuses"
+);
+
 /// Concurrent connections this server admits.
 ///
 /// Below the shared `DEFAULT_MAX_CONNECTIONS` of 256 on purpose: each admitted connection may
-/// buffer one body of up to `http_common::MAX_REQUEST_BODY_BYTES` (8 MiB), which is the largest
-/// per-connection cost in netget's HTTP family, and the cap is what turns that per-connection
-/// bound into a total one. 128 holds the worst case to the same ~1 GiB ceiling the 4 MiB and
-/// 64 KiB servers reach at 256.
+/// buffer one body of up to [`MAX_BODY_BYTES`], or after an `h2c` upgrade the HTTP/2
+/// connection budget (`http2::h2_server::CONNECTION_BODY_BUDGET_BYTES`, 8 MiB), which is the
+/// largest per-connection cost in netget's HTTP family, and the cap is what turns that per-connection
+/// bound into a total one. 128 holds the buffered bodies to the same ~1 GiB ceiling the 4 MiB
+/// and 64 KiB servers reach at 256.
+///
+/// The event built from a body comes on top of its buffer and is held until it is answered,
+/// including while it waits for the model: about three times a binary body, so up to ~24 MiB
+/// at the bound. With every connection holding a worst-case request that is about 4 GiB
+/// across the cap, which is the cost of letting every body the bound admits reach a handler.
 ///
 /// It is not a throughput knob, and it is deliberately not configurable: a bound decided by
 /// configuration is a bound an attacker can ask you to raise.
@@ -508,113 +542,82 @@ async fn handle_http_request_inner(
     connection_permit: Arc<crate::server::accept_bounded::ConnectionPermit>,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
     // Check for an HTTP/2 upgrade request (h2c)
-    {
-        if let Some(upgrade_header) = req.headers().get(hyper::header::UPGRADE) {
-            if let Ok(upgrade_value) = upgrade_header.to_str() {
-                if upgrade_value.contains("h2c") {
-                    Log::new(Some(&status_tx)).info(format!(
-                        "HTTP/2 upgrade (h2c) requested on connection {}",
-                        connection_id
-                    ));
+    let wants_h2c = req
+        .headers()
+        .get(hyper::header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("h2c"));
+    if wants_h2c {
+        Log::new(Some(&status_tx)).info(format!(
+            "HTTP/2 upgrade (h2c) requested on connection {}",
+            connection_id
+        ));
 
-                    // Check for HTTP2-Settings header (required for h2c upgrade)
-                    if req.headers().get("HTTP2-Settings").is_none() {
-                        // Refused by the protocol before any model call.
-                        Log::new(Some(&status_tx)).warn(format!(
-                            "HTTP h2c upgrade on connection {} decision=protocol_error: no \
-                             HTTP2-Settings header (no LLM call)",
-                            connection_id
-                        ));
-                        let response = Response::builder()
-                            .status(400) // Bad Request
-                            .body(Full::new(Bytes::from(
-                                "HTTP/2 upgrade requires HTTP2-Settings header",
-                            )))
-                            .unwrap();
-                        return Ok(response);
-                    }
-
-                    // Spawn task to handle upgrade after 101 response
-                    let llm_clone = llm_client.clone();
-                    let app_state_clone = app_state.clone();
-                    let status_tx_clone = status_tx.clone();
-                    let protocol_clone = protocol.clone();
-                    let filter_clone = filter.clone();
-                    let permit_clone = Arc::clone(&connection_permit);
-
-                    // Tracked, not detached: stop_server must abort this task too.
-                    let task_owner = app_state.clone();
-                    task_owner
-                        .spawn_server_task(server_id, async move {
-                            // The upgraded connection outlives the HTTP/1 task, so it carries
-                            // the connection-cap slot with it.
-                            let _permit = permit_clone;
-                            // Wait for upgrade to complete
-                            match hyper::upgrade::on(req).await {
-                                Ok(upgraded) => {
-                                    Log::new(Some(&status_tx_clone)).info(format!(
-                                        "Upgraded connection {} to HTTP/2",
-                                        connection_id
-                                    ));
-
-                                    // Perform h2 handshake on the upgraded connection
-                                    use hyper_util::rt::TokioIo;
-                                    let io = TokioIo::new(upgraded);
-
-                                    // Use h2 server to handle the upgraded connection
-                                    if let Err(e) = handle_upgraded_h2c_connection(
-                                        io,
-                                        connection_id,
-                                        server_id,
-                                        llm_clone,
-                                        app_state_clone,
-                                        status_tx_clone,
-                                        protocol_clone,
-                                        filter_clone,
-                                    )
-                                    .await
-                                    {
-                                        error!("Error handling upgraded h2c connection: {}", e);
-                                    }
-                                }
-                                Err(e) => {
-                                    Log::new(Some(&status_tx_clone))
-                                        .warn(format!("HTTP/2 upgrade failed: {}", e));
-                                }
-                            }
-                        })
-                        .await;
-
-                    // Return 101 Switching Protocols
-                    let response = Response::builder()
-                        .status(101) // 101 Switching Protocols
-                        .header(hyper::header::UPGRADE, "h2c")
-                        .header(hyper::header::CONNECTION, "Upgrade")
-                        .body(Full::new(Bytes::new()))
-                        .unwrap();
-
-                    return Ok(response);
-                }
-            }
+        // Check for HTTP2-Settings header (required for h2c upgrade)
+        if req.headers().get("HTTP2-Settings").is_none() {
+            // Refused by the protocol before any model call.
+            Log::new(Some(&status_tx)).warn(format!(
+                "HTTP h2c upgrade on connection {} decision=protocol_error: no \
+                 HTTP2-Settings header (no LLM call)",
+                connection_id
+            ));
+            let response = Response::builder()
+                .status(400) // Bad Request
+                .body(Full::new(Bytes::from(
+                    "HTTP/2 upgrade requires HTTP2-Settings header",
+                )))
+                .unwrap();
+            return Ok(response);
         }
+
+        // The request that asked for the upgrade is stream 1 of the new connection and is
+        // answered over HTTP/2 (RFC 7540 §3.2). It is handed to the h2 server as a HEADERS
+        // frame replayed after the client's preface; see `h2c_stream_one`. Where that frame
+        // cannot be built — the request has a body, or a header block too big for one frame —
+        // the upgrade is declined and the request answered over HTTP/1.1, which the RFC allows
+        // and every client that offers h2c handles.
+        if let Some(stream_one) = h2c_stream_one(&req) {
+            return Ok(upgrade_to_h2c(
+                req,
+                stream_one,
+                connection_id,
+                server_id,
+                &llm_client,
+                &app_state,
+                &status_tx,
+                &protocol,
+                &filter,
+                &connection_permit,
+            )
+            .await);
+        }
+        Log::new(Some(&status_tx)).info(format!(
+            "HTTP h2c upgrade on connection {} declined (the request carries a body or its \
+             headers do not fit one HTTP/2 frame); answering over HTTP/1.1",
+            connection_id
+        ));
     }
 
     // Use shared request extraction logic. A body over the shared cap is refused with
     // 413 here rather than being truncated: a truncated body handed to the model looks
     // exactly like a complete one, and the model would answer a request it never saw.
-    let request_data =
-        match crate::server::http_common::handler::extract_request_data(req, "HTTP", &status_tx)
-            .await
-        {
-            Ok(data) => data,
-            Err(too_large) => {
-                return Ok(
-                    crate::server::http_common::handler::build_payload_too_large_response(
-                        &too_large, "HTTP", &status_tx,
-                    ),
-                );
-            }
-        };
+    let request_data = match crate::server::http_common::handler::extract_request_data_within(
+        req,
+        "HTTP",
+        &status_tx,
+        MAX_BODY_BYTES,
+    )
+    .await
+    {
+        Ok(data) => data,
+        Err(too_large) => {
+            return Ok(
+                crate::server::http_common::handler::build_payload_too_large_response(
+                    &too_large, "HTTP", &status_tx,
+                ),
+            );
+        }
+    };
 
     // The body is the only part of the request whose byte count survives hyper's
     // parsing; the packet counter was already incremented by the caller.
@@ -631,15 +634,7 @@ async fn handle_http_request_inner(
             .await;
     }
 
-    // Parse URI into path and query components
-    let (path, query_string) = if let Some(pos) = request_data.uri.find('?') {
-        (
-            request_data.uri[..pos].to_string(),
-            Some(request_data.uri[pos + 1..].to_string()),
-        )
-    } else {
-        (request_data.uri.clone(), None)
-    };
+    let (path, _) = split_request_target(&request_data.uri);
 
     // Apply the per-server request filter: only forward matching requests to the
     // LLM; everything else gets the configured auto-response (default 404) with
@@ -657,36 +652,7 @@ async fn handle_http_request_inner(
         return Ok(resp);
     }
 
-    // HTML form submissions use application/x-www-form-urlencoded: '+' means a
-    // space, while %2B remains a literal plus. Keep the raw query_string too.
-    let query = crate::server::http_common::handler::parse_query(query_string.as_deref());
-
-    // Create HTTP request event with path, query_string, and parsed query.
-    //
-    // Request bodies are attacker-controlled and need not be UTF-8. Action/event
-    // design rules forbid handing the model raw bytes or base64, so the body is
-    // always presented as (lossily) decoded text, and a non-UTF8 body is flagged
-    // explicitly rather than silently mangled into U+FFFD.
-    let body_is_binary = std::str::from_utf8(&request_data.body_bytes).is_err();
-    let body_text = String::from_utf8_lossy(&request_data.body_bytes);
-    let mut event_data = serde_json::json!({
-        "method": request_data.method,
-        "path": path,
-        "query": query,
-        "headers": request_data.headers,
-        "body": if body_text.is_empty() { "" } else { body_text.as_ref() },
-        "body_bytes": request_data.body_bytes.len()
-    });
-    if body_is_binary {
-        event_data["body_is_binary"] = serde_json::Value::Bool(true);
-    }
-
-    // Add query_string field if present
-    if let Some(qs) = query_string {
-        event_data["query_string"] = serde_json::Value::String(qs);
-    }
-
-    let event = Event::new(&HTTP_REQUEST_EVENT, event_data);
+    let event = Event::new(&HTTP_REQUEST_EVENT, request_event_data(&request_data));
 
     // Call LLM to generate HTTP response
     match call_llm(
@@ -788,6 +754,334 @@ async fn handle_http_request_inner(
             )
         }
     }
+}
+
+/// A request target split at the first `?` into the path and the raw query string, if any.
+pub fn split_request_target(uri: &str) -> (String, Option<String>) {
+    match uri.split_once('?') {
+        Some((path, query)) => (path.to_string(), Some(query.to_string())),
+        None => (uri.to_string(), None),
+    }
+}
+
+/// The data of the `http_request` event for one request: everything the model is told about
+/// what the peer sent.
+///
+/// Request bodies are the peer's and need not be UTF-8. Action and event rules forbid handing
+/// the model raw bytes or base64, so the body is always lossily decoded text, and a body that
+/// was not UTF-8 is flagged (`body_is_binary`) rather than silently mangled into U+FFFD. The
+/// query is parsed as `application/x-www-form-urlencoded` (`+` is a space, `%2B` a plus) and
+/// also kept raw as `query_string`.
+///
+/// Public so `fuzz/fuzz_targets/http_request.rs` can drive it behind hyper's parser.
+pub fn request_event_data(
+    request_data: &crate::server::http_common::handler::RequestData,
+) -> serde_json::Value {
+    let (path, query_string) = split_request_target(&request_data.uri);
+    let query = crate::server::http_common::handler::parse_query(query_string.as_deref());
+    let body_is_binary = std::str::from_utf8(&request_data.body_bytes).is_err();
+    let body_text = String::from_utf8_lossy(&request_data.body_bytes);
+    let mut event_data = serde_json::json!({
+        "method": request_data.method,
+        "path": path,
+        "query": query,
+        "headers": request_data.headers,
+        "body": body_text.as_ref(),
+        "body_bytes": request_data.body_bytes.len()
+    });
+    if body_is_binary {
+        event_data["body_is_binary"] = serde_json::Value::Bool(true);
+    }
+    if let Some(qs) = query_string {
+        event_data["query_string"] = serde_json::Value::String(qs);
+    }
+    event_data
+}
+
+/// The largest HTTP/2 frame payload every peer must accept (RFC 7540 §4.2), and so the
+/// largest header block [`h2c_stream_one`] will put in its one HEADERS frame.
+const H2_MIN_MAX_FRAME_BYTES: usize = 16_384;
+
+/// The HTTP/2 client connection preface (RFC 7540 §3.5).
+const H2_CLIENT_PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+/// The request that carried `Upgrade: h2c`, as the HTTP/2 HEADERS frame that opens stream 1.
+///
+/// RFC 7540 §3.2: the upgrade request is stream 1 of the new connection, half-closed from the
+/// client, and its response is sent over HTTP/2. `h2`'s server cannot adopt a stream it did not
+/// see opened, so this frame is replayed to it after the client's preface
+/// ([`h2c_with_stream_one`]): to `h2` the client opened stream 1 itself, and the client's own
+/// frames on stream 1 — curl sends a WINDOW_UPDATE — are then legal rather than a protocol
+/// error on an idle stream. The header block uses HPACK's literal-without-indexing form only,
+/// which leaves the decoder's dynamic table exactly as the client's encoder expects it.
+///
+/// `None` when the request cannot be carried this way: it has a body (stream 1 would need DATA
+/// frames inside a flow-control window), or its header block does not fit one frame. The caller
+/// then declines the upgrade and answers over HTTP/1.1.
+pub fn h2c_stream_one<B>(req: &Request<B>) -> Option<Vec<u8>> {
+    use hyper::header::{CONTENT_LENGTH, TRANSFER_ENCODING};
+    let headers = req.headers();
+    let has_body = headers.contains_key(TRANSFER_ENCODING)
+        || headers
+            .get(CONTENT_LENGTH)
+            .is_some_and(|v| v.as_bytes() != b"0");
+    if has_body {
+        return None;
+    }
+
+    // Connection-specific headers are malformed in HTTP/2 (RFC 7540 §8.1.2.2), and `Host`
+    // becomes `:authority`.
+    let mut hop_by_hop: Vec<String> = [
+        "connection",
+        "upgrade",
+        "http2-settings",
+        "keep-alive",
+        "proxy-connection",
+        "transfer-encoding",
+        "host",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    for value in headers.get_all(hyper::header::CONNECTION) {
+        if let Ok(value) = value.to_str() {
+            hop_by_hop.extend(value.split(',').map(|t| t.trim().to_ascii_lowercase()));
+        }
+    }
+
+    let authority = headers
+        .get(hyper::header::HOST)
+        .map(|h| h.as_bytes().to_vec())
+        .or_else(|| {
+            req.uri()
+                .authority()
+                .map(|a| a.as_str().as_bytes().to_vec())
+        });
+    let path = req
+        .uri()
+        .path_and_query()
+        .map(|p| p.as_str())
+        .filter(|p| !p.is_empty())
+        .unwrap_or("/");
+
+    let mut block = Vec::new();
+    hpack_literal(&mut block, b":method", req.method().as_str().as_bytes());
+    hpack_literal(&mut block, b":scheme", b"http");
+    hpack_literal(&mut block, b":path", path.as_bytes());
+    if let Some(authority) = authority {
+        hpack_literal(&mut block, b":authority", &authority);
+    }
+    for (name, value) in headers {
+        let name = name.as_str();
+        if hop_by_hop.iter().any(|h| h == name) {
+            continue;
+        }
+        if name == "te" && value.as_bytes() != b"trailers" {
+            continue;
+        }
+        hpack_literal(&mut block, name.as_bytes(), value.as_bytes());
+    }
+    if block.len() > H2_MIN_MAX_FRAME_BYTES {
+        return None;
+    }
+
+    let mut frame = Vec::with_capacity(9 + block.len());
+    frame.extend_from_slice(&(block.len() as u32).to_be_bytes()[1..]);
+    frame.push(0x1); // HEADERS
+    frame.push(0x1 | 0x4); // END_STREAM | END_HEADERS
+    frame.extend_from_slice(&1u32.to_be_bytes()); // stream 1
+    frame.extend_from_slice(&block);
+    Some(frame)
+}
+
+/// One HPACK "literal header field without indexing — new name" (RFC 7541 §6.2.2), with both
+/// strings sent raw rather than Huffman-coded.
+fn hpack_literal(out: &mut Vec<u8>, name: &[u8], value: &[u8]) {
+    out.push(0x00);
+    hpack_string(out, name);
+    hpack_string(out, value);
+}
+
+fn hpack_string(out: &mut Vec<u8>, s: &[u8]) {
+    // H bit clear, 7-bit prefix length (RFC 7541 §5.1, §5.2).
+    let mut len = s.len();
+    if len < 0x7f {
+        out.push(len as u8);
+    } else {
+        out.push(0x7f);
+        len -= 0x7f;
+        while len >= 0x80 {
+            out.push((len % 0x80) as u8 | 0x80);
+            len /= 0x80;
+        }
+        out.push(len as u8);
+    }
+    out.extend_from_slice(s);
+}
+
+/// Read the client's connection preface and its first SETTINGS frame from an upgraded
+/// connection, and return the connection with those bytes — followed by `stream_one` — put back
+/// in front of everything it sends next. The h2 server reads the preface, the SETTINGS, and then
+/// stream 1's HEADERS as if the client had sent them in that order.
+async fn h2c_with_stream_one<T>(mut io: T, stream_one: Vec<u8>) -> std::io::Result<Prefixed<T>>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::AsyncReadExt;
+    let bad = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, what.to_string());
+
+    let mut prefix = vec![0u8; H2_CLIENT_PREFACE.len() + 9];
+    io.read_exact(&mut prefix).await?;
+    if &prefix[..H2_CLIENT_PREFACE.len()] != H2_CLIENT_PREFACE {
+        return Err(bad(
+            "the upgraded client did not send the HTTP/2 connection preface",
+        ));
+    }
+    let header = &prefix[H2_CLIENT_PREFACE.len()..];
+    let length = u32::from_be_bytes([0, header[0], header[1], header[2]]) as usize;
+    if header[3] != 0x4 {
+        return Err(bad("the client's first HTTP/2 frame was not SETTINGS"));
+    }
+    // SETTINGS is six bytes per setting, and RFC 7540 defines six of them; anything near the
+    // minimum frame size is not a SETTINGS frame a client would send.
+    if length > H2_MIN_MAX_FRAME_BYTES {
+        return Err(bad(
+            "the client's SETTINGS frame is larger than any peer accepts",
+        ));
+    }
+    let start = prefix.len();
+    prefix.resize(start + length, 0);
+    io.read_exact(&mut prefix[start..]).await?;
+    prefix.extend_from_slice(&stream_one);
+    Ok(Prefixed {
+        prefix,
+        pos: 0,
+        inner: io,
+    })
+}
+
+/// A connection with some bytes put back in front of what it reads next.
+struct Prefixed<T> {
+    prefix: Vec<u8>,
+    pos: usize,
+    inner: T,
+}
+
+impl<T: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Prefixed<T> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        if self.pos < self.prefix.len() {
+            let n = (self.prefix.len() - self.pos).min(buf.remaining());
+            let start = self.pos;
+            buf.put_slice(&self.prefix[start..start + n]);
+            self.pos += n;
+            if self.pos == self.prefix.len() {
+                self.prefix = Vec::new();
+                self.pos = 0;
+            }
+            return std::task::Poll::Ready(Ok(()));
+        }
+        std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl<T: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Prefixed<T> {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+/// Answer an `Upgrade: h2c` request with `101` and serve the connection as HTTP/2 from then on,
+/// starting with the upgrade request itself as stream 1 (`stream_one`, from [`h2c_stream_one`]).
+#[allow(clippy::too_many_arguments)]
+async fn upgrade_to_h2c(
+    req: Request<Incoming>,
+    stream_one: Vec<u8>,
+    connection_id: ConnectionId,
+    server_id: crate::state::ServerId,
+    llm_client: &OllamaClient,
+    app_state: &Arc<AppState>,
+    status_tx: &mpsc::UnboundedSender<String>,
+    protocol: &Arc<HttpProtocol>,
+    filter: &Arc<crate::server::http_common::handler::RequestFilter>,
+    connection_permit: &Arc<crate::server::accept_bounded::ConnectionPermit>,
+) -> Response<Full<Bytes>> {
+    let llm_clone = llm_client.clone();
+    let app_state_clone = app_state.clone();
+    let status_tx_clone = status_tx.clone();
+    let protocol_clone = protocol.clone();
+    let filter_clone = filter.clone();
+    // The upgraded connection outlives the HTTP/1 task, so it carries the connection-cap slot
+    // with it.
+    let permit_clone = Arc::clone(connection_permit);
+
+    // Tracked, not detached: stop_server must abort this task too.
+    app_state
+        .spawn_server_task(server_id, async move {
+            let _permit = permit_clone;
+            let upgraded = match hyper::upgrade::on(req).await {
+                Ok(upgraded) => upgraded,
+                Err(e) => {
+                    Log::new(Some(&status_tx_clone)).warn(format!("HTTP/2 upgrade failed: {}", e));
+                    return;
+                }
+            };
+            Log::new(Some(&status_tx_clone))
+                .info(format!("Upgraded connection {} to HTTP/2", connection_id));
+            let io = match h2c_with_stream_one(TokioIo::new(upgraded), stream_one).await {
+                Ok(io) => io,
+                Err(e) => {
+                    Log::new(Some(&status_tx_clone)).warn(format!(
+                        "HTTP/2 upgrade on connection {} abandoned: {}",
+                        connection_id, e
+                    ));
+                    return;
+                }
+            };
+            if let Err(e) = handle_upgraded_h2c_connection(
+                io,
+                connection_id,
+                server_id,
+                llm_clone,
+                app_state_clone,
+                status_tx_clone,
+                protocol_clone,
+                filter_clone,
+            )
+            .await
+            {
+                error!("Error handling upgraded h2c connection: {}", e);
+            }
+        })
+        .await;
+
+    Response::builder()
+        .status(101)
+        .header(hyper::header::UPGRADE, "h2c")
+        .header(hyper::header::CONNECTION, "Upgrade")
+        .body(Full::new(Bytes::new()))
+        .unwrap_or_else(|_| Response::new(Full::new(Bytes::new())))
 }
 
 /// Handle an upgraded h2c connection (only available with http2 feature)

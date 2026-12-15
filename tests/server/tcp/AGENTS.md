@@ -1,18 +1,52 @@
 # TCP Protocol E2E Tests
 
-## Test Overview
+Every file here is declared in `mod.rs` and runs as `--test server -- server::tcp::`. The
+filter is a substring, so it also matches other protocols' modules whose path contains
+`tcp::`; count the `server::tcp::` lines in the output, not the total.
 
-`peer_lifecycle_test.rs` directly drives the shared peer-command helper with a writer that
-stays pending. Removing the server must drop the writer and cancel the command's reply,
-even when the command sender remains alive. This test uses neither a socket nor a model.
+## What a "third-party client" and a "real session" mean for raw TCP
 
-Tests the raw TCP server implementation with FTP-like commands and custom protocols. Validates that the LLM can
-construct protocol responses from scratch using raw TCP byte streams.
+There is no protocol above the transport, so no client can check this server's framing: the
+byte stream *is* the protocol, and both ends reach it through their kernel. The Stable bar's
+"two independent third-party clients" therefore cannot mean "two codecs". What a client does
+bring is its own discipline over the stream — how it splits writes, when it half-closes,
+whether it reads to EOF — and that is where this server has been wrong. A netcat writes what
+it reads from stdin, half-closes when stdin ends and reads until the server closes: the
+`printf … | nc host port` pipeline every operator types. Against that shape the server dropped
+every read queued behind an answer in flight the moment the FIN arrived, so a two-line request
+got one reply, and no test written here with tokio had ever half-closed.
+
+So a real session here is a third-party program's own stream discipline (writes, half-close,
+read to EOF) carried through to completion, with every byte checked and the server's side of
+the wire judged by Wireshark's TCP analysis. The two clients are the system's OpenBSD-derived
+`nc` and Nmap's `ncat` (its own code on its own `nsock` I/O library); they share no code with
+each other or with tokio.
+
+## Files
+
+| File | What it pins | Model |
+|---|---|---|
+| `test.rs` | FTP-like commands, echo, custom replies, `wait_for_more` keeping its fragment | mocked, 7 calls |
+| `real_client_test.rs` | `nc` and `ncat` sessions: two lines together, two lines across a half-close with the first answered slowly, four binary bytes through `hex`; a live loopback capture judged by `LiveCapture::assert_clean_from_port` | none (Python script handler) |
+| `stream_lifecycle_test.rs` | half-close answers everything queued then sends FIN; a reset marks the row closed; `MAX_QUEUED_BYTES` kept at the bound and refused one byte past it, timed; idle bound closes a quiet peer and not before; the same bound as write deadline closes a peer that stops reading, and a slow reader inside it gets its whole answer | none (static and `manual` rules) |
+| `connection_bounds_test.rs` | first-byte deadline (set to 6 s), a parked answer suspends it, `MAX_CONNECTIONS` refusal | none |
+| `read_order_test.rs` | replies come back in read order, batching off and on | none (static echo) |
+| `read_queue_test.rs` | each `ReadQueue` decision directly, including reads past `MAX_QUEUED_READS` joining the newest in order | none, no socket |
+| `model_close_test.rs` | `close_this_connection` answers, then FIN, then the row is closed | none (static) |
+| `mptcp_test.rs` | `multipath` on Linux (static rules keyed on `mptcp`), refusal elsewhere | none |
+| `peer_lifecycle_test.rs` | removing a server or one peer cancels a blocked peer-command writer | none, no socket |
+
+The top-level `tests/connection_map_race_test.rs`, `tests/tcp_server_bounds_ratchet_test.rs`,
+`tests/accept_bounded_test.rs` and `tests/fault_injection_test.rs` also cover this server.
+
+## Real peers required
+
+`nc`, `ncat` (`brew install nmap` / `apt install ncat`) and `tshark` with permission to capture
+on loopback. Each missing one fails `real_client_test.rs` with its install line; none is
+skipped. On Linux `nc` is invoked with `-N`, because Debian's `netcat-openbsd` does not
+half-close on stdin EOF without it; Apple's `nc` does and has no `-N`.
 
 ## `connection_bounds_test.rs` — the deadlines, and why it overrides them
-
-This file was not mentioned here at all until 22 September 2026, which is how a test directory's
-doc drifts: the file arrives with the sweep that needed it and nothing points at it afterwards.
 
 Three assertions, all from the wire, against a server whose LLM endpoint is a dead port — these
 are about *deadlines*, not answers:
@@ -25,203 +59,52 @@ are about *deadlines*, not answers:
 3. the connection past `MAX_CONNECTIONS` is refused and the slot comes back.
 
 **It passes `first_byte_timeout_secs: 6`, and the override is the point rather than a shortcut.**
-The shipped default is 300 seconds — the window a `manual` rule gives a human, because the peer
-is most often NetGet's own client waiting for someone to use `[ send message ]`. A test cannot
-wait five minutes, and one that asserted the default by waiting it out would be the slowest
-thing in the suite. What is asserted here is that the deadline is *applied* and that work in
-flight suspends it; the value is argued in `src/server/tcp/AGENTS.md`, where an operator will
-look for it.
+The shipped default is 300 seconds. A test cannot wait five minutes; what is asserted is that
+the deadline is *applied* and that work in flight suspends it. The value is argued in
+`src/server/tcp/AGENTS.md`. `stream_lifecycle_test.rs` does the same with `idle_timeout_secs`.
 
 **TCP is the only server whose read loop keeps reading while a request is answered**, so it is
 the only one where the deadline and the answer are live at the same moment. That is why
-`read_bounded` consults `ConnectionActivity`, and why assertion 2 exists at all.
+`read_bounded` consults `ConnectionActivity`, why assertion 2 exists, and why a peer that
+stops *reading* needs its own deadline: the answering task's busy marking holds the read
+deadlines off for as long as its write is blocked.
 
-## Test Strategy
+## `stream_lifecycle_test.rs` — how the answer in flight is held
 
-- **Isolated test servers**: Each test spawns a separate NetGet instance with specific instructions
-- **Raw TCP client**: Uses `tokio::net::TcpStream` for direct socket communication
-- **No FTP library**: Originally used suppaftp but it was too slow (>2 minutes per test)
-- **Command-focused**: Tests individual protocol commands rather than full protocol flows
-- **Fast validation**: 10-second timeout per operation
+Every test that needs an answer in flight parks it with a `manual` rule matching `HOLD` and
+releases it with `resolve_intercept`, so the order of events on the wire is the test's to
+decide rather than a race against a model. Waits are on conditions (a log line, a row's
+status, bytes read), never fixed sleeps, except the one-second delay that makes the slow
+reader slow. The write-deadline tests give the peer a 4 KiB receive window (socket2, before
+connect) so a 4 MiB answer it does not read blocks the server's write at once.
 
-## LLM Call Budget
+Each test was checked by removing the thing it tests and watching it fail: the half-close
+handling, the reset path's row close, the `MAX_QUEUED_BYTES` check, `MAX_QUEUED_READS`, and the
+write deadline.
 
-- `test_ftp_greeting()`: 1 LLM call (connection opened event)
-- `test_ftp_user_command()`: 1 LLM call (USER command received)
-- `test_ftp_pwd_command()`: 1 LLM call (PWD command received)
-- `test_simple_echo()`: 1 LLM call (echo data received)
-- `test_custom_response()`: 1 LLM call (PING command received)
-- `test_wait_for_more_keeps_the_fragment()`: 2 LLM calls (first half → `wait_for_more`, second
-  half → echo of the joined payload)
-- **Total: 7 LLM calls** (under the 10 limit)
+## `test.rs` — mocked model
 
-**Optimization Opportunity**: Could consolidate these into a single comprehensive server that handles all commands,
-reducing to 1 startup call + 5 request calls = 6 total. However, current approach provides better isolation and clearer
-failure diagnosis.
+- `test_ftp_greeting()`: 1 call · `test_ftp_user_command()`: 1 · `test_ftp_pwd_command()`: 1 ·
+  `test_simple_echo()`: 1 · `test_custom_response()`: 1 ·
+  `test_wait_for_more_keeps_the_fragment()`: 2 (first half → `wait_for_more`, second half →
+  echo of the joined payload). **Total: 7.**
+- `test_wait_for_more_keeps_the_fragment` asserts a *silent* two-second gap after the first
+  write. That is what stops it passing vacuously: two writes coalesced into one read would
+  satisfy the final assertion whether or not the fragment was retained.
+- The FTP greeting test sends `CONNECT` to trigger the banner instead of using `send_first`.
+  `send_first` itself is exercised by `tests/examples/tcp_examples_test.rs`,
+  `tests/connection_history_test.rs` and `tests/llm_live/tcp.rs`, not by this directory.
 
-## Scripting Usage
+## Gaps
 
-❌ **Scripting Disabled** - Action-based responses only
-
-**Rationale**: TCP tests use simple one-shot prompts that work well with action-based LLM responses. Scripting adds
-complexity without significant benefit for these straightforward test cases.
-
-## Client Library
-
-- **tokio::net::TcpStream** - Raw async TCP socket
-- **tokio::io::{AsyncReadExt, AsyncWriteExt}** - For read/write operations
-- **No protocol library** - Manual command construction and parsing
-
-**Why raw TCP?**:
-
-1. Faster than protocol-specific clients (no library initialization overhead)
-2. Tests actual byte-level LLM behavior
-3. No dependency on external FTP/protocol libraries
-4. Direct control over timing and command sequencing
-
-## Expected Runtime
-
-- Model: qwen3-coder:30b
-- Runtime: ~50-60 seconds for full test suite (5 tests × ~10s each)
-- Each test includes: server startup (2-3s) + LLM response (5-8s) + validation (<1s)
-
-## Failure Rate
-
-- **Low** (~5%) - Occasional LLM response format issues
-- Most failures: LLM doesn't include expected keywords (e.g., "220", "ACK")
-- Timeout failures: Rare (<1%) - usually indicates Ollama overload
-
-## Test Cases
-
-### 1. FTP Greeting (`test_ftp_greeting`)
-
-- **Prompt**: Respond to CONNECT with FTP 220 greeting
-- **Client**: Sends "CONNECT\r\n"
-- **Expected**: Response starts with "220"
-- **Purpose**: Tests LLM's ability to send banner without receiving data first (though test sends CONNECT to trigger
-  response)
-
-### 2. FTP USER Command (`test_ftp_user_command`)
-
-- **Prompt**: Respond to USER with 331 password request
-- **Client**: Sends "USER anonymous\r\n"
-- **Expected**: Response starts with "331"
-- **Purpose**: Tests basic FTP command parsing and response generation
-
-### 3. FTP PWD Command (`test_ftp_pwd_command`)
-
-- **Prompt**: Respond to PWD with 257 current directory
-- **Client**: Sends "PWD\r\n"
-- **Expected**: Response starts with "257"
-- **Purpose**: Tests LLM's ability to handle different FTP commands
-
-### 4. Simple Echo (`test_simple_echo`)
-
-- **Prompt**: Echo data with "ACK: " prefix
-- **Client**: Sends "Hello, LLM!"
-- **Expected**: Response contains both "ACK" and "Hello, LLM!"
-- **Purpose**: Tests basic data echo and transformation
-
-### 5. Custom Response (`test_custom_response`)
-
-- **Prompt**: Respond to PING with PONG
-- **Client**: Sends "PING"
-- **Expected**: Response contains "PONG"
-- **Purpose**: Tests custom protocol implementation (non-FTP)
-
-### 6. `wait_for_more` Retention (`test_wait_for_more_keeps_the_fragment`)
-
-- **Prompt**: Buffer input until END, then echo everything
-- **Client**: Writes `PART1-`, proves nothing comes back, then writes `PART2-END`
-- **Expected**: the echo carries **both** halves
-- **Purpose**: `wait_for_more` used to drop the payload it was shown, so the model never saw the
-  first half again. The middle step — asserting a *silent* two-second gap after the first write
-  — is what stops the test passing vacuously: without it, two writes coalesced into one read
-  would satisfy the final assertion whether or not the fragment was retained.
-
-## Known Issues
-
-### 1. FTP Greeting Test Workaround
-
-The FTP protocol typically sends a greeting immediately on connection. However, the test sends "CONNECT" to trigger the
-response. This is a test artifact - in a real FTP server, the `send_first` flag would be used to send the banner without
-waiting for client data.
-
-**Reason**: The test helper doesn't support `send_first` flag configuration, so we work around it by sending a command.
-
-### 2. LLM Response Variability
-
-The LLM may add extra text, formatting, or explanations to responses. Tests use `contains()` or `starts_with()` checks
-rather than exact matching to accommodate this variability.
-
-Example: LLM might respond with "220 NetGet FTP Server - Welcome!" instead of exactly "220 NetGet FTP Server\r\n"
-
-### 3. No Connection Cleanup Validation
-
-Tests don't verify that connections are properly closed on the server side. They just stop the server process, which
-forcibly closes all connections.
-
-**Future Improvement**: Add tests for graceful connection closure with `close_connection` action.
-
-## Performance Notes
-
-### Why Not Use suppaftp?
-
-Original tests used the `suppaftp` library for full FTP client operations. This was abandoned because:
-
-- Each FTP operation required multiple LLM round-trips
-- Full test suite took >2 minutes
-- Most time spent waiting for LLM responses to FTP control channel
-- Raw TCP tests achieve same validation in 1/3 the time
-
-### Timeout Strategy
-
-10-second timeout per read operation provides good balance:
-
-- Allows for slow LLM responses (5-8s typical)
-- Catches hung connections quickly
-- Fails fast on misconfigured servers
-
-## Future Enhancements
-
-### Test Coverage Gaps
-
-1. **Binary data**: No tests for binary protocol handling (`encoding: "hex"` in either direction)
-2. **Concurrent connections**: No tests for multiple simultaneous clients
-3. **Connection closing**: `model_close_test.rs` covers `close_this_connection` answering a read
-   (static rule; the peer reads the answer, then EOF within 5s, and the connection is no longer
-   reported open). Nothing covers the dashboard's injected `close_connection` (every other peer-bearing protocol has a
-   `peer_inject_test`; TCP, which they were told to copy, has none)
-4. **State persistence**: No tests for connection-specific memory/state
-5. **Queue bound**: `MAX_QUEUED_BYTES` has no test; it needs a peer that streams for the length
-   of a mocked LLM call
-
-### Consolidation Opportunity
-
-All five tests could be consolidated into a single server with comprehensive instructions:
-
-```rust
-let prompt = format!(
-    "listen on port {} via tcp.
-    - When CONNECT: respond '220 NetGet FTP Server\r\n'
-    - When USER ...: respond '331 Password required\r\n'
-    - When PWD: respond '257 \"/home/user\"\r\n'
-    - When PING: respond 'PONG\r\n'
-    - For other data: respond 'ACK: ' + received data",
-    port
-);
-```
-
-This would reduce from 5 server spawns to 1, saving ~10-15 seconds of test time.
+1. Nothing covers the dashboard's injected `close_connection` (every other peer-bearing
+   protocol has a `peer_inject_test`).
+2. Connection memory is carried but nothing updates it, and nothing tests it.
+3. The pcap judgement covers TCP-level behaviour only — Wireshark's TCP analysis flags at
+   Warn or above, such as a reset or a window problem — because the payload is opaque to
+   Wireshark by definition.
 
 ## References
 
-- [RFC 959: File Transfer Protocol (FTP)](https://datatracker.ietf.org/doc/html/rfc959)
+- [RFC 9293: Transmission Control Protocol](https://datatracker.ietf.org/doc/html/rfc9293)
 - [Tokio TcpStream](https://docs.rs/tokio/latest/tokio/net/struct.TcpStream.html)
-
-### Individual peer cancellation
-
-`peer_lifecycle_test::individual_peer_close_cancels_a_blocked_write` keeps the
-command sender alive and stalls a fake writer, then removes just that peer. The
-writer and pending reply are dropped while the listener remains registered. The
-server-removal companion covers the broader ownership boundary. No model is used.

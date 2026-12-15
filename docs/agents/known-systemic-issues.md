@@ -33,7 +33,9 @@ Read before assuming a subsystem is sound:
 24. Per-connection tasks are tracked: what `stop_server` must end
 25. `AppState` lock contention
 26. A pre-decode walker must frame exactly as the decoder does; a byte cap does not bound what the bytes decode to
-27. An implicit-TLS listener needs its own handshake deadline
+27. A declared size bound the event budget cannot carry
+28. A non-interactive run never sweeps connections
+29. An implicit-TLS listener needs its own handshake deadline
 
 The order is the order they were written in; several refer to the one above or below.
 
@@ -626,7 +628,62 @@ accepts and never counts fewer elements than the decoder produced, and
 first 30-minute Kafka run found the varint disagreement above. When you add a pre-decode
 screen, add that assertion to the protocol's target in the same change.
 
-## 27. An implicit-TLS listener needs its own handshake deadline
+## 27. A declared size bound the event budget cannot carry
+
+**A bound is only real if a payload at the bound can be answered.** Every event, from the
+model, a script or a static rule, must fit the shared JSON budget
+(`scripting::event_handler::MAX_INTERPOLATION_BYTES`, counted by `utils::json_budget` over
+string bytes plus per-node overhead). An event that does not fit fails closed before any
+handler runs:
+
+- `call_llm` and `event_handler_executor` refuse it with "event exceeds the shared JSON budget";
+- the protocol then answers its failure path, a `500` for HTTP and a FIN for raw TCP.
+
+So a protocol whose worst-case event at its declared `max_inbound_bytes` exceeds the budget
+admits payloads it then refuses at the answer, and its `bound + 1` test passes while the bound
+itself never completes. The event is often larger than the payload:
+
+- hex doubles it;
+- `String::from_utf8_lossy` triples a non-UTF-8 byte (U+FFFD is three bytes);
+- the same text in several fields counts several times;
+- every node costs `size_of::<Value>()`, and an object member 64 bytes more.
+
+Found in December 2026 by testing the bound itself with a binary payload, when the budget was
+8 MiB: `tcp`'s 8 MiB queue was answered with a FIN, and `http`'s 8 MiB body with a `500`. The
+budget is now 40 MiB, sized from the largest event the HTTP family's 8 MiB bodies make (three
+times the body, plus the head; the constant's doc has the arithmetic and the memory it costs).
+A `const` assertion beside each bound that depends on it fails the build if bound × expansion
+plus the rest of the event ever exceeds the budget: `tcp::MAX_QUEUED_BYTES`,
+`http::MAX_BODY_BYTES` (with `http2`'s connection budget for the h2c path) and
+`http_common::MAX_REQUEST_BODY_BYTES`.
+
+**Still open.** Servers that declare their own bound carry no assertion yet: `couchdb`,
+`openapi`, `yarn` and the other 8 MiB copies fit today, by arithmetic rather than by build.
+`openapi` also parses a JSON body into the event, so a body of many small values meets the
+65 536-node cap before the byte budget. Larger declared bounds (`redis` and `mysql` at 64 MiB,
+`kafka` at 100 MiB, `cassandra` at 256 MiB, `openflow`'s 4 GiB length field) were not sized
+for: each is reachable only if its event carries a summary rather than the bytes, and that has
+not been checked protocol by protocol. When you test a size bound, send the payload that makes
+the largest event (binary, not ASCII), at exactly the bound.
+
+## 28. A non-interactive run never sweeps connections
+
+`AppState::cleanup_closed_connections` and `cleanup_old_connections` are ticked only by the
+dashboard's event loop (`src/tui/event_loop.rs`) and the MCP loop (`src/mcp_stdio/tools.rs`).
+`netget --server …` and the other non-interactive runs (`src/cli/non_interactive.rs`) tick
+neither. Two consequences:
+
+- closed rows stay in `AppState` for the life of the process;
+- a connectionless server's per-datagram rows are never evicted.
+
+`udp` bounds its own rows (`udp::MAX_TRACKED_DATAGRAMS`, the oldest removed first) for this
+reason. Every other connectionless or high-churn server still grows one row per peer or
+datagram in a non-interactive run.
+
+**Not yet decided:** whether the non-interactive runner should tick the same sweeps. That is
+shared plumbing, and the answer belongs in `src/cli/`.
+
+## 29. An implicit-TLS listener needs its own handshake deadline
 
 **The TLS handshake runs before the protocol's first line, so the protocol's read timeout never
 sees it.** SMTPS and POP3S (December 2026) had idle timeouts on every command read and none on

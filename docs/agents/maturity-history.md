@@ -21,10 +21,11 @@ Re-derived 21 November 2026: 11 Stable, 64 Beta, 211 Experimental servers; `kafk
 Stable on 13 December 2026, and `ftp` and `telnet` (from Experimental) and `ntp`, `ldap`,
 `memcached` and `mongodb` (from Beta) on 14 December 2026; re-derived the same day, that makes
 18 Stable and 62 Beta. Telnet's six-condition table is at the foot of
-`src/server/telnet/AGENTS.md`. On 15 December 2026 `ipmi` (ipmitool, FreeIPMI), `nts`
-(`chronyd -Q`), `nat-pmp` (natpmpc; NAT-PMP only, PCP unverified), `mpd` (mpc, python-mpd2),
-`icecast` (ffmpeg, ezstream), `chromecast` (pychromecast) and `gpsd` (gpsd-py3, gpsdclient)
-went Beta; re-derived the same day, 18 Stable, 69 Beta and 220 Experimental servers.
+`src/server/telnet/AGENTS.md`. On 15 December 2026 `http`, `tcp` and `udp` went Stable, and
+`ipmi` (ipmitool, FreeIPMI), `nts` (`chronyd -Q`), `nat-pmp` (natpmpc; NAT-PMP only, PCP
+unverified), `mpd` (mpc, python-mpd2), `icecast` (ffmpeg, ezstream), `chromecast`
+(pychromecast) and `gpsd` (gpsd-py3, gpsdclient) went Beta; re-derived the same day, 21 Stable,
+66 Beta and 220 Experimental servers.
 
 Contents: Stable (who holds it, the coap fuzz target, the six conditions, what the passes
 found, the two-client Betas, the three demotions) · Beta (the October and November
@@ -33,12 +34,12 @@ Incomplete.
 
 ## Stable
 
-**Stable** — **eighteen as of 14 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
-`doh`, `etcd`, `postgresql`, `websocket`, `mqtt`, `kafka`, `ftp`, `telnet`, `ntp`, `ldap`,
-`memcached` and `mongodb`.** Before
+**Stable** — **twenty-one as of 15 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`,
+`dot`, `doh`, `etcd`, `postgresql`, `websocket`, `mqtt`, `kafka`, `ftp`, `telnet`, `ntp`,
+`ldap`, `memcached`, `mongodb`, `http`, `tcp` and `udp`.** Before
 16 September 2026 there were none, and three protocols had held the rating and lost it, each
 for the same reason: nobody had said what it required, so "Stable" meant whoever set it felt
-good about the code. The bar below is what replaced that, and these eleven are the ones
+good about the code. The bar below is what replaced that, and these are the ones
 measured against it rather than against a feeling. Each carries its own justification in
 `metadata()` — read `e2e_testing` and `notes` there, and the "Maturity: the six conditions"
 section at the foot of each `src/server/<p>/AGENTS.md`, before quoting any of the ratings:
@@ -293,6 +294,73 @@ legacy handshake closing the connection and unacknowledged writes being answered
 found the memcached line bound holding only once a CRLF had arrived, and two idle bounds (two
 and ten minutes) no test could wait out; both are now `idle_timeout_secs`. Each protocol's
 "Maturity: the six conditions" section has the detail.
+
+### `http`, `tcp` and `udp`: the transports, and what a third-party client means for them
+
+**All three went Stable on 15 December 2026.** Each `src/server/<p>/AGENTS.md` ends with its
+six conditions. Both fuzz targets ran 30 minutes clean on 14 December, from dev instrumented
+builds: `raw_transport` 199 690 executions and `http_request` 245 021, with no crash.
+
+**`tcp` and `udp` were exempt from condition 1** in `scripts/beta_evidence_table.py`. The
+argument was that the peer's kernel is the independent implementation, and a third-party client
+"would be testing tokio". The exemption is gone, because the first third-party client pointed
+at `tcp` found a defect that argument said could not exist:
+
+- `printf 'a\nb\n' | nc host port` writes, half-closes when stdin ends and reads to EOF.
+- The server treated the FIN as a hang-up and dropped every read queued behind the answer in
+  flight, so a two-line request got one reply.
+- No test written with tokio had half-closed.
+
+**What the conditions mean for a raw transport.** This is written out in
+`tests/server/{tcp,udp}/AGENTS.md`.
+
+- **Condition 1.** Two clients that share no code with the server or with each other: the
+  OpenBSD-derived `nc` and Nmap's `ncat` (on `nsock`). Each brings its own stream discipline:
+  how it splits writes, when it half-closes, whether it reads to EOF. Neither brings a codec,
+  because the byte stream is the protocol.
+- **Condition 2.** A live loopback capture of the real-client sessions, judged by Wireshark's
+  TCP analysis or UDP dissector (`LiveCapture::assert_clean_from_port`). The payload is opaque
+  to it by definition.
+- **Condition 3.** `fuzz/fuzz_targets/raw_transport.rs` drives everything either server
+  derives from peer bytes: the event renderings, and for `tcp` the `ReadQueue`, checked
+  against a model of the queue as a deque of bytes. Nothing on that path recurses, so the depth
+  bomb in its corpus is a tripwire rather than a probe.
+
+**Condition 4 found the rest.** Each defect was fixed with a test watched failing without the
+fix.
+
+- A reset `tcp` connection stayed `Active` for the life of the server.
+- A peer that stops reading held a `tcp` connection, its task and its cap slot forever. The
+  answering task's busy marking kept the read deadlines away while its `write_all` blocked.
+  The idle bound is now also the write deadline (`decision=fail_closed_peer_not_reading`).
+- `ReadQueue` bounded bytes but not reads. One-byte segments could queue millions of reads,
+  each a model call with batching off. Draining the flat buffer it used cost the square of its
+  size.
+- `udp` added one row per datagram, and nothing removed them in a non-interactive run.
+
+The UDP receive buffer is not a bound, because no IPv4 datagram exceeds it. Only the largest
+datagram's arrival is tested.
+
+**Testing the bound itself found the declared numbers unreachable.** Both `tcp`'s 8 MiB queue
+and `http`'s 8 MiB body were refused at exactly the bound: a FIN for `tcp`, a `500` for
+`http`. Every event must fit the shared JSON budget (`MAX_INTERPOLATION_BYTES`, then also 8 MiB),
+and the event carries the payload in a form larger than its bytes:
+
+- `tcp` renders binary data as hex, two characters a byte;
+- `http` turns a non-UTF-8 body into U+FFFD, three bytes a byte.
+
+The budget was raised to 40 MiB rather than the bounds lowered, so both stay at 8 MiB. A
+`const` assertion beside each bound fails the build if bound × expansion, plus the rest of the
+event, exceeds the budget. The tests send binary payloads, and the `http` request at the bound
+also carries a query of fifteen thousand distinct keys, so the event at the bound is the
+largest one possible. Other protocols with their own bounds are in `known-systemic-issues.md`
+§27.
+
+**For `http`, conditions 1 and 2 needed the surface widened, not new clients.** `curl` and
+Python's `http.client` drive every verb, TLS and the h2c upgrade, and the oracle judges every
+cleartext session. `reqwest` is hyper at both ends and was never evidence. Driving h2c with a
+real client showed the known defect was still live: the upgrade request was never answered.
+The request is now replayed to `h2` as a HEADERS frame on stream 1.
 
 ### Single-client candidates, and the three demotions
 

@@ -8,6 +8,6 @@ pub mod handler;
 
 pub use actions::{execute_http_response_action, HttpResponseData};
 pub use handler::{
-    build_response, extract_request_data, BodyTooLarge, RequestData, RequestFilter,
-    MAX_REQUEST_BODY_BYTES,
+    build_response, extract_request_data, extract_request_data_within, BodyTooLarge, RequestData,
+    RequestFilter, MAX_REQUEST_BODY_BYTES,
 };

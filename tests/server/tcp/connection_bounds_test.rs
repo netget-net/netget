@@ -30,7 +30,7 @@
 //! answers. Loopback only.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp --test server -- tcp::connection_bounds --test-threads=100
+//!   ./cargo-isolated.sh test --test server -- server::tcp::connection_bounds --test-threads=100
 
 use std::time::Duration;
 

@@ -169,7 +169,7 @@ length-prefixed, so it can carry any bytes, newlines included.
   handled, so a pipelined command behind a large frame is not counted against it. A frame of
   exactly 64 MiB passes framing and the connection survives it. Without the cap a client
   announcing a long frame and stalling would grow the per-connection buffer without bound.
-- **A command whose event is larger than the shared handler budget** (8 MiB of JSON or
+- **A command whose event is larger than the shared handler budget** (40 MiB of JSON or
   65 536 nodes, `scripting::event_handler::MAX_INTERPOLATION_*`; `args` is one node per
   argument) → refused before any handler or the model sees it, answered with the
   `-ERR <category>` of a failed call, and the connection stays open. Framing admits up to

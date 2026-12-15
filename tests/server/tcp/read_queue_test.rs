@@ -87,3 +87,47 @@ fn wait_for_more_with_bytes_already_queued_resumes_without_leaving_processing() 
     assert_eq!(reads.state(), ReadState::Processing);
     assert_eq!(reads.admit(b"next", false), Admitted::Queued(4));
 }
+
+/// Reads past `MAX_QUEUED_READS` join the newest one instead of becoming one answer each, and
+/// no byte is lost or moved out of order on the way.
+///
+/// Both sides: at the cap every read is still its own payload; past it, the count stops. The
+/// byte bound a server applies says nothing about how many reads the bytes arrived in, so
+/// without this a peer sending one-byte segments while an answer is composed bought one model
+/// call per byte (with batching off).
+#[test]
+fn reads_past_the_read_cap_join_the_newest_and_keep_their_order() {
+    use netget::server::read_queue::MAX_QUEUED_READS;
+
+    let mut reads = ReadQueue::idle();
+    let _ = reads.admit(b"first", false);
+    for i in 0..MAX_QUEUED_READS {
+        let _ = reads.admit(&[(i % 251) as u8], false);
+    }
+    assert_eq!(
+        reads.queued_reads(),
+        MAX_QUEUED_READS,
+        "at the cap, every read is kept apart"
+    );
+
+    for i in MAX_QUEUED_READS..3 * MAX_QUEUED_READS {
+        let _ = reads.admit(&[(i % 251) as u8], false);
+    }
+    assert_eq!(
+        reads.queued_reads(),
+        MAX_QUEUED_READS,
+        "past the cap the count of separate reads stops growing"
+    );
+    assert_eq!(reads.queued_len(), 3 * MAX_QUEUED_READS);
+
+    let mut payloads = 0;
+    let mut bytes = Vec::new();
+    while let Some(next) = reads.next_or_idle(false) {
+        payloads += 1;
+        bytes.extend_from_slice(&next);
+    }
+    assert_eq!(payloads, MAX_QUEUED_READS);
+    let expected: Vec<u8> = (0..3 * MAX_QUEUED_READS).map(|i| (i % 251) as u8).collect();
+    assert_eq!(bytes, expected, "every byte, once, in arrival order");
+    assert_eq!(reads.state(), ReadState::Idle);
+}

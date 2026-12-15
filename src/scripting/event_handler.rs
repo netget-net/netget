@@ -467,8 +467,9 @@ pub fn validate_data_match(conditions: &serde_json::Map<String, Value>) -> Resul
         }
         if check_tree(expected).is_err() {
             return Err(format!(
-                "'match' value for {:?} exceeds the 8 MiB, 65536-node or 64-level budget",
-                path
+                "'match' value for {:?} exceeds the {} budget",
+                path,
+                budget_text()
             ));
         }
     }
@@ -776,15 +777,59 @@ fn resolve<'a>(
     Ok(current)
 }
 
-/// Maximum resources for one static action expansion (including all actions).
-pub const MAX_INTERPOLATION_BYTES: usize = 8 * 1024 * 1024;
+/// The shared JSON budget: the most any one event, action batch or static expansion may
+/// hold, as counted by [`crate::utils::json_budget::within_budget`] (string and key bytes,
+/// plus `size_of::<Value>()` per node and 64 bytes per object key). Every event a server or
+/// client raises is checked against it before a handler or the model sees it, and one over it
+/// fails closed.
+///
+/// So it is also a ceiling on every declared `max_inbound_bytes` whose input reaches an event
+/// whole: a bound whose worst-case event is larger than this is refused at the bound itself.
+/// The value is set by the largest such event:
+///
+/// - The body bound of the HTTP family (`http_common::MAX_REQUEST_BODY_BYTES` and its 8 MiB
+///   siblings: `http`, `http2`, `pypi`, `couchdb`, `openapi`, `yarn`). A body that is not
+///   UTF-8 reaches the event as U+FFFD, three bytes a byte: 24 MiB.
+/// - The rest of the event, at most [`MAX_INTERPOLATION_NODES`] nodes at
+///   `size_of::<Value>() + 64` bytes each (about 9 MiB with `preserve_order`) plus the request
+///   head's own strings (`http_common::REQUEST_HEAD_ALLOWANCE`). That is a ceiling: hyper
+///   refuses a request target over 64 KiB, so a query string reaches about a third of it.
+///
+/// 24 MiB plus that envelope is about 34 MiB; 40 MiB leaves room. Raw TCP's hex rendering
+/// (two bytes a byte of its 8 MiB queue, 16 MiB) is well inside. Every protocol whose bound is
+/// tied to this states it in a `const` assertion beside the bound (`tcp::MAX_QUEUED_BYTES`,
+/// `http::MAX_BODY_BYTES`, `http_common::MAX_REQUEST_BODY_BYTES`), so lowering this value
+/// breaks the build instead of a bound.
+///
+/// What it costs: an event at the budget is about this much heap, held from the moment it is
+/// built until it is answered, including while it waits its turn for the model (the rate
+/// limiter queues up to `DEFAULT_MAX_QUEUED` of them), and rendering it into a prompt roughly
+/// doubles that for the one call in flight.
+///
+/// Larger declared bounds exist (`redis`, `kafka`, `cassandra`, `mysql`, `websocket`, …).
+/// Their events carry a parsed or summarised form of the message, not the bytes, or a message
+/// that large is refused at this budget; this value is not sized for them.
+pub const MAX_INTERPOLATION_BYTES: usize = 40 * 1024 * 1024;
 pub const MAX_INTERPOLATION_NODES: usize = 65_536;
 pub const MAX_INTERPOLATION_DEPTH: usize = 64;
+
+/// The budget as a person reads it, for refusals.
+fn budget_text() -> String {
+    format!(
+        "{} MiB, {}-node or {}-level",
+        MAX_INTERPOLATION_BYTES / (1024 * 1024),
+        MAX_INTERPOLATION_NODES,
+        MAX_INTERPOLATION_DEPTH
+    )
+}
 
 fn budget_error() -> InterpolationError {
     InterpolationError::new(
         "event",
-        "static handler exceeds the 8 MiB, 65536-node or 64-level interpolation budget",
+        format!(
+            "static handler exceeds the {} interpolation budget",
+            budget_text()
+        ),
     )
 }
 

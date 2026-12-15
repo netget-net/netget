@@ -159,9 +159,8 @@ open are parked on a `manual` rule.
   then sends 3 MiB on the same connection: that stream is answered `503` + `Retry-After: 1`
   within 15s and never parks, while the first stays parked.
 - **The h2c upgrade path advertises the same limit** (compiled only with `http` too): curl
-  `--http2` against the HTTP/1.1 server reads `MAX_CONCURRENT_STREAMS: 100` after the `101`.
-  curl's request does not complete there — a pre-existing defect in the upgrade path, recorded
-  in `src/server/http/AGENTS.md` — so only the SETTINGS are asserted.
+  `--http2` against the HTTP/1.1 server reads `MAX_CONCURRENT_STREAMS: 100` after the `101`,
+  and its request, replayed as stream 1, is answered by the HTTP/2 rule.
 
 Verified by removal: handshaking with `h2::server::handshake` instead of `bounded_h2_builder()`
 fails the SETTINGS, curl and 101st-stream tests (curl then reads `MAX_CONCURRENT_STREAMS:

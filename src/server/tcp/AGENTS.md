@@ -6,7 +6,8 @@ TCP server implementing raw TCP socket handling where the LLM has full control o
 fundamental protocol in NetGet - the LLM can construct any TCP-based protocol on top of it (FTP, HTTP, SMTP, custom
 protocols, etc.).
 
-**Status**: Beta (Core Protocol)
+**Status**: **Stable**, set 15 December 2026, for the raw byte stream. See "Maturity: the six
+conditions" at the foot of this file.
 **RFC**: RFC 793 (Transmission Control Protocol)
 
 ## Library Choices
@@ -78,6 +79,26 @@ grow it check the bound and close the connection (`decision=queue_overflow`, FIN
 trimming, because a truncated payload the model cannot tell is truncated is worse than a
 dropped connection. Without the bound a peer that streams for the length of one LLM call — a
 few seconds — could grow NetGet's memory as fast as its link allows, pre-authentication.
+
+**The event budget must carry the bound.** Every event must fit the shared JSON budget
+(`scripting::event_handler::MAX_INTERPOLATION_BYTES`, 40 MiB) or the call fails closed. The
+whole queue can become one event (batching on, or a `wait_for_more` join), and binary bytes are
+rendered as hex at two characters each (`HEX_EXPANSION`), so a queue at the bound makes a
+16 MiB event. A `const` assertion beside the bound fails the build if twice the bound, plus
+room for the other fields, ever exceeds the budget. When the budget was 8 MiB the bound
+admitted a queue no event could carry: `stream_lifecycle_test.rs` queued exactly the bound,
+released the answer, and read a FIN instead of the replies. The test queues binary bytes so
+the event it forces is the largest one possible.
+
+The queue holds separate reads (a `VecDeque<Vec<u8>>` with a running length), and the number
+of them is bounded too: past `read_queue::MAX_QUEUED_READS` (1024) a read joins the newest one
+instead of becoming its own. A byte bound alone did not bound the work. With batching off each
+queued read is one model call, and a peer that trickles one byte per segment queued millions
+of them inside the byte bound; the flat buffer the queue used to be also paid `drain(..n)` per read,
+quadratic in the queue. `tests/server/tcp/stream_lifecycle_test.rs` queues exactly
+`MAX_QUEUED_BYTES` in small writes, requires it to be answered inside a time bound, and
+requires one byte more to be refused; `tests/server/tcp/read_queue_test.rs` pins the join
+order past the read cap.
 
 ### 4. The connect event, and what `send_first` means
 
@@ -226,7 +247,24 @@ Echoing is therefore symmetric: pass the event's `data` **and** its `encoding` s
 3. **Split**: Stream split into ReadHalf and WriteHalf
 4. **Track**: WriteHalf stored in `connections` HashMap with `ConnectionData`
 5. **Handle**: Separate tasks for reading and LLM processing
-6. **Close**: Connection removed from maps when client disconnects or LLM closes
+6. **Close**: Connection removed from maps when the peer goes, the model closes, or a bound
+   fires. How the peer goes decides what happens to work it is owed:
+   - **FIN while an answer is in flight** (`read` returns `Ok(0)` and the queue is answering):
+     a half-close, not a hang-up. `nc`, `ncat` and every `printf … | client` send their
+     request and then FIN while they wait for the reply. The entry is marked `peer_finished`,
+     the reader logs "half-closed; answering what it sent before closing" and waits on the
+     entry's `_entry_alive` channel, and whichever answering path finds the queue empty closes
+     the write half and marks the connection closed (`close_after_peer_fin`). Removing the
+     entry at the FIN, as this server once did, dropped every read queued behind the answer
+     in flight: a request written as two lines got one reply. A `wait_for_more` fragment held
+     when the FIN arrives can never be completed, so it is logged and the connection closes.
+   - **FIN with nothing in flight**: the connection closes at once.
+   - **Read error** (a reset): the connection is removed *and* marked closed in `AppState`.
+     The error path once skipped `close_connection_on_server`, so a reset connection showed
+     `Active` for the life of the server.
+
+   `tests/server/tcp/stream_lifecycle_test.rs` drives all three from the wire, and
+   `tests/server/tcp/real_client_test.rs` drives the first with `nc` and `ncat`.
 
 **Step 4 happens synchronously in the accept loop, before any task is spawned.** It used to be
 the first thing the banner task did, which raced the reader task spawned immediately after it:
@@ -265,10 +303,11 @@ struct ConnectionData {
 - Raw TCP only, no built-in TLS/SSL
 - For HTTPS/FTPS, use the HTTP protocol with TLS or implement TLS manually
 
-### 2. No Connection Timeouts
+### 2. Timeouts Are Read Deadlines Only
 
-- Connections remain open indefinitely until client closes or LLM sends `close_connection`
-- No idle timeout mechanism
+- A silent peer is closed at `first_byte_timeout_secs` and between messages at
+  `idle_timeout_secs` (see "Connection bounds" below). There is no deadline on a peer that
+  stops *reading*: the outbox cuts that one off instead
 
 ### 3. No Backpressure Handling
 
@@ -354,9 +393,10 @@ After STOP, send "STOPPED\r\n" and close connection
 
 ### Concurrency
 
-- Unlimited concurrent connections (bounded by system resources)
-- Each connection has independent state and processing
-- Ollama lock serializes LLM API calls across all connections
+- At most `MAX_CONNECTIONS` (256) at once; see "Connection bounds"
+- Each connection has independent state and processing, one model call in flight at a time
+- Calls across connections run concurrently, limited only by the shared LLM rate limiter
+  (`src/llm/rate_limiter.rs`)
 
 ## References
 
@@ -423,3 +463,19 @@ reads end of stream and runs the ordinary close path. `drop` leaves the connecti
 silent (`decision=model_no_actions` is the same wire outcome); `fail` takes the half-close
 described under "Half-Close Is a Failure Signal". `tests/fault_injection_test.rs` asserts
 each from the peer's side.
+
+## Maturity: the six conditions
+
+Measured in December 2026 against the root `AGENTS.md`'s Stable bar. **`tcp` is Stable** for
+what it implements: a raw byte stream with no framing and no TLS, answered by the model, a
+script or a static rule. What a third-party client and a real session mean for a transport is
+in `tests/server/tcp/AGENTS.md`.
+
+| # | condition | holds? |
+|---|---|---|
+| 1 | two independent third-party clients, no skip, no `#[ignore]` | **yes**: OpenBSD `nc` and Nmap's `ncat` (on `nsock`), each writing, half-closing on stdin EOF and reading to EOF, with text, binary and a line queued behind a slow answer at the FIN (`real_client_test.rs`). Both fail when the binary is missing |
+| 2 | the pcap oracle is green over its wire traffic | **yes**: a live loopback capture of every real-client session, judged by Wireshark's TCP analysis (`LiveCapture::assert_clean_from_port`), success paths included |
+| 3 | a fuzz target exists and has run clean, with a depth bomb | **yes**: `raw_transport` drives the event rendering and `ReadQueue` against a model of the queue. It ran 30 minutes clean on 14 December 2026 from a dev (unoptimized) instrumented build: 199 690 executions, no crash, peak RSS 358 MB. Nothing on the path recurses, so the depth bomb in its corpus is a tripwire |
+| 4 | every declared bound has a test | **yes**, each on both sides: `MAX_QUEUED_BYTES` (8 MiB of binary at the bound and one byte past it, timed), `MAX_QUEUED_READS`, the first-byte and idle deadlines, the write deadline and `MAX_CONNECTIONS` (`stream_lifecycle_test.rs`, `read_queue_test.rs`, `connection_bounds_test.rs`). The bounds added in December were each watched failing with the bound removed, and the queue bound's exact side fails with the JSON budget back at 8 MiB. A `const` assertion holds the queue bound inside the budget |
+| 5 | both `AGENTS.md` files verified against source in this pass | **yes**, December 2026 |
+| 6 | no `#[ignore]`, no skip-when-missing gate | **yes** |
