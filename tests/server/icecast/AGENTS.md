@@ -23,6 +23,11 @@ libshout opens with an unauthenticated `SOURCE` probe (`Content-Length: 0`,
 `Prefer: return=minimal`); the server answers it 401, as Icecast does, and libshout logs in
 again with credentials. The suite asserts both requests.
 
+A format-only `ffprobe -icy 1` reports no `StreamTitle` from any Icecast server, NetGet's or the
+real one: the title arrives in the first metadata block, 16 000 bytes into the stream, and
+ffprobe only reports it after reading packets past it. The probe adds
+`-read_intervals %+#200` with packet entries.
+
 The suite runs in `protocol-pairs.yml`'s `icecast-pairs` job.
 
 ## Model calls

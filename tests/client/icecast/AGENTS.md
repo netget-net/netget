@@ -19,3 +19,7 @@
 
 The suite runs in `protocol-pairs.yml`'s `icecast-pairs` job (`brew install icecast ffmpeg`,
 `apt-get install icecast2 ffmpeg`).
+
+A real Icecast's configuration needs `<webroot>` and `<adminroot>` pointing at its installed
+`web` and `admin` directories (Homebrew `share/icecast`, Debian `share/icecast2`), or its
+status page answers 404.
