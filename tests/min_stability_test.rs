@@ -3,7 +3,7 @@
 //!
 //! The ordering/parse tests need no protocol features (metadata is always
 //! compiled). The enforcement test needs a Beta protocol and an Experimental
-//! one to exist in the registry, so it is gated on `tcp` (Beta) + `redis`
+//! one to exist in the registry, so it is gated on `tcp` (Beta or above) + `redis`
 //! (Experimental) — both are in the CI `test` feature set. Nothing here
 //! contacts the network: the LLM client points at a closed loopback port and
 //! the Experimental protocol is refused *before* any spawn.
@@ -70,12 +70,13 @@ async fn min_stability_beta_refuses_experimental_and_allows_beta() {
     use netget::state::app_state::AppState;
     use std::sync::Arc;
 
-    // The Beta side is pinned to TCP, which is a fixed point of this suite.
+    // The side that must start is pinned to TCP, which is a fixed point of this suite. It
+    // only has to be at least Beta: a gate of Beta admits Stable too.
     let registry = netget::protocol::server_registry::registry();
-    assert_eq!(
-        registry.metadata("TCP").map(|m| m.state),
-        Some(DevelopmentState::Beta),
-        "expected TCP to be Beta"
+    let tcp = registry.metadata("TCP").map(|m| m.state);
+    assert!(
+        tcp >= Some(DevelopmentState::Beta),
+        "expected TCP to be at least Beta, got {tcp:?}"
     );
 
     // The Experimental side is *derived*, not named.
