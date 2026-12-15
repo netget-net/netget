@@ -64,7 +64,7 @@ pub async fn wait_rows(
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let rows: Vec<Value> = state
-                .list_access_logs_for(Some(owner.clone()), None)
+                .list_access_logs_for(Some(owner), None)
                 .await
                 .into_iter()
                 .rev()
@@ -162,7 +162,7 @@ async fn status_then_a_job_with_status_then_disconnect_on_the_end() {
     .unwrap();
     wait_status(&state, client, |s| matches!(s, ClientStatus::Disconnected)).await;
     let owner = AccessLogOwner::Client(client.as_u32());
-    let messages = wait_rows(&state, owner.clone(), "jetdirect_pjl_message", 3).await;
+    let messages = wait_rows(&state, owner, "jetdirect_pjl_message", 3).await;
     assert_eq!(messages[0]["command"], "INFO STATUS");
     assert_eq!(messages[0]["fields"]["CODE"], "10001");
     assert_eq!(messages[0]["fields"]["DISPLAY"], "Ready");
