@@ -289,7 +289,8 @@ pub async fn snapshot(
 }
 
 /// A Prometheus label value: backslash, double quote and newline escaped as the text format
-/// requires, and every other control character dropped.
+/// requires, and every other control character and escape sequence dropped
+/// (`utils::sanitize::strip_controls`, after the newline has become `\n`).
 fn label_value(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for c in raw.chars() {
@@ -297,11 +298,10 @@ fn label_value(raw: &str) -> String {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
             '\n' => out.push_str("\\n"),
-            c if c.is_control() => {}
             c => out.push(c),
         }
     }
-    out
+    crate::utils::sanitize::strip_controls(&out)
 }
 
 /// The Prometheus text exposition (format 0.0.4) of these snapshots, plus the process-wide
