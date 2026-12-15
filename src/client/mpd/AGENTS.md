@@ -3,7 +3,7 @@
 Connects, checks the `OK MPD <version>` greeting, sends the `password` startup parameter if
 one is set (a refusal fails the connection; the password is in no event and no log), raises
 `mpd_connected`, then sends one `mpd_command` at a time and reports each response as
-`mpd_response` (`command`, `args`, ordered `fields`, `binary_hex`, or the parsed `error`). The
+`mpd_response` (`command`, `argv`, ordered `fields`, `binary_hex`, or the parsed `error`). The
 handler's answer to each event is queued and sent by the session, so the chain continues
 through the queue. `MAX_FOLLOWUP_DEPTH` (8) answers may follow one another; a command asked
 for past that is refused (`decision=followup_depth`, `disconnect` still honoured). The

@@ -26,8 +26,18 @@ fn command_action() -> ActionDefinition {
         "mpd_command",
         "Send one MPD command and wait for its response, which arrives as mpd_response. Commands run one at a time. idle waits until the server reports a change; while it waits only noidle is accepted.",
         vec![
-            parameter("command", "string", "The command word: status, currentsong, play, pause, add, playlistinfo, find, setvol, random, idle, noidle, password and so on", true),
-            parameter("argv", "array", "Its arguments as strings, unquoted (the client quotes them)", false),
+            parameter(
+                "command",
+                "string",
+                "The command word: status, currentsong, play, pause, add, playlistinfo, find, setvol, random, idle, noidle, password and so on",
+                true,
+            ),
+            parameter(
+                "argv",
+                "array",
+                "Its arguments as strings, unquoted (the client quotes them)",
+                false,
+            ),
         ],
         json!({"type":"mpd_command","command":"status"}),
     )
@@ -53,7 +63,12 @@ pub static CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         command_action().example.clone(),
     )
     .with_parameters(vec![
-        parameter("remote_addr", "string", "Server address", true),
+        parameter(
+            "remote_addr",
+            "string",
+            "The MPD server's address (host:port)",
+            true,
+        ),
         parameter(
             "version",
             "string",
@@ -78,7 +93,7 @@ pub static RESPONSE_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     )
     .with_parameters(vec![
         parameter("command", "string", "The command sent", true),
-        parameter("args", "array", "Its arguments", true),
+        parameter("argv", "array", "The arguments it was sent with (a password shows as <redacted>)", true),
         parameter("fields", "array", "Response lines as {key, value} objects, in order", true),
         parameter("binary_hex", "string", "Bytes of a binary response (albumart, readpicture), hex encoded", false),
         parameter("error", "object", "The ACK: code, code_name, list_index, command, message", false),

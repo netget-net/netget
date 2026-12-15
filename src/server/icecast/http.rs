@@ -280,10 +280,7 @@ impl OggHeaders {
         let room = (MAX_OGG_HEADERS + 27).saturating_sub(self.buf.len());
         self.buf.extend_from_slice(&data[..data.len().min(room)]);
         let mut at = 0;
-        loop {
-            let Some(page) = self.buf.get(at..) else {
-                break;
-            };
+        while let Some(page) = self.buf.get(at..) {
             if page.len() < 27 {
                 break;
             }

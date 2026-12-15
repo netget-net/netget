@@ -9,7 +9,7 @@ use netget::{
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
     sync::mpsc,
 };
@@ -178,7 +178,7 @@ async fn a_chain_of_commands_and_their_responses() {
     assert_eq!(seen[1]["error"]["code_name"], "no_exist");
     assert_eq!(seen[1]["error"]["message"], "No such directory");
     assert_eq!(seen[2]["binary_hex"], "00010a");
-    assert_eq!(seen[3]["args"], json!(["<redacted>"]));
+    assert_eq!(seen[3]["argv"], json!(["<redacted>"]));
     // An injected idle; commands are refused while it waits; then noidle.
     let idle = state
         .send_to_client(
@@ -312,7 +312,8 @@ async fn a_server_that_is_not_mpd_is_refused() {
     tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         stream.write_all(b"220 smtp ready\r\n").await.unwrap();
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        // Held open until the client hangs up.
+        let _ = stream.read_to_end(&mut Vec::new()).await;
     });
     let error = match try_client(addr, one_status(), None).await {
         Err(e) => e,
@@ -334,7 +335,7 @@ async fn a_refused_password_fails_the_connection() {
             .write_all(b"ACK [3@0] {password} incorrect password\n")
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        let _ = r.read_to_end(&mut Vec::new()).await;
     });
     let error = match try_client(addr, one_status(), Some(json!({"password": "letmein"}))).await {
         Err(e) => e,

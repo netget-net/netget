@@ -265,7 +265,7 @@ where
                     "MPD",
                     None,
                     "injected_action",
-                    json!({"command": request.command, "args": public_args(&request)}),
+                    json!({"command": request.command, "argv": public_args(&request)}),
                     vec![json!({"sent": written.is_ok()})],
                 )
                 .await;
@@ -322,7 +322,7 @@ where
                 }
             }
         };
-        let mut data = json!({"command": request.command, "args": public_args(&request)});
+        let mut data = json!({"command": request.command, "argv": public_args(&request)});
         if let (Value::Object(target), Value::Object(fields)) =
             (&mut data, serde_json::to_value(&response)?)
         {

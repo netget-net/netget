@@ -32,14 +32,44 @@ fn source_action() -> ActionDefinition {
         "Stream to a mount as a source (PUT with the source_password startup parameter). The data is sent once, or repeated at the pace it was given until loop_secs pass. Runs in the background: icecast_source_started reports whether the server accepted it, icecast_source_ended when it stops.",
         vec![
             parameter("mount", "string", "Mount point, such as /live.mp3", true),
-            parameter("data", "string", "The stream's bytes in encoding (an MP3 or Ogg you have); at most 1 MiB", true),
-            parameter("encoding", "string", "hex (for audio) or utf8. Default utf8", false),
-            parameter("content_type", "string", "Content-Type, default audio/mpeg", false),
+            parameter(
+                "data",
+                "string",
+                "The stream's bytes in encoding (an MP3 or Ogg you have); at most 1 MiB",
+                true,
+            ),
+            parameter(
+                "encoding",
+                "string",
+                "hex (for audio) or utf8. Default utf8",
+                false,
+            ),
+            parameter(
+                "content_type",
+                "string",
+                "Content-Type, default audio/mpeg",
+                false,
+            ),
             parameter("name", "string", "ice-name: the stream's name", false),
-            parameter("genre", "string", "ice-genre", false),
-            parameter("description", "string", "ice-description", false),
-            parameter("loop_secs", "number", "Keep streaming the data in a loop for this many seconds (0..=600). Default 0: send once", false),
-            parameter("bytes_per_sec", "number", "Pace of the stream (1000..=1000000). Default 16000 (128 kbit/s)", false),
+            parameter("genre", "string", "ice-genre: the stream's genre", false),
+            parameter(
+                "description",
+                "string",
+                "ice-description: a line about the stream",
+                false,
+            ),
+            parameter(
+                "loop_secs",
+                "number",
+                "Keep streaming the data in a loop for this many seconds (0..=600). Default 0: send once",
+                false,
+            ),
+            parameter(
+                "bytes_per_sec",
+                "number",
+                "Pace of the stream (1000..=1000000). Default 16000 (128 kbit/s)",
+                false,
+            ),
         ],
         json!({"type":"icecast_source","mount":"/live.mp3","data":"fffb9064","encoding":"hex","name":"NetGet Radio","loop_secs":30}),
     )
@@ -50,10 +80,25 @@ fn listen_action() -> ActionDefinition {
         "icecast_listen",
         "Listen to a mount: GET it (asking for ICY metadata), read up to max_bytes or max_secs, and report the headers, the titles seen and how much audio arrived as icecast_listened.",
         vec![
-            parameter("mount", "string", "Mount point", true),
-            parameter("icy_metadata", "boolean", "Ask for ICY metadata (Icy-MetaData: 1). Default true", false),
-            parameter("max_bytes", "number", "Stop after this many audio bytes (1..=16777216). Default 65536", false),
-            parameter("max_secs", "number", "Stop after this many seconds (1..=600). Default 10", false),
+            parameter("mount", "string", "Mount point, such as /live.mp3", true),
+            parameter(
+                "icy_metadata",
+                "boolean",
+                "Ask for ICY metadata (Icy-MetaData: 1). Default true",
+                false,
+            ),
+            parameter(
+                "max_bytes",
+                "number",
+                "Stop after this many audio bytes (1..=16777216). Default 65536",
+                false,
+            ),
+            parameter(
+                "max_secs",
+                "number",
+                "Stop after this many seconds (1..=600). Default 10",
+                false,
+            ),
         ],
         json!({"type":"icecast_listen","mount":"/live.mp3","max_bytes":40000}),
     )
@@ -64,8 +109,13 @@ fn metadata_action() -> ActionDefinition {
         "icecast_update_metadata",
         "Set a live mount's title (GET /admin/metadata?mode=updinfo) with the source_password startup parameter. The answer arrives as icecast_admin_answered.",
         vec![
-            parameter("mount", "string", "Mount point", true),
-            parameter("song", "string", "The new title", true),
+            parameter("mount", "string", "Mount point, such as /live.mp3", true),
+            parameter(
+                "song",
+                "string",
+                "The new StreamTitle, such as Artist - Title",
+                true,
+            ),
         ],
         json!({"type":"icecast_update_metadata","mount":"/live.mp3","song":"Artist - Title"}),
     )
@@ -113,7 +163,12 @@ pub static CONNECTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
     event(
         "icecast_connected",
         "The Icecast server accepts connections. Stream, listen, set a title or read its status.",
-        vec![parameter("remote_addr", "string", "Server address", true)],
+        vec![parameter(
+            "remote_addr",
+            "string",
+            "The Icecast server's address (host:port)",
+            true,
+        )],
     )
 });
 
@@ -122,7 +177,7 @@ pub static SOURCE_STARTED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         "icecast_source_started",
         "The server answered a source: accepted (200) and streaming, or refused with its status.",
         vec![
-            parameter("mount", "string", "Mount point", true),
+            parameter("mount", "string", "Mount point, such as /live.mp3", true),
             parameter("status", "number", "HTTP status of the answer", true),
             parameter("reason", "string", "Its reason phrase", true),
         ],
@@ -134,9 +189,14 @@ pub static SOURCE_ENDED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         "icecast_source_ended",
         "A source that was streaming stopped: its time ran out, its data was sent, or the server closed it.",
         vec![
-            parameter("mount", "string", "Mount point", true),
+            parameter("mount", "string", "Mount point, such as /live.mp3", true),
             parameter("bytes_sent", "number", "Stream bytes sent", true),
-            parameter("ended", "string", "done or the reason it stopped early", true),
+            parameter(
+                "ended",
+                "string",
+                "done or the reason it stopped early",
+                true,
+            ),
         ],
     )
 });
@@ -146,14 +206,34 @@ pub static LISTENED_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         "icecast_listened",
         "A listen finished: the response, the icy-* headers, the titles seen in ICY metadata and how much audio arrived.",
         vec![
-            parameter("mount", "string", "Mount point", true),
-            parameter("status", "number", "HTTP status", true),
+            parameter("mount", "string", "Mount point, such as /live.mp3", true),
+            parameter("status", "number", "HTTP status code of the answer", true),
             parameter("reason", "string", "Its reason phrase", true),
-            parameter("content_type", "string", "Content-Type", false),
+            parameter(
+                "content_type",
+                "string",
+                "Content-Type of the stream, such as audio/mpeg",
+                false,
+            ),
             parameter("icy", "object", "The icy-* headers by name", true),
-            parameter("titles", "array", "StreamTitle values in the order they arrived", true),
-            parameter("audio_bytes", "number", "Audio bytes read (metadata excluded)", true),
-            parameter("first_bytes_hex", "string", "The first 16 audio bytes, hex", true),
+            parameter(
+                "titles",
+                "array",
+                "StreamTitle values in the order they arrived",
+                true,
+            ),
+            parameter(
+                "audio_bytes",
+                "number",
+                "Audio bytes read (metadata excluded)",
+                true,
+            ),
+            parameter(
+                "first_bytes_hex",
+                "string",
+                "The first 16 audio bytes, hex",
+                true,
+            ),
         ],
     )
 });
@@ -163,8 +243,8 @@ pub static ADMIN_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         "icecast_admin_answered",
         "The server answered a metadata update.",
         vec![
-            parameter("mount", "string", "Mount point", true),
-            parameter("status", "number", "HTTP status", true),
+            parameter("mount", "string", "Mount point, such as /live.mp3", true),
+            parameter("status", "number", "HTTP status code of the answer", true),
             parameter("reason", "string", "Its reason phrase", true),
             parameter(
                 "message",
@@ -181,7 +261,7 @@ pub static STATUS_EVENT: LazyLock<EventType> = LazyLock::new(|| {
         "icecast_status_read",
         "The server's status page.",
         vec![
-            parameter("status", "number", "HTTP status", true),
+            parameter("status", "number", "HTTP status code of the answer", true),
             parameter(
                 "icestats",
                 "object",
