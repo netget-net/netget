@@ -117,12 +117,19 @@ aws s3 cp "$stage/v/$version/demo/pkg/netget_web_bg.wasm" \
 # 2. The unversioned files. --delete also removes the fixed-URL css/, js/ and demo/
 #    earlier deploys published; v/ is managed below.
 aws s3 sync "$stage" "s3://$BUCKET/" --delete ${DRYRUN[@]+"${DRYRUN[@]}"} \
-  --exclude 'v/*' --exclude '*.html' \
+  --exclude 'v/*' --exclude '*.html' --exclude 'protocols/' \
   --cache-control "max-age=86400"
 # The protocol pages go up before index.html, which links to them. The sync above
 # skipped them (they are *.html); this one also deletes pages of protocols that are gone.
 aws s3 sync "$stage/protocols" "s3://$BUCKET/protocols/" --delete ${DRYRUN[@]+"${DRYRUN[@]}"} \
   --cache-control "no-cache"
+# The distribution has no index document below the root, so /protocols/ asks for the key
+# "protocols/", which would otherwise miss and fall back to the landing page. Upload the
+# catalogue index there too; its ../ references resolve the same from either URL.
+if [ "${DRY_RUN:-}" != 1 ]; then
+  aws s3api put-object --bucket "$BUCKET" --key protocols/ --body "$stage/protocols/index.html" \
+    --content-type "text/html" --cache-control "no-cache" > /dev/null
+fi
 for page in "${HTML_PAGES[@]}"; do
   aws s3 cp "$stage/$page" "s3://$BUCKET/$page" ${DRYRUN[@]+"${DRYRUN[@]}"} \
     --cache-control "no-cache"
@@ -142,7 +149,7 @@ done
 
 if [ ${#DRYRUN[@]} -eq 0 ]; then
   aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" \
-    --paths '/' '/index.html' '/demo.html' '/favicon.svg' '/robots.txt' '/sitemap.xml' '/protocols/*'
+    --paths '/' '/index.html' '/demo.html' '/favicon.svg' '/robots.txt' '/sitemap.xml' '/protocols/' '/protocols/*'
 fi
 
 if [ -z "${STAGE_DIR:-}" ]; then rm -rf "$stage"; fi

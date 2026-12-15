@@ -168,12 +168,17 @@ The protocol pages are HTML, so they are treated as `index.html` is: staged unde
 `protocols/`, their `../css/` and `../js/` references rewritten to `../v/<hash>/…`, uploaded
 with `no-cache`, and synced with `--delete`, so the page of a protocol that left the registry
 leaves the bucket. They are served at their file names: the distribution has no index
-document below the root, and its 403 → `/index.html` rule would answer `/protocols/` with the
-landing page, so every link says `protocols/index.html`.
+document below the root, and its 403 → `/index.html` rule answers any missing key with the
+landing page, whose relative assets then miss too (an unstyled page and a `SyntaxError` from
+`main.js`). So every link says `protocols/index.html`, and the script also writes the catalogue
+index to the key `protocols/`, which is what `/protocols/` asks the bucket for. The root sync
+excludes that key so its `--delete` leaves it alone. `/protocols` without the slash still gets
+the landing page.
 
 Order matters and the script keeps it: versioned assets first, then the protocol pages, then
 both HTML pages (the landing page links to the catalogue), then the invalidation (`/`,
-`/index.html`, `/demo.html`, `/favicon.svg`, `/robots.txt`, `/sitemap.xml`, `/protocols/*` —
+`/index.html`, `/demo.html`, `/favicon.svg`, `/robots.txt`, `/sitemap.xml`, `/protocols/`,
+`/protocols/*` —
 the versioned paths are new, so nothing needs invalidating there). Old `v/<hash>/` prefixes
 stay so a page already open keeps loading its modules; only the newest five are kept. The
 root sync uses `--delete` with `v/*` excluded, so a file removed from this directory is
