@@ -14,8 +14,9 @@
 //! **Filter depth.** `render_filter` recurses once per nested `&`/`|`/`!` and stops at
 //! `MAX_FILTER_DEPTH`. A search needs no bind, so this is reachable from a stranger's first
 //! message; 60 000 levels fit under `MAX_LDAP_MESSAGE`. With the depth check removed this test
-//! binary dies with a stack overflow (a `SIGSEGV`, not a failure message), which is the point:
-//! the whole process goes with it.
+//! fails at the bound itself (32 levels render whole), before the bomb runs. The bomb is what the
+//! missing check costs on the wire: recursion 60 000 deep, and a stack overflow is a `SIGSEGV`
+//! that takes the whole process with it.
 
 use netget::llm::actions::protocol_trait::{ActionResult, Server};
 use netget::server::ldap::{

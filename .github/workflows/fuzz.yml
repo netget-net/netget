@@ -176,6 +176,9 @@ jobs:
           - cassandra_envelope
           - mysql_session
           - mysql_stmt_execute
+          - ntp_packet
+          - memcached_command
+          - mongodb_wire
     env:
       TARGET: ${{ matrix.target }}
     steps:
