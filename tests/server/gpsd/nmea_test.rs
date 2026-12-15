@@ -70,11 +70,14 @@ fn the_mode_follows_gsa_then_gga_then_rmc() {
 fn the_checksum_is_computed_when_left_off_and_checked_when_given() {
     let bare = MUNICH[2].split('*').next().unwrap();
     assert_eq!(normalize(bare).unwrap(), MUNICH[2]);
+    // A checksum with a hex letter: given in lower case, it is accepted and written upper.
+    let lettered = "$GPVTG,054.7,T,034.4,M,005.5,N,010.0,K*4A";
     assert_eq!(
-        normalize(&MUNICH[2].to_lowercase().replace("$gpgsa", "$GPGSA")).unwrap(),
-        MUNICH[2],
+        normalize(&lettered.replace("*4A", "*4a")).unwrap(),
+        lettered,
         "hex digits in either case"
     );
+    assert!(normalize(&lettered.replace("*4A", "*4B")).is_err());
     for wrong in [
         MUNICH[2].replace("*39", "*38"),
         MUNICH[2].replace("*39", "*3"),
@@ -128,7 +131,7 @@ fn malformed_fields_refuse_the_answer() {
     ] {
         let sentence = format!("${body}");
         assert!(
-            Fix::parse(&[sentence.clone()]).is_err(),
+            Fix::parse(std::slice::from_ref(&sentence)).is_err(),
             "{sentence} is refused"
         );
     }
