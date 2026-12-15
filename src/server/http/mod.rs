@@ -57,22 +57,29 @@ const IDLE_BETWEEN_REQUESTS_TIMEOUT: std::time::Duration = std::time::Duration::
 /// The largest request body this server reads; one byte more is refused `413` before any model
 /// call.
 ///
-/// Set by what an event can carry, not by what a socket can. The body reaches the model as text,
-/// and bytes that are not UTF-8 become U+FFFD, three bytes each, so the event of a binary body
-/// is up to three times the body. Every event must fit the shared JSON budget
-/// (`MAX_INTERPOLATION_BYTES`, 8 MiB) or the call fails closed with a `500`. The shared
-/// `http_common::MAX_REQUEST_BODY_BYTES` is that whole budget, so a body it admits can produce
-/// an event no call accepts. 2 MiB leaves the worst case at 6 MiB, with
-/// [`REQUEST_HEAD_ALLOWANCE`] for the rest of the event.
-pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+/// The shared HTTP family bound (`http_common::MAX_REQUEST_BODY_BYTES`, 8 MiB). The body reaches
+/// the model as text, and bytes that are not UTF-8 become U+FFFD
+/// (`http_common::LOSSY_TEXT_EXPANSION` bytes each), so the event of a binary body is up to
+/// three times the body. Every event must fit the shared JSON budget (`MAX_INTERPOLATION_BYTES`)
+/// or the call fails closed with a `500`; the assertions below hold the worst-case event of a
+/// body at this bound, with the largest request head hyper admits
+/// (`http_common::REQUEST_HEAD_ALLOWANCE`), inside that budget.
+pub const MAX_BODY_BYTES: usize = crate::server::http_common::MAX_REQUEST_BODY_BYTES;
 
-/// Room in the event budget for everything but the body: method, path, query and headers,
-/// which hyper bounds at its read buffer (about 400 KiB) and which the event carries more than
-/// once (the path, the raw query string and the parsed query).
-const REQUEST_HEAD_ALLOWANCE: usize = 2 * 1024 * 1024;
+const LOSSY_TEXT_EXPANSION: usize = crate::server::http_common::handler::LOSSY_TEXT_EXPANSION;
+const REQUEST_HEAD_ALLOWANCE: usize = crate::server::http_common::handler::REQUEST_HEAD_ALLOWANCE;
 const _: () = assert!(
-    3 * MAX_BODY_BYTES + REQUEST_HEAD_ALLOWANCE
-        <= crate::scripting::event_handler::MAX_INTERPOLATION_BYTES
+    LOSSY_TEXT_EXPANSION * MAX_BODY_BYTES + REQUEST_HEAD_ALLOWANCE
+        <= crate::scripting::event_handler::MAX_INTERPOLATION_BYTES,
+    "http::MAX_BODY_BYTES admits a body whose event the shared JSON budget refuses"
+);
+// After an `h2c` upgrade the request is answered by `http2::h2_server`, whose event carries the
+// body the same way and whose per-connection budget bounds one request's body.
+const _: () = assert!(
+    LOSSY_TEXT_EXPANSION * crate::server::http2::h2_server::CONNECTION_BODY_BUDGET_BYTES
+        + REQUEST_HEAD_ALLOWANCE
+        <= crate::scripting::event_handler::MAX_INTERPOLATION_BYTES,
+    "an h2c request body the HTTP/2 budget admits makes an event the shared JSON budget refuses"
 );
 
 /// Concurrent connections this server admits.
@@ -81,8 +88,13 @@ const _: () = assert!(
 /// buffer one body of up to [`MAX_BODY_BYTES`], or after an `h2c` upgrade the HTTP/2
 /// connection budget (`http2::h2_server::CONNECTION_BODY_BUDGET_BYTES`, 8 MiB), which is the
 /// largest per-connection cost in netget's HTTP family, and the cap is what turns that per-connection
-/// bound into a total one. 128 holds the worst case to the same ~1 GiB ceiling the 4 MiB and
-/// 64 KiB servers reach at 256.
+/// bound into a total one. 128 holds the buffered bodies to the same ~1 GiB ceiling the 4 MiB
+/// and 64 KiB servers reach at 256.
+///
+/// The event built from a body comes on top of its buffer and is held until it is answered,
+/// including while it waits for the model: about three times a binary body, so up to ~24 MiB
+/// at the bound. With every connection holding a worst-case request that is about 4 GiB
+/// across the cap, which is the cost of letting every body the bound admits reach a handler.
 ///
 /// It is not a throughput knob, and it is deliberately not configurable: a bound decided by
 /// configuration is a bound an attacker can ask you to raise.

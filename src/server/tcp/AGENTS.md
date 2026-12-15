@@ -73,17 +73,18 @@ step and leaves the connection `Processing` when it goes round again: parking th
 then resuming under a second lock let the reader find the connection `Accumulating` in between
 and start a second answer.
 
-The queue is bounded by `MAX_QUEUED_BYTES` (3 MiB, `src/server/tcp/mod.rs`). Both paths that
+The queue is bounded by `MAX_QUEUED_BYTES` (8 MiB, `src/server/tcp/mod.rs`). Both paths that
 grow it check the bound and close the connection (`decision=queue_overflow`, FIN) rather than
 trimming, because a truncated payload the model cannot tell is truncated is worse than a
 dropped connection. Without the bound a peer that streams for the length of one LLM call — a
 few seconds — could grow NetGet's memory as fast as its link allows, pre-authentication.
 
-**The number is set by the event budget.** Every event must fit the shared JSON budget
-(`scripting::event_handler::MAX_INTERPOLATION_BYTES`, 8 MiB) or the call fails closed. The
+**The event budget must carry the bound.** Every event must fit the shared JSON budget
+(`scripting::event_handler::MAX_INTERPOLATION_BYTES`, 40 MiB) or the call fails closed. The
 whole queue can become one event (batching on, or a `wait_for_more` join), and binary bytes are
-rendered as hex at two characters each, so the bound is under half the budget; a `const`
-assertion beside it fails the build if either number moves past the other. At 8 MiB the bound
+rendered as hex at two characters each (`HEX_EXPANSION`), so a queue at the bound makes a
+16 MiB event. A `const` assertion beside the bound fails the build if twice the bound, plus
+room for the other fields, ever exceeds the budget. When the budget was 8 MiB the bound
 admitted a queue no event could carry: `stream_lifecycle_test.rs` queued exactly the bound,
 released the answer, and read a FIN instead of the replies. The test queues binary bytes so
 the event it forces is the largest one possible.
@@ -316,7 +317,7 @@ struct ConnectionData {
 
 ### 4. Memory Accumulation
 
-- `wait_for_more` accumulates data in memory, bounded by `MAX_QUEUED_BYTES` (3 MiB per
+- `wait_for_more` accumulates data in memory, bounded by `MAX_QUEUED_BYTES` (8 MiB per
   connection). Beyond that the connection is closed with `decision=queue_overflow`
 - The bound is per connection, so total memory still scales with the number of peers
 

@@ -28,24 +28,27 @@ use actions::{TCP_CONNECTION_OPENED_EVENT, TCP_DATA_RECEIVED_EVENT};
 /// An LLM call takes seconds, and every byte the peer sends during it is queued with nothing
 /// else to stop it: a peer that streams for the length of one call can push NetGet's memory
 /// as fast as its link allows, pre-authentication, on the protocol every other protocol copies.
-/// 3 MiB is far more than any request/response exchange this server is for, and reaching it
+/// 8 MiB is far more than any request/response exchange this server is for, and reaching it
 /// means the peer is not waiting for answers at all — so the connection is closed rather than
 /// the queue trimmed, which would hand the model a truncated message it had no way to know was
 /// truncated.
 ///
-/// The number is set by what an event can carry. The whole queue can become one event (batching
-/// on, or a `wait_for_more` join), rendered as hex at worst, two characters a byte, and every
-/// event must fit the shared JSON budget (`MAX_INTERPOLATION_BYTES`, 8 MiB) or the call fails
-/// closed with a FIN. A bound above half the budget admits queues no event can carry, so a
-/// queue it declares acceptable is refused when answered. The assertion below keeps the two in
-/// step.
-pub const MAX_QUEUED_BYTES: usize = 3 * 1024 * 1024;
+/// The whole queue can become one event (batching on, or a `wait_for_more` join), rendered as
+/// hex at worst ([`HEX_EXPANSION`] characters a byte), and every event must fit the shared JSON
+/// budget (`MAX_INTERPOLATION_BYTES`) or the call fails closed with a FIN. The assertion below
+/// holds the worst-case event of a queue at this bound inside that budget, so a queue the bound
+/// admits is never refused when it is answered.
+pub const MAX_QUEUED_BYTES: usize = 8 * 1024 * 1024;
+
+/// What the event costs per queued byte at worst: data that is not text is rendered as hex.
+const HEX_EXPANSION: usize = 2;
 
 /// Room for the event's other fields beside a queue of [`MAX_QUEUED_BYTES`] rendered as hex.
 const EVENT_FIELDS_ALLOWANCE: usize = 64 * 1024;
 const _: () = assert!(
-    2 * MAX_QUEUED_BYTES + EVENT_FIELDS_ALLOWANCE
-        <= crate::scripting::event_handler::MAX_INTERPOLATION_BYTES
+    HEX_EXPANSION * MAX_QUEUED_BYTES + EVENT_FIELDS_ALLOWANCE
+        <= crate::scripting::event_handler::MAX_INTERPOLATION_BYTES,
+    "tcp::MAX_QUEUED_BYTES admits a queue whose event the shared JSON budget refuses"
 );
 
 /// How long to wait for the first byte from a peer that has only connected.

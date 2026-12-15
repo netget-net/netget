@@ -5,7 +5,7 @@
 //! - A peer that resets its connection is a closed connection in the server's state. The read
 //!   error path used to forget only its own map entry, so the row stayed `Active` for the life
 //!   of the server.
-//! - `MAX_QUEUED_BYTES` (3 MiB) queued behind an answer in flight is still answered, and one
+//! - `MAX_QUEUED_BYTES` (8 MiB) queued behind an answer in flight is still answered, and one
 //!   byte more closes the connection. Both sides, timed.
 //! - `IDLE_BETWEEN_MESSAGES_TIMEOUT` (set to 2 s through `idle_timeout_secs`) closes a peer that
 //!   has gone quiet after an exchange — and not before.

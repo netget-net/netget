@@ -631,30 +631,39 @@ screen, add that assertion to the protocol's target in the same change.
 
 **A bound is only real if a payload at the bound can be answered.** Every event, from the
 model, a script or a static rule, must fit the shared JSON budget
-(`scripting::event_handler::MAX_INTERPOLATION_BYTES`, 8 MiB, counted over string bytes plus
-per-node overhead). An event that does not fit fails closed before any handler runs:
+(`scripting::event_handler::MAX_INTERPOLATION_BYTES`, counted by `utils::json_budget` over
+string bytes plus per-node overhead). An event that does not fit fails closed before any
+handler runs:
 
 - `call_llm` and `event_handler_executor` refuse it with "event exceeds the shared JSON budget";
 - the protocol then answers its failure path, a `500` for HTTP and a FIN for raw TCP.
 
-So a protocol whose declared `max_inbound_bytes` is 8 MiB admits payloads it then refuses at the
-answer, and its `bound + 1` test passes while the bound itself never completes. It is worse
-when the event carries the payload in a form larger than its bytes:
+So a protocol whose worst-case event at its declared `max_inbound_bytes` exceeds the budget
+admits payloads it then refuses at the answer, and its `bound + 1` test passes while the bound
+itself never completes. The event is often larger than the payload:
 
 - hex doubles it;
 - `String::from_utf8_lossy` triples a non-UTF-8 byte (U+FFFD is three bytes);
-- the same text in several fields counts several times.
+- the same text in several fields counts several times;
+- every node costs `size_of::<Value>()`, and an object member 64 bytes more.
 
-Found in December 2026 by testing the bound itself with a binary payload. `tcp`'s 8 MiB queue
-answered with a FIN, and `http`'s 8 MiB body with a `500`. Both bounds are now set from the
-budget, each with a `const` assertion beside it (`tcp::MAX_QUEUED_BYTES`,
-`http::MAX_BODY_BYTES`).
+Found in December 2026 by testing the bound itself with a binary payload, when the budget was
+8 MiB: `tcp`'s 8 MiB queue was answered with a FIN, and `http`'s 8 MiB body with a `500`. The
+budget is now 40 MiB, sized from the largest event the HTTP family's 8 MiB bodies make (three
+times the body, plus the head; the constant's doc has the arithmetic and the memory it costs).
+A `const` assertion beside each bound that depends on it fails the build if bound × expansion
+plus the rest of the event ever exceeds the budget: `tcp::MAX_QUEUED_BYTES`,
+`http::MAX_BODY_BYTES` (with `http2`'s connection budget for the h2c path) and
+`http_common::MAX_REQUEST_BODY_BYTES`.
 
-**Still open.** The shared `http_common::MAX_REQUEST_BODY_BYTES` (8 MiB) is the whole budget.
-It is used by `pypi`, `http2`'s connection budget and the other `extract_request_data`
-callers. `couchdb` and `maven` declare their own 8 MiB copies. Each one whose event carries the
-body has this defect until its bound is set the same way. When you test a size bound, send
-the payload that makes the largest event (binary, not ASCII), at exactly the bound.
+**Still open.** Servers that declare their own bound carry no assertion yet: `couchdb`,
+`openapi`, `yarn` and the other 8 MiB copies fit today, by arithmetic rather than by build.
+`openapi` also parses a JSON body into the event, so a body of many small values meets the
+65 536-node cap before the byte budget. Larger declared bounds (`redis` and `mysql` at 64 MiB,
+`kafka` at 100 MiB, `cassandra` at 256 MiB, `openflow`'s 4 GiB length field) were not sized
+for: each is reachable only if its event carries a summary rather than the bytes, and that has
+not been checked protocol by protocol. When you test a size bound, send the payload that makes
+the largest event (binary, not ASCII), at exactly the bound.
 
 ## 28. A non-interactive run never sweeps connections
 

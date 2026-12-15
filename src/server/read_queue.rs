@@ -81,7 +81,7 @@ impl Held {
 /// Most separate reads a queue keeps apart. A read that arrives with this many already waiting
 /// is joined onto the newest one instead of becoming one more.
 ///
-/// The byte count a server bounds its queue with (`tcp::MAX_QUEUED_BYTES`, 3 MiB) says nothing
+/// The byte count a server bounds its queue with (`tcp::MAX_QUEUED_BYTES`, 8 MiB) says nothing
 /// about how many reads those bytes came in, and each read was a separate entry: a peer sending
 /// one-byte segments with Nagle off during one long answer — a `manual` rule gives a human 300
 /// seconds — could queue millions of them, each with bookkeeping of its own and, with batching

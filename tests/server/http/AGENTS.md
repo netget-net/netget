@@ -14,7 +14,7 @@ These start the server in-process with a script or static handler and use no mod
 |---|---|
 | `real_client_test.rs` | `curl` and Python's `http.client` read a GET |
 | `verbs_real_client_test.rs` | both clients over every verb the server implements — GET with a query and two requests on one kept-alive connection, HEAD (`Content-Length` and no body, then the connection reused), POST, chunked POST (curl only), PUT `204`, DELETE, `404` — plus TLS with the generated certificate and the h2c upgrade answered as HTTP/2 stream 1 (curl reports `http_version` 2). Every cleartext session goes through `recording_relay` and `PcapOracle::tcp("http").require_named("http")` |
-| `body_bound_test.rs` | a body of exactly `http::MAX_BODY_BYTES` of non-UTF-8 bytes (the largest event a body at the bound makes) reaches the handler whole within 20 s; one byte more is `413` |
+| `body_bound_test.rs` | a body of exactly `http::MAX_BODY_BYTES` (8 MiB) of non-UTF-8 bytes, under a target with fifteen thousand distinct query keys (the largest event a request at the bound makes), reaches the handler whole within 20 s; one byte more is `413` |
 | `connection_bounds_test.rs` | the first-byte and idle deadlines and `MAX_CONNECTIONS`, through `tests/helpers/http_bounds.rs` |
 
 **curl and `http.client` are the independent clients.** `reqwest`, which drives the mocked
@@ -206,7 +206,7 @@ backend failure.
 - `test_http_failure_body_is_a_category_on_post_too` — the same through a body-carrying
   method.
 - `test_http_refuses_an_oversized_request_body` — a body one byte over
-  `http::MAX_BODY_BYTES` (2 MiB) is answered **413**, and `expect_calls(1)`
+  `http::MAX_BODY_BYTES` (8 MiB) is answered **413**, and `expect_calls(1)`
   on the startup rule proves it cost **no** LLM call: had the request reached the model,
   the unmatched event would be a second recorded call and `verify_mocks` would fail.
 

@@ -45,15 +45,17 @@ There are no async actions: HTTP is purely reactive.
   design: action parameters must not carry encoded bytes.
 - **Non-UTF-8 request bodies are lossy.** The raw bytes are not exposed to the
   model in any form; `body_is_binary` tells it the text is not the real payload.
-- **Request bodies are fully buffered**, bounded by `http::MAX_BODY_BYTES` (2 MiB), before
-  the LLM call. A larger body is refused with `413` and costs no LLM call — it is refused
-  rather than truncated, because a truncated body is indistinguishable from a complete one to
-  the model. The number is set by the shared JSON budget every event must fit
-  (`MAX_INTERPOLATION_BYTES`, 8 MiB): a non-UTF-8 body reaches the event as U+FFFD at three
-  bytes a byte, so a body over a third of the budget can make an event no call accepts, and
-  the request fails closed `500` instead. A `const` assertion beside the bound fails the build
-  if the two numbers cross. The shared `http_common::MAX_REQUEST_BODY_BYTES` (8 MiB), which
-  other HTTP-family servers still use, is the whole budget and has this defect.
+- **Request bodies are fully buffered**, bounded by `http::MAX_BODY_BYTES` (8 MiB, the
+  shared `http_common::MAX_REQUEST_BODY_BYTES`), before the LLM call. A larger body is refused
+  with `413` and costs no LLM call — it is refused rather than truncated, because a truncated
+  body is indistinguishable from a complete one to the model. Every event must also fit the
+  shared JSON budget (`MAX_INTERPOLATION_BYTES`, 40 MiB): a non-UTF-8 body reaches the event as
+  U+FFFD at three bytes a byte, 24 MiB at the bound, and the head adds at most
+  `http_common::REQUEST_HEAD_ALLOWANCE`. `const` assertions beside the bound (and beside the
+  shared one, and for `http2`'s connection budget on the h2c path) fail the build if that worst
+  case ever exceeds the budget. When the budget was 8 MiB a binary body at the bound was
+  answered `500`. hyper answers a request target over 65 534 bytes `414` itself, so no query
+  string reaches the budget's node cap.
 - `Content-Length` and `Date` are set by hyper; setting them in `headers` is
   ignored or harmful. Header names/values that are not legal HTTP (e.g.
   containing CR/LF) are dropped rather than injected.

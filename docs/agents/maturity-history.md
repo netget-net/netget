@@ -317,17 +317,18 @@ datagram's arrival is tested.
 
 **Testing the bound itself found the declared numbers unreachable.** Both `tcp`'s 8 MiB queue
 and `http`'s 8 MiB body were refused at exactly the bound: a FIN for `tcp`, a `500` for
-`http`. Every event must fit the shared JSON budget (`MAX_INTERPOLATION_BYTES`, also 8 MiB),
+`http`. Every event must fit the shared JSON budget (`MAX_INTERPOLATION_BYTES`, then also 8 MiB),
 and the event carries the payload in a form larger than its bytes:
 
 - `tcp` renders binary data as hex, two characters a byte;
 - `http` turns a non-UTF-8 body into U+FFFD, three bytes a byte.
 
-`tcp` now bounds its queue at 3 MiB and `http` its body at 2 MiB (`http::MAX_BODY_BYTES`). In
-each case a `const` assertion beside the bound fails the build if the bound and the budget
-cross. The tests send binary payloads, so the event at the bound is the largest one possible.
-Every protocol that declares `http_common::MAX_REQUEST_BODY_BYTES` or its own 8 MiB bound and
-carries the payload in its event has the same defect; see `known-systemic-issues.md` §27.
+The budget was raised to 40 MiB rather than the bounds lowered, so both stay at 8 MiB. A
+`const` assertion beside each bound fails the build if bound × expansion, plus the rest of the
+event, exceeds the budget. The tests send binary payloads, and the `http` request at the bound
+also carries a query of fifteen thousand distinct keys, so the event at the bound is the
+largest one possible. Other protocols with their own bounds are in `known-systemic-issues.md`
+§27.
 
 **For `http`, conditions 1 and 2 needed the surface widened, not new clients.** `curl` and
 Python's `http.client` drive every verb, TLS and the h2c upgrade, and the oracle judges every
