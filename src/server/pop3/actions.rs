@@ -767,6 +767,19 @@ impl Protocol for Pop3Protocol {
 
 // Implement Server trait (server-specific functionality)
 impl Server for Pop3Protocol {
+    /// `tls_enabled` serves POP3S (implicit TLS), by default with a self-signed certificate.
+    fn connect_hint(
+        &self,
+        startup_params: Option<&serde_json::Value>,
+    ) -> crate::protocol::metadata::ConnectHint {
+        use crate::protocol::{connect_hint::param_bool, metadata::ConnectHint};
+        if param_bool(startup_params, "tls_enabled") == Some(true) {
+            ConnectHint::Command("curl -k -u alice:secret pop3s://{addr}/")
+        } else {
+            self.metadata().connect_hint
+        }
+    }
+
     fn spawn(
         &self,
         ctx: crate::protocol::SpawnContext,
