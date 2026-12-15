@@ -173,13 +173,13 @@ impl Protocol for GpsdProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
-            .state(DevelopmentState::Experimental)
+            .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .well_known_port(2947)
             .implementation("gpsd JSON protocol over Tokio TCP, hand-written: the VERSION banner, ?VERSION, ?DEVICES, ?DEVICE, ?WATCH (enable, json, nmea) and ?POLL, with or without the ; terminator; NMEA 0183 RMC, GGA, GSA, GSV and VTG read into TPV and SKY reports as gpsd derives them")
             .llm_control("The receiver's output as NMEA 0183 sentences, or no fix, when a client starts watching with reports on and on every poll")
             .e2e_testing("tests/server/gpsd: a hand-written client over the wire (every command, reports, NMEA relay, the command bound, fail-closed paths); gpsd-py3 and gpsdclient as real clients")
-            .notes("Two independent client libraries complete real sessions in tests that fail when absent: gpsd-py3 (the VERSION banner, WATCH without JSON, DEVICES, POLL with TPV and SKY, twice) and gpsdclient (the VERSION banner, WATCH with JSON, the repeating TPV and SKY stream). The raw NMEA relay (WATCH nmea), ?DEVICE and ?VERSION are exercised only by the hand-written wire test. One read-only device: ?DEVICE= configuration and the raw, scaled, timing, split24 and pps watch modes are refused or ignored; PPS, TOFF, ATT, GST and RTCM reports are not produced. A watcher is sent the handler's last answer again every report_interval_secs without a new model call; a POLL or a new WATCH asks again. A failed or unusable answer is an ERROR object with a category. Commands are capped at 1024 bytes and an answer at 16 sentences of 82 characters.")
+            .notes("Beta for the surface two independent client libraries exercise in real sessions, in tests that fail when absent: gpsd-py3 (the VERSION banner, WATCH without JSON, DEVICES, POLL with TPV and SKY, twice) and gpsdclient (the VERSION banner, WATCH with JSON, the repeating TPV and SKY stream). The rating does not cover the raw NMEA relay (WATCH nmea), ?DEVICE or ?VERSION, which only the hand-written wire test exercises. One read-only device: ?DEVICE= configuration and the raw, scaled, timing, split24 and pps watch modes are refused or ignored; PPS, TOFF, ATT, GST and RTCM reports are not produced. A watcher is sent the handler's last answer again every report_interval_secs without a new model call; a POLL or a new WATCH asks again. A failed or unusable answer is an ERROR object with a category. Commands are capped at 1024 bytes and an answer at 16 sentences of 82 characters.")
             .max_inbound_bytes(super::MAX_COMMAND_BYTES)
             .history(HistoryMode::Last(SESSION_HISTORY_ENTRIES))
             // Each watch or poll owes its own answer before the next command is read.

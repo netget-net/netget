@@ -31,13 +31,14 @@ The gpsd JSON protocol (TCP 2947) as a GPS receiver the handler describes in NME
 
 ## Rating
 
-Experimental, with Beta-grade evidence awaiting a decision: two independent client libraries
-(gpsd-py3 and gpsdclient, see `tests/server/gpsd/AGENTS.md`) complete real sessions in tests
-that fail when absent. `scripts/beta_evidence_table.py --check` cannot see a Python peer run
-from a pinned venv through `peer.py` (it recognises only an inline driver under a literal
-`python3`), so a Beta rating would read as defective there until the script learns that
-pattern. The raw NMEA relay, `?DEVICE` and `?VERSION` are covered only by the hand-written
-wire test. Not Stable: no pcap oracle run and no fuzz target for `nmea.rs`.
+Beta, for the surface its two independent client libraries exercise: gpsd-py3 (the VERSION
+banner, WATCH without JSON, DEVICES, POLL with TPV and SKY) and gpsdclient (the banner, WATCH
+with JSON, the repeating TPV and SKY stream), each in a test that fails when the peer is absent
+(see `tests/server/gpsd/AGENTS.md`). `scripts/beta_evidence_table.py` counts them as pinned-venv
+peers: the test names `NETGET_GPSD_PYTHON` and `tests/server/gpsd/peer.py`, and the driver
+imports a library on its `PYTHON_VENV_PROTOCOL_CLIENTS` list. The raw NMEA relay, `?DEVICE` and
+`?VERSION` are outside the rating: only the hand-written wire test covers them. Not Stable: no
+pcap oracle run and no fuzz target for `nmea.rs`.
 
 ## Limitations
 
