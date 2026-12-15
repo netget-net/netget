@@ -371,7 +371,7 @@ pub mod answered_by {
     pub const MODEL: &str = "model";
     /// A memoised model answer was replayed; no model call was made.
     pub const CACHE: &str = "cache";
-    /// An `event_handlers` rule answered: a script, a static rule or a person (manual).
+    /// An `event_handlers` rule answered: a script, a static rule, a person (manual) or a real server (upstream).
     pub const RULE: &str = "rule";
     /// A real server answered: an `upstream` rule forwarded the event and its answer was
     /// translated into the protocol's actions (`crate::llm::upstream`). No model call was made.

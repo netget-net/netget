@@ -417,6 +417,7 @@ fn rule_kind(handler: &EventHandlerType) -> Option<&'static str> {
         EventHandlerType::Script { .. } => Some(rule_kind::SCRIPT),
         EventHandlerType::Static { .. } => Some(rule_kind::STATIC),
         EventHandlerType::Manual { .. } => Some(rule_kind::MANUAL),
+        EventHandlerType::Upstream { .. } => Some(rule_kind::UPSTREAM),
         EventHandlerType::Llm { .. } => None,
     }
 }

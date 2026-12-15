@@ -102,6 +102,7 @@ pub mod rule_kind {
     pub const SCRIPT: &str = "script";
     pub const STATIC: &str = "static";
     pub const MANUAL: &str = "manual";
+    pub const UPSTREAM: &str = "upstream";
 }
 
 /// The values [`InstanceMetrics::failures`] is keyed by: the [`crate::utils::WireFailure`]
@@ -386,7 +387,7 @@ pub fn render_prometheus(snapshots: &[InstanceSnapshot], dropped_access_log_line
     family(
         "netget_rule_hits_total",
         "counter",
-        "Events an event_handlers rule answered, by handler kind (script, static, manual).",
+        "Events an event_handlers rule answered, by handler kind (script, static, manual, upstream).",
         hits,
     );
     family(

@@ -35,7 +35,7 @@ For every server (and client) NetGet counts:
 |---|---|
 | connections accepted | peers a server registered, for its whole life |
 | events, by what answered them | `model`, `cache` (a memoised model answer), `rule`, `fault`, `failed` |
-| rule hits | events an `event_handlers` rule answered, by kind: `script`, `static`, `manual` |
+| rule hits | events an `event_handlers` rule answered, by kind: `script`, `static`, `manual`, `upstream` |
 | model calls, and how many failed | one per model round-trip made to answer events (a batch is one) |
 | failed events, by category | what the peer was told: `overloaded` (retry later) or `unavailable` |
 | time to answer an event | from the event reaching NetGet's handling to its answer or failure |
