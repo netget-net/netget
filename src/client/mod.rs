@@ -722,7 +722,11 @@ pub mod dbus;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod epp;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod escl;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ethercat;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod gpsd;
 pub mod gtp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod guacamole;
@@ -733,6 +737,10 @@ pub mod icecast;
 pub mod inetd;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ipmi;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod iso8583;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod jetdirect;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod jmap;
 #[cfg(not(target_arch = "wasm32"))]

@@ -10993,3 +10993,139 @@ jobs:
               --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
             grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
           done
+
+  gpsd-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'gpsd-pairs')
+    name: gpsd server with gpsd-py3 and gpsdclient, and the client against a gpsd fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Prepare hash-verified gpsd-py3 and gpsdclient in an owned path
+        run: |
+          set -euo pipefail
+          python3 tests/server/gpsd/install_peers.py "$RUNNER_TEMP/gpsd-peers" | tee "$RUNNER_TEMP/gpsd-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/gpsd-env" >> "$GITHUB_ENV"
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            gpsd:: \
+            client/gpsd::; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
+
+  iso8583-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'iso8583-pairs')
+    name: ISO 8583 host and acquirer with pyiso8583 as an independent codec
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Prepare hash-verified pyiso8583 in an owned path
+        run: |
+          set -euo pipefail
+          python3 tests/server/iso8583/install_peers.py "$RUNNER_TEMP/iso8583-peers" | tee "$RUNNER_TEMP/iso8583-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/iso8583-env" >> "$GITHUB_ENV"
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            iso8583:: \
+            client/iso8583::; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
+
+  jetdirect-escl-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'jetdirect-escl-pairs')
+    name: JetDirect print port with CUPS's socket backend, and eSCL scanning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      - name: Install CUPS for its socket backend
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cups
+          test -x /usr/lib/cups/backend/socket
+      - name: Both roles with mandatory independent peers, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            jetdirect:: \
+            client/jetdirect:: \
+            escl:: \
+            client/escl::; do
+            case "$filter" in
+              client/*) target=client; filter=${filter#client/} ;;
+              *) target=server ;;
+            esac
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done
+
+  mumble-pairs:
+    if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'mumble-pairs')
+    name: Mumble server with pymumble as an independent client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protocol-pairs-${{ github.job }}
+      # pymumble 1.6.1 calls ssl.wrap_socket, which Python 3.12 removed.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install libopus, which pymumble's opuslib loads at import
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopus0
+      - name: Prepare hash-verified pymumble in an owned path
+        run: |
+          set -euo pipefail
+          python3.11 tests/server/mumble/install_peers.py "$RUNNER_TEMP/mumble-peers" | tee "$RUNNER_TEMP/mumble-env"
+          sed -n 's/^export //p' "$RUNNER_TEMP/mumble-env" >> "$GITHUB_ENV"
+      - name: The server with its mandatory independent client, bounds and fail-closed paths
+        run: |
+          set -euo pipefail
+          for filter in \
+            mumble::; do
+            target=server
+            pair_log="$RUNNER_TEMP/${GITHUB_JOB}-${target}-${filter//:/_}.log"
+            cargo test --locked --no-default-features \
+              --test "$target" -- "$filter" --test-threads=4 2>&1 | tee "$pair_log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$pair_log"
+          done

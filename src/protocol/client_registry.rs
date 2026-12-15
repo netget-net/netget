@@ -221,6 +221,16 @@ impl ClientRegistry {
         self.register(Arc::new(crate::client::ipp::IppClientProtocol::new()));
 
         #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::jetdirect::actions::JetDirectClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::escl::actions::EsclClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(crate::client::irc::IrcClientProtocol::new()));
 
         #[cfg(all(unix, feature = "libpcap"))]
@@ -504,6 +514,11 @@ impl ClientRegistry {
         #[cfg(not(target_arch = "wasm32"))]
         self.register(Arc::new(
             crate::client::fix::actions::FixClientProtocol::new(),
+        ));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::iso8583::actions::Iso8583ClientProtocol::new(),
         ));
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -990,6 +1005,11 @@ impl ClientRegistry {
             crate::client::nut::actions::NutClientProtocol::new(),
         ));
 
+        #[cfg(not(target_arch = "wasm32"))]
+        self.register(Arc::new(
+            crate::client::gpsd::actions::GpsdClientProtocol::new(),
+        ));
+
         self.register(Arc::new(crate::client::whois::WhoisClientProtocol::new()));
         self.register(Arc::new(crate::client::stomp::StompClientProtocol::new()));
         self.register(Arc::new(
@@ -1415,6 +1435,7 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("OCSP", "a native build (not the browser)"),
     ("TSA", "a native build (not the browser)"),
     ("FIX", "a native build (not the browser)"),
+    ("ISO8583", "a native build (not the browser)"),
     ("WAMP", "a native build (not the browser)"),
     ("RTMP", "a native build (not the browser)"),
     ("SRT", "a native build (not the browser)"),
@@ -1509,6 +1530,8 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("QUIC", "a native build (not the browser)"),
     ("igmp", "a Unix build (macOS or Linux)"),
     ("IPP", "a native build (not the browser)"),
+    ("JetDirect", "a native build (not the browser)"),
+    ("eSCL", "a native build (not the browser)"),
     ("IS-IS", "the `libpcap` feature, on Unix"),
     ("JSON-RPC", "nothing (every build has it)"),
     ("Kafka", "nothing (every build has it)"),
@@ -1581,6 +1604,7 @@ pub(crate) const ALL_KNOWN_CLIENT_PROTOCOLS: &[(&str, &str)] = &[
     ("OCI-Registry", "nothing (every build has it)"),
     ("NSQ", "a native build (not the browser)"),
     ("NUT", "a native build (not the browser)"),
+    ("GPSD", "a native build (not the browser)"),
     ("WHOIS", "nothing (every build has it)"),
     ("STOMP", "nothing (every build has it)"),
     ("NetBIOS-NS", "nothing (every build has it)"),

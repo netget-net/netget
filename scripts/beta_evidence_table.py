@@ -149,6 +149,40 @@ PYTHON_THIRD_PARTY_PROTOCOL_CLIENTS = (
     "pnio_dcp",
 )
 
+# Third-party Python client libraries run from a hash-pinned venv rather than the system
+# `python3`. Their test resolves the interpreter from a `NETGET_<P>_PYTHON` variable (so the
+# file never writes `Command::new("python3")`) and runs a driver script that sits beside it,
+# `tests/<side>/<p>/peer.py`, which is where the import is. The driver is read for the import;
+# the test file must name both the variable and the driver. Same bar as the list above.
+# `gpsd` (pip `gpsd-py3`, Martijn Braam) and `gpsdclient` (Thomas Feldmann) each read gpsd's
+# JSON objects with their own reader and share no code; NetGet's gpsd server is hand-written.
+# `pymumble_py3` (pip `pymumble`) opens its own TLS socket and frames Mumble.proto with Google's
+# protobuf runtime; NetGet's Mumble server frames with prost.
+PYTHON_VENV_PROTOCOL_CLIENTS = (
+    "gpsd",
+    "gpsdclient",
+    "pymumble_py3",
+)
+
+
+def venv_python_peers(code: str) -> set[str]:
+    """Libraries a test drives through a pinned venv's Python and a `peer.py` driver."""
+    if not re.search(r'env::var\(\s*"NETGET_[A-Z0-9_]+_PYTHON"', code):
+        return set()
+    if not re.search(r"Command::new\(", code):
+        return set()
+    found = set()
+    for m in re.finditer(r'"((?:tests/)[\w/.-]+/peer\.py)"', code):
+        driver = ROOT / m.group(1)
+        if not driver.is_file():
+            continue
+        source = driver.read_text(errors="ignore")
+        for library in PYTHON_VENV_PROTOCOL_CLIENTS:
+            if re.search(r"^\s*(?:import|from)\s+" + re.escape(library) + r"\b", source, re.M):
+                found.add(f"python3 {library} (pinned venv)")
+    return found
+
+
 # The same exception on the other side of the wire: a Python library that is a protocol
 # *server* in its own right, spawned by a client test through `RealServer::builder("python3")`
 # with the script the test writes importing it. `pymodbus` frames Modbus/TCP with its own
@@ -589,6 +623,7 @@ def scan_tests(directory: Path, known: set[str], side: str = "server") -> dict:
             for library in PYTHON_THIRD_PARTY_PROTOCOL_CLIENTS:
                 if re.search(r"^\s*(?:import|from)\s+" + re.escape(library) + r"\b", code, re.M):
                     file_binaries.add(f"python3 {library}")
+        file_binaries |= venv_python_peers(code)
         if re.search(r'Command::new\(\s*"node"', code):
             for library in NODE_THIRD_PARTY_PROTOCOL_CLIENTS:
                 if f"node_modules/{library}" in code:
