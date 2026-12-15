@@ -136,6 +136,14 @@ everything until its handler became `r#"…"#`).
 counters.** chrony counted the harness's TCP probe of its NTS-KE port as an accepted
 connection; wait on the peer's own status command (`chronyc serverstats`) instead.
 
+**A test can only wait on a log line the operator sees.** `Log` sends ERROR, WARN and INFO to
+the status channel; DEBUG and TRACE go to the log file only, so a test waiting on a
+DEBUG-level `decision=` tag waits forever. Wait on the INFO (or higher) line that carries it.
+
+**On macOS, remove `DYLD_FALLBACK_LIBRARY_PATH` from a spawned Python peer's environment.**
+cargo sets it for test binaries, and a child that inherits it no longer finds Homebrew's
+dynamic libraries (pymumble could not load libopus until the Mumble suite removed it).
+
 ## Running tests
 
 ```bash
