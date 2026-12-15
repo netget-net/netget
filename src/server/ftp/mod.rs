@@ -269,6 +269,9 @@ const CCC_TLS_REQUIRED: &[u8] =
 const CCC_NOT_ALLOWED: &[u8] =
     b"534 Request denied for policy reason: CCC is not allowed on this server\r\n";
 
+/// `CCC` before the session has logged in (RFC 4217 §15.3).
+const CCC_BEFORE_LOGIN: &[u8] = b"530 Please login with USER and PASS before CCC\r\n";
+
 /// `CCC` accepted. Sent inside TLS, before the `close_notify` (RFC 4217 §5).
 const CCC_ACCEPTED: &[u8] = b"200 CCC: the control connection continues in clear text\r\n";
 
@@ -370,6 +373,15 @@ const COMMAND_UNANSWERED: &[u8] = b"451 Requested action aborted: local error in
 /// peer that opens a connection and streams bytes with no `\n` makes the server allocate
 /// without bound, which is a one-connection out-of-memory.
 pub const MAX_COMMAND_LINE: usize = 8192;
+
+/// Whether a reply the handler wrote says the session has logged in: `230` (RFC 959, "User
+/// logged in, proceed") or `232` (RFC 2228, logged in by security data exchange).
+///
+/// The server decides no login, the handler does; but every reply crosses the server, and a
+/// `230` is the handler saying so on the wire. `CCC` waits for one (RFC 4217 §15.3).
+fn is_login_reply(data: &[u8]) -> bool {
+    matches!(reply_code_of(data), Some(230 | 232))
+}
 
 /// The RFC 959 reply code at the head of a control-connection write, when there is one.
 ///
@@ -816,6 +828,7 @@ impl FtpSession {
     async fn write_batch_answer<W>(
         execution_result: crate::llm::ExecutionResult,
         commands: &[String],
+        logged_in: &mut bool,
         write_half: &Arc<Mutex<W>>,
         app_state: &AppState,
         server_id: crate::state::ServerId,
@@ -893,6 +906,7 @@ impl FtpSession {
             match protocol_result {
                 ActionResult::Output(data) => {
                     Self::write_out(write_half, &data, app_state, server_id, connection_id).await?;
+                    *logged_in |= is_login_reply(&data);
                     log.debug(format!(
                         "FTP sent: {}",
                         String::from_utf8_lossy(&data).trim()
@@ -931,6 +945,8 @@ impl FtpSession {
         }
 
         let mut answered_one = false;
+        // Whether the handler has answered a login with `230`/`232`: `CCC` waits for it.
+        let mut logged_in = false;
         loop {
             // The deadline wraps this read and nothing else. Everything that can legitimately
             // take minutes — the LLM round-trip, and a `manual` rule parking the command for a
@@ -1076,6 +1092,7 @@ impl FtpSession {
             if verb == data::Verb::Ccc {
                 let keep_going = Self::answer_ccc(
                     command,
+                    logged_in,
                     &mut reader,
                     write_half,
                     &mut data_state,
@@ -1187,6 +1204,7 @@ impl FtpSession {
                     if !Self::write_batch_answer(
                         execution_result,
                         &commands,
+                        &mut logged_in,
                         write_half,
                         app_state,
                         server_id,
@@ -1238,6 +1256,7 @@ impl FtpSession {
                                     connection_id,
                                 )
                                 .await?;
+                                logged_in |= is_login_reply(&data);
 
                                 let response = String::from_utf8_lossy(&data);
                                 log.debug(format!("FTP sent: {}", response.trim()));
@@ -1403,12 +1422,14 @@ impl FtpSession {
     /// `CCC` (RFC 4217 §5): answer `200` inside TLS, shut the TLS session down with
     /// `close_notify` both ways, and carry on in clear text on the same socket, with data
     /// connections still protected as `PROT` set them. `533` when the control connection is not
-    /// TLS; `534` when the server requires TLS or was not started with `allow_ccc`.
+    /// TLS; `534` when the server requires TLS or was not started with `allow_ccc`; `530` before
+    /// the handler has answered a login with `230`/`232`.
     /// `Ok(false)` when the connection is to close: the shutdown failed, or the client neither
     /// closed TLS nor sent a clear-text command within `idle_timeout_secs`.
     #[allow(clippy::too_many_arguments)]
     async fn answer_ccc(
         command: &str,
+        logged_in: bool,
         reader: &mut ControlReader,
         write_half: &Arc<Mutex<ControlWriter>>,
         data_state: &mut data::DataState,
@@ -1424,6 +1445,10 @@ impl FtpSession {
             Some(("refused_ccc_policy", CCC_TLS_REQUIRED))
         } else if !config.allow_ccc {
             Some(("refused_ccc_policy", CCC_NOT_ALLOWED))
+        } else if !logged_in {
+            // RFC 4217 §15.3: refusing CCC before a login keeps an anonymous client from
+            // trading TLS handshakes for clear text, and keeps every credential inside TLS.
+            Some(("refused_ccc_before_login", CCC_BEFORE_LOGIN))
         } else if reader.has_pending() {
             // Whatever the client sent behind CCC was sent inside TLS, and the 200 has not
             // told it yet to switch: the bytes belong to neither side of the change.

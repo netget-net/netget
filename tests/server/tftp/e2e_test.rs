@@ -317,9 +317,11 @@ async fn test_tftp_file_not_found_with_mocks() -> E2EResult<()> {
 
 #[tokio::test]
 async fn test_tftp_multi_block_transfer_with_mocks() -> E2EResult<()> {
-    // Create a file with 1024 bytes (requires 2 blocks)
+    // A file of 812 bytes: a full block and a short one, which ends the transfer (RFC 1350 §6).
+    // A second block of 512 would not end it, and the server would ask the handler again
+    // after ACK 2.
     let block1_data = vec![0x41u8; 512]; // 'A' repeated 512 times
-    let block2_data = vec![0x42u8; 512]; // 'B' repeated 512 times
+    let block2_data = vec![0x42u8; 300]; // 'B' repeated 300 times
     let block1_hex = hex::encode(&block1_data);
     let block2_hex = hex::encode(&block2_data);
 
@@ -395,7 +397,7 @@ async fn test_tftp_multi_block_transfer_with_mocks() -> E2EResult<()> {
     let (block_number, data) =
         parse_data_packet(&buffer[..n]).expect("Failed to parse DATA packet");
     assert_eq!(block_number, 2);
-    assert_eq!(data.len(), 512);
+    assert_eq!(data.len(), 300);
     received_data.extend_from_slice(&data);
 
     // Send ACK 2
@@ -403,7 +405,7 @@ async fn test_tftp_multi_block_transfer_with_mocks() -> E2EResult<()> {
     client.send_to(&ack_packet, peer_addr).await?;
 
     // Verify total received data
-    assert_eq!(received_data.len(), 1024);
+    assert_eq!(received_data.len(), 812);
     assert_eq!(&received_data[..512], &block1_data[..]);
     assert_eq!(&received_data[512..], &block2_data[..]);
 

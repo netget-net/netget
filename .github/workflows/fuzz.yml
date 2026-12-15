@@ -176,6 +176,8 @@ jobs:
           - cassandra_envelope
           - mysql_session
           - mysql_stmt_execute
+          - ftp_control
+          - smtp_session
     env:
       TARGET: ${{ matrix.target }}
     steps:

@@ -18,7 +18,7 @@ python3 scripts/beta_evidence_table.py --check    # counts; exit 1 on a defectiv
 ```
 
 Re-derived 21 November 2026: 11 Stable, 64 Beta, 211 Experimental servers; `kafka` went
-Stable on 13 December 2026, which makes it 12 Stable and 63 Beta.
+Stable on 13 December 2026 and `ftp` on 14 December 2026, which makes it 13 Stable and 62 Beta.
 
 Contents: Stable (who holds it, the coap fuzz target, the six conditions, what the passes
 found, the two-client Betas, the three demotions) · Beta (the October and November
@@ -27,8 +27,8 @@ Incomplete.
 
 ## Stable
 
-**Stable** — **twelve as of 13 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
-`doh`, `etcd`, `postgresql`, `websocket`, `mqtt` and `kafka`.** Before
+**Stable** — **thirteen as of 14 December 2026: `coap`, `dns`, `modbus`, `smb`, `redis`, `dot`,
+`doh`, `etcd`, `postgresql`, `websocket`, `mqtt`, `kafka` and `ftp`.** Before
 16 September 2026 there were none, and three protocols had held the rating and lost it, each
 for the same reason: nobody had said what it required, so "Stable" meant whoever set it felt
 good about the code. The bar below is what replaced that, and these eleven are the ones
@@ -256,6 +256,15 @@ re-verified — from Stable; `dot`, `doh`, `etcd`, `postgresql`, `websocket`, `m
   refusing a request the decoder accepts — the codec reads a varint as at most five bytes even
   when the fifth says more follow — so **a walker that counts what a decoder will build has to
   frame exactly what the decoder frames**, and a fuzz target is where to check it.
+- `ftp` had two clients and the oracle from its Beta pass, and gained `ftp_control` (the
+  control-line framing and the replies the server writes itself; a dev build, 30 minutes,
+  313 566 executions, clean). **`ftp` went Stable on 14 December 2026.** Condition 1 was
+  again true of a sample: neither client had sent `MODE` or `STRU`, which the server answers
+  itself; both do now. Condition 4 found `MAX_TLS_RECORD` (the longest record `CCC`'s shutdown
+  reads) untested, and each of its thirteen bounds was then removed alone and its test (two for
+  the data-connection deadline) watched failing. Condition 5 found `CCC` granted before any login — an anonymous
+  client could trade TLS for clear text before sending a credential, which RFC 4217 §15.3
+  names — and a `504` to `TYPE` that echoed the client's control characters.
 
 `grpc` was in this list as a two-client Beta and is no longer one: its expanded streaming
 scope is Experimental. It gained the oracle (grpcurl's success and error calls) and

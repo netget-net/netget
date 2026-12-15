@@ -1,0 +1,12 @@
+EHLO client.example.org
+MAIL FROM:<a@client.example.org> SIZE=120 BODY=8BITMIME
+RCPT TO:<alice@example.com>
+DATA
+From: a@client.example.org
+Subject: hi
+ folded
+
+..leading dot
+body
+.
+QUIT

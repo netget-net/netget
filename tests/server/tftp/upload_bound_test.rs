@@ -1,0 +1,114 @@
+//! The upload bound (`src/server/tftp/mod.rs::MAX_UPLOAD_BYTES`, overridden here to 1000 with
+//! `max_upload_bytes`), from both sides, driven from raw UDP sockets.
+//!
+//! | At the bound | One byte over it |
+//! |---|---|
+//! | 512 + 488 bytes: both blocks reach the handler and are acknowledged | 512 + 489 bytes: block 2 is answered ERROR 3 and never reaches the handler |
+//!
+//! Without the bound every block reaches the handler: the data-block rule is then called four
+//! times rather than three, and the over-bound upload's block 2 is acknowledged rather than
+//! refused.
+
+use crate::server::helpers::{start_netget_server, E2EResult, NetGetConfig};
+use std::net::SocketAddr;
+use std::time::Duration;
+use tokio::net::UdpSocket;
+use tokio::time::timeout;
+
+fn wrq(filename: &str) -> Vec<u8> {
+    let mut packet = 2u16.to_be_bytes().to_vec();
+    packet.extend_from_slice(filename.as_bytes());
+    packet.push(0);
+    packet.extend_from_slice(b"octet");
+    packet.push(0);
+    packet
+}
+
+fn data(block: u16, bytes: &[u8]) -> Vec<u8> {
+    let mut packet = 3u16.to_be_bytes().to_vec();
+    packet.extend_from_slice(&block.to_be_bytes());
+    packet.extend_from_slice(bytes);
+    packet
+}
+
+/// The next datagram: its sender, opcode, block (or error code) and the rest.
+async fn recv(socket: &UdpSocket) -> E2EResult<(SocketAddr, u16, u16, Vec<u8>)> {
+    let mut buf = vec![0u8; 600];
+    let (n, from) = timeout(Duration::from_secs(30), socket.recv_from(&mut buf))
+        .await
+        .map_err(|_| "no datagram within 30s")??;
+    let packet = buf[..n].to_vec();
+    assert!(n >= 4, "short packet {packet:?}");
+    let opcode = u16::from_be_bytes([packet[0], packet[1]]);
+    let field = u16::from_be_bytes([packet[2], packet[3]]);
+    Ok((from, opcode, field, packet[4..].to_vec()))
+}
+
+/// Upload `second` as block 2 after a full block 1; what the server answers to block 2.
+async fn upload(main: SocketAddr, name: &str, second: usize) -> E2EResult<(u16, u16, Vec<u8>)> {
+    let client = UdpSocket::bind("127.0.0.1:0").await?;
+    client.send_to(&wrq(name), main).await?;
+    let (tid, opcode, block, _) = recv(&client).await?;
+    assert_eq!((opcode, block), (4, 0), "ACK 0 for the WRQ");
+    client.send_to(&data(1, &[b'a'; 512]), tid).await?;
+    let (_, opcode, block, _) = recv(&client).await?;
+    assert_eq!((opcode, block), (4, 1), "ACK 1");
+    client.send_to(&data(2, &vec![b'b'; second]), tid).await?;
+    let (_, opcode, field, rest) = recv(&client).await?;
+    Ok((opcode, field, rest))
+}
+
+/// LLM calls: 1 startup + 2 WRQ + 3 data blocks = **6**.
+#[tokio::test]
+async fn an_upload_is_refused_one_byte_past_max_upload_bytes() -> E2EResult<()> {
+    let config = NetGetConfig::new_no_scripts("listen on port {AVAILABLE_PORT} via tftp")
+        .with_mock(|mock| {
+            mock.on_instruction_containing("via tftp")
+                .respond_with_actions(serde_json::json!([{
+                    "type": "open_server", "port": 0, "base_stack": "TFTP",
+                    "instruction": "accept uploads",
+                    "startup_params": {"max_upload_bytes": 1000}
+                }]))
+                .expect_calls(1)
+                .and()
+                .on_event("tftp_write_request")
+                .respond_with_actions(serde_json::json!([
+                    {"type": "send_tftp_ack", "block_number": 0}
+                ]))
+                .expect_calls(2)
+                .and()
+                .on_event("tftp_data_block")
+                .respond_with_actions_from_event(|event| {
+                    serde_json::json!([{"type": "send_tftp_ack",
+                            "block_number": event["block_number"].as_u64().unwrap_or(0)}])
+                })
+                .expect_calls(3)
+                .and()
+        });
+    let server = start_netget_server(config).await?;
+    let main: SocketAddr = format!("127.0.0.1:{}", server.port).parse()?;
+
+    let (opcode, block, _) = upload(main, "exactly.bin", 1000 - 512).await?;
+    assert_eq!(
+        (opcode, block),
+        (4, 2),
+        "an upload of exactly max_upload_bytes must be acknowledged to its last block"
+    );
+
+    let (opcode, code, message) = upload(main, "over.bin", 1000 - 512 + 1).await?;
+    assert_eq!(
+        (opcode, code),
+        (5, 3),
+        "one byte over max_upload_bytes must be ERROR 3 (allocation exceeded), got opcode \
+         {opcode} field {code}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&message),
+        "Upload exceeds the server's allocation\0"
+    );
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}

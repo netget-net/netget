@@ -47,6 +47,16 @@ pub const MAX_LINE_BYTES: usize = 64 * 1024;
 #[cfg(not(target_arch = "wasm32"))]
 const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// How long an SMTPS (implicit TLS) peer has to complete its TLS handshake once connected.
+///
+/// The handshake runs before any SMTP line, so [`READ_TIMEOUT`] never sees it: without this a
+/// peer that connects to the TLS port and sends no ClientHello (or half of one) held its
+/// connection slot for as long as it kept the socket open. Sixty seconds is ample for a machine
+/// on any real network and short against a stranger filling [`MAX_CONNECTIONS`]. Overridable
+/// per server with `tls_handshake_timeout_secs`. A peer over it is closed with nothing written:
+/// there is no TLS session to send an SMTP reply in.
+pub const TLS_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Concurrent connections this server admits before it starts refusing.
 ///
 /// [`crate::server::accept_bounded::DEFAULT_MAX_CONNECTIONS`]. This is the bound
@@ -83,6 +93,12 @@ const CONNECTION_CAP_REFUSAL: &[u8] = b"421 4.3.2 Too many connections, try agai
 /// an empty write and a clean close, logged as `decision=fail_closed_connection_cap`.
 #[cfg(not(target_arch = "wasm32"))]
 const CONNECTION_CAP_REFUSAL_TLS: &[u8] = b"";
+
+/// The greeting when the handler produced none: RFC 5321 §3.1's refusal of a session.
+#[cfg(not(target_arch = "wasm32"))]
+const GREETING_UNANSWERED: &[u8] =
+    b"421 4.3.0 Service not available, closing transmission channel (netget: no greeting was \
+      produced)\r\n";
 
 /// The outcome of one bounded read.
 #[cfg(not(target_arch = "wasm32"))]
@@ -506,6 +522,14 @@ pub fn smtp_command_event_data(command: &str, in_data: bool) -> serde_json::Valu
     data
 }
 
+/// Whether a command line is `DATA`, the one command a `354` answers.
+pub fn is_data_command(command: &str) -> bool {
+    command
+        .split_whitespace()
+        .next()
+        .is_some_and(|verb| verb.eq_ignore_ascii_case("DATA"))
+}
+
 /// SMTP server that forwards mail to LLM
 pub struct SmtpServer;
 
@@ -522,6 +546,7 @@ impl SmtpServer {
         status_tx: mpsc::UnboundedSender<String>,
         server_id: crate::state::ServerId,
         tls_config: Option<Arc<rustls::ServerConfig>>,
+        tls_handshake_timeout: std::time::Duration,
     ) -> Result<SocketAddr> {
         let listener =
             crate::server::socket_helpers::create_reusable_tcp_listener(listen_addr).await?;
@@ -592,7 +617,24 @@ impl SmtpServer {
                                 let _permit = permit;
                                 // Optionally perform TLS handshake
                                 if let Some(ref acceptor) = tls_acceptor_clone {
-                                    match acceptor.accept(stream).await {
+                                    let handshake = tokio::time::timeout(
+                                        tls_handshake_timeout,
+                                        acceptor.accept(stream),
+                                    )
+                                    .await;
+                                    let handshake = match handshake {
+                                        Ok(result) => result,
+                                        Err(_) => {
+                                            Log::new(Some(&status_clone)).info(format!(
+                                                "SMTPS connection {} decision=refused_tls_timeout: \
+                                                 no TLS handshake within {}s; closing",
+                                                connection_id,
+                                                tls_handshake_timeout.as_secs()
+                                            ));
+                                            return;
+                                        }
+                                    };
+                                    match handshake {
                                         Ok(tls_stream) => {
                                             Log::new(Some(&status_clone)).debug(format!(
                                                 "TLS handshake completed for connection {}",
@@ -1050,9 +1092,35 @@ impl SmtpSession {
                             ActionResult::Output(_) if Some(index) != chosen => {
                                 dropped_replies += 1
                             }
+                            ActionResult::Output(data)
+                                if data.starts_with(b"354")
+                                    && (ends_message || !is_data_command(command)) =>
+                            {
+                                // A 354 tells the client to send message text, and switches
+                                // this session to reading it. As the answer to anything but
+                                // `DATA` the two would disagree: the client sends its next
+                                // command, and the session reads it as the message. The batch
+                                // path refuses the same thing as a mismatch.
+                                Log::new(Some(status_tx)).error(format!(
+                                    "SMTP connection {} decision=fail_closed_bad_action for \
+                                     {:?}: a 354 answers only DATA; answering 451",
+                                    connection_id,
+                                    crate::utils::truncate_for_log(command, 200)
+                                ));
+                                wrote_reply = true;
+                                Self::write_counted(
+                                    write_half,
+                                    b"451 4.3.0 Temporary local error, try again later\r\n",
+                                    connection_id,
+                                    server_id,
+                                    app_state,
+                                    status_tx,
+                                )
+                                .await?;
+                            }
                             ActionResult::Output(data) => {
                                 wrote_reply = true;
-                                if !ends_message && data.starts_with(b"354") {
+                                if data.starts_with(b"354") {
                                     in_data = true;
                                 }
                                 Self::write_reply(
@@ -1221,11 +1289,7 @@ impl SmtpSession {
                 let answer = crate::server::command_batch::BatchReplies::from_result(&result);
                 let in_step = answer.replies.len() == total
                     && answer.replies.iter().zip(commands).all(|(reply, command)| {
-                        !reply.starts_with(b"354")
-                            || command
-                                .split_whitespace()
-                                .next()
-                                .is_some_and(|verb| verb.eq_ignore_ascii_case("DATA"))
+                        !reply.starts_with(b"354") || is_data_command(command)
                     });
                 if in_step {
                     let mut in_data = false;
@@ -1468,6 +1532,27 @@ impl SmtpSession {
                          connection at the greeting",
                         connection_id
                     ));
+                    return Ok(None);
+                }
+                if chosen.is_none() {
+                    // No banner and no refusal: the client may not speak until it has read a
+                    // greeting, so writing nothing left both ends waiting on each other until
+                    // the read timeout. RFC 5321 §3.1's way to decline a session is a 421
+                    // greeting and a close, as for a backend failure.
+                    Log::new(Some(status_tx)).warn(format!(
+                        "SMTP connection {} decision=model_silent: no greeting was produced; \
+                         answering 421 and closing",
+                        connection_id
+                    ));
+                    Self::write_counted(
+                        write_half,
+                        GREETING_UNANSWERED,
+                        connection_id,
+                        server_id,
+                        app_state,
+                        status_tx,
+                    )
+                    .await?;
                     return Ok(None);
                 }
             }

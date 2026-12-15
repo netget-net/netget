@@ -9,7 +9,8 @@ messages.
 
 - **Manual Implementation** - No external SMTP library used
 - Raw TCP handling with tokio for async I/O
-- Line-based protocol parsing using `AsyncBufReadExt`
+- Line-based protocol parsing with its own bounded reader (`read_raw_line`, see "Reading is
+  bounded")
 - **TLS Support** - rustls and tokio-rustls for optional SMTPS (implicit TLS)
 - **Certificate Generation** - rcgen for self-signed certificates
 - Chosen for maximum flexibility and LLM control over protocol behavior
@@ -19,6 +20,11 @@ messages.
 ### Connection Handling
 
 - **Single Event Type**: `SMTP_COMMAND_EVENT` handles all SMTP commands
+- **The executor refuses a reply that is not one line**: `hostname` and `message` of
+  `send_smtp_greeting`, `send_smtp_ok`, `send_smtp_error` and `send_smtp_quit` may not hold CR
+  or LF (a line break there is a second, forged reply the client reads as the answer to its
+  next command), and `send_smtp_error`'s `code` must be 400-599. A refused action writes nothing
+  and the command is answered `451`. `send_smtp_message` is the free-form reply and is exempt
 - Commands are parsed line-by-line from the TCP stream
 - Each command except `EHLO`/`HELO` triggers an LLM call for action-based response (see
   "What NetGet answers itself" below)
@@ -49,8 +55,10 @@ and a sending MTA that gets one requeues the message instead of bouncing it:
 | Failure | Reply | Then |
 |---|---|---|
 | greeting (`CONNECTION_ESTABLISHED`) | `421 4.3.0` (`4.3.2` on overload) | session closes, per RFC 5321 §3.1 |
+| model answered the greeting with **no reply** and no `close_connection` | `421 4.3.0 … (netget: no greeting was produced)` | session closes; `decision=model_silent` |
 | any later command | `451 4.3.0` (`4.3.2` on overload) | session stays open |
-| model answered a command with **no actions** | `451 4.3.0` | session stays open |
+| model answered a command with **no actions**, or every action was refused by the executor | `451 4.3.0` | session stays open |
+| model answered anything but `DATA` with a `354` | `451 4.3.0`, and the session stays in command mode | `decision=fail_closed_bad_action` |
 | line over `MAX_LINE_BYTES` | `500 5.5.2` | session closes |
 | idle past `READ_TIMEOUT` | `421 4.4.2` | session closes |
 
@@ -107,7 +115,7 @@ named was replaced by the action example's `mail.example.com ESMTP Service Ready
 **`EHLO` and `HELO` are answered by NetGet** (`ehlo_reply` in `mod.rs`), never by the model.
 The reply has exactly one correct form - the greeting's hostname and the extensions this
 server implements - and both are facts about NetGet, not decisions: `250-<host> greets
-<client>` then `250 8BITMIME` (`EHLO_EXTENSIONS`), or `250 <host> greets <client>` for
+<client>`, `250-SIZE 10485760` and `250 8BITMIME` (`EHLO_EXTENSIONS`), or `250 <host> greets <client>` for
 `HELO`, or `501` when the argument is missing. The extensions are `SIZE 10485760`
 (`MAX_MESSAGE_BYTES`, enforced) and `8BITMIME` (the reader is 8-bit clean), because those are
 the two this server honours. An extension list the model
@@ -192,7 +200,7 @@ by removing it and watching the test fail.
 - Each connection spawns independent async task
 - Write operations go through a shared `Arc<Mutex<WriteHalf>>` (reader task and peer command
   task share it); the guard is dropped before any LLM call
-- Read operations use `BufReader` for line-based parsing
+- Reads go through `read_raw_line`, bounded in length and time
 
 ### Dashboard injection (`[ message this peer ]` / `[ disconnect this peer ]`)
 
@@ -206,7 +214,8 @@ which wraps `run_session`. Test: `tests/server/smtp/peer_inject_test.rs` (zero L
 
 ## State Management
 
-- **No protocol-specific state** - SMTP doesn't use `ProtocolConnectionInfo::Smtp`
+- **No protocol-specific state** - an SMTP connection's `ProtocolConnectionInfo` carries
+  nothing of its own
 - Connection lifecycle managed by tokio tasks
 - Session state implicit in LLM conversation context
 
@@ -220,6 +229,11 @@ which wraps `run_session`. Test: `tests/server/smtp/peer_inject_test.rs` (zero L
 - **Self-signed certificates** - Auto-generated using rcgen
 - **Customizable certificates** - LLM can specify CN, SAN, validity, organization
 - **Backward compatible** - TLS is optional, defaults to plain SMTP
+- **Handshake deadline** - a connected peer has `TLS_HANDSHAKE_TIMEOUT` (60s, overridable with
+  `tls_handshake_timeout_secs`) to complete its TLS handshake; one that does not is closed with
+  nothing written (`decision=refused_tls_timeout`), as there is no session to reply in. The
+  handshake runs before any SMTP line, so `READ_TIMEOUT` does not cover it
+  (`tests/server/smtp/tls_handshake_test.rs`, both sides)
 
 ### Enabling SMTPS
 
@@ -230,7 +244,7 @@ Use the `open_server` action with TLS options:
   "type": "open_server",
   "protocol": "smtp",
   "port": 465,
-  "options": {
+  "startup_params": {
     "enable_tls": true,
     "tls_common_name": "mail.example.com",
     "tls_san_dns_names": ["mail.example.com", "localhost"],
@@ -250,9 +264,11 @@ Use the `open_server` action with TLS options:
 - **No PIPELINING advertised** - pipelined commands are read in order and, with batching on,
   answered together (see "Batching" above)
 - **Bounds** - a line is bounded (`MAX_LINE_BYTES`, 64 KiB), a message (`MAX_MESSAGE_BYTES`,
-  10 MiB, see "Reading a message") and an idle session (`READ_TIMEOUT`, 300s, RFC 5321
-  §4.5.3.2)
-- **No relay control** - Accepts all MAIL FROM/RCPT TO
+  10 MiB, see "Reading a message"), an idle session (`READ_TIMEOUT`, 300s, RFC 5321
+  §4.5.3.2, applied to each read rather than to a whole line) and the number of connections
+  (`MAX_CONNECTIONS`, 256, refused `421 4.3.2`; on an SMTPS listener refused with a close). The
+  SMTPS handshake has its own deadline (`TLS_HANDSHAKE_TIMEOUT`, 60s, see "TLS Support")
+- **No relay policy of its own** - every `MAIL FROM` and `RCPT TO` is the handler's decision
 
 ### Reading is bounded, and 8-bit clean
 

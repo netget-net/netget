@@ -1031,6 +1031,7 @@ impl<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin> ImapSess
         // Check if authentication was successful by looking for OK response
         let mut auth_success = false;
         let mut completed = false;
+        let mut closing = false;
         let mut dropped_replies = 0usize;
         for action_result in &result.protocol_results {
             if let ActionResult::Output(data) = action_result {
@@ -1050,6 +1051,7 @@ impl<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin> ImapSess
                 self.send_response(&data).await?;
             } else if let ActionResult::CloseConnection = action_result {
                 // Authentication failed, close connection
+                closing = true;
                 self.app_state
                     .update_imap_session_state(
                         self.server_id,
@@ -1061,6 +1063,21 @@ impl<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin> ImapSess
         }
 
         self.log_dropped_replies("LOGIN", dropped_replies);
+
+        // A LOGIN the handler answered with nothing, or with untagged data alone, is refused:
+        // the client reads until its tag comes back, so without a completion it waits out its
+        // own timeout. NO and never OK, as `handle_command` answers a command nobody answered;
+        // and unlike there, untagged data is not taken as an answer: only the handler's own
+        // tagged OK logs a session in.
+        if !completed && !closing {
+            Log::new(Some(&self.status_tx)).warn(format!(
+                "IMAP {tag} LOGIN on connection {} decision=model_silent: no tagged \
+                 completion was produced; answering NO",
+                self.connection_id
+            ));
+            let refusal = format!("{tag} NO netget: no response was produced for LOGIN\r\n");
+            self.send_response(refusal.as_bytes()).await?;
+        }
 
         // If authentication successful, update session state
         if auth_success {

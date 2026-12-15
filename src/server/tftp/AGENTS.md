@@ -101,7 +101,12 @@ A whole transfer runs in the task that handled its request (`handle_read_request
 - **Uploads.** A retransmitted DATA block (the client did not see our ACK) is answered with
   the ACK already sent and never reaches the model; client silence is answered by resending the
   last ACK; after the final block the transfer dallies one `RETRANSMIT_TIMEOUT` so a lost final
-  ACK is sent again (RFC 1350 §6).
+  ACK is sent again (RFC 1350 §6). One upload carries at most `MAX_UPLOAD_BYTES` (by default
+  `MAX_FILE_BYTES`, overridable with `max_upload_bytes`): the block that would cross it is
+  answered `ERROR 3` ("Upload exceeds the server's allocation", RFC 1350's allocation
+  exceeded), never reaches the model, and ends the transfer (`decision=refused_too_large`).
+  Without it the block number wrapped and an uploader could stream, one model call per block,
+  for as long as it liked.
 - **netascii.** A file served in `netascii` mode is encoded (`netascii_encode`): every line
   ends CR LF and a lone CR is sent as CR NUL (RFC 1350 §5). A client in that mode writes the
   model's text back exactly; without the encoding it received bare LFs.
@@ -208,7 +213,12 @@ Parameters:
 - `content` (required) - The file as text, or as hex with `encoding: "hex"`
 - `encoding` (optional) - `"text"` (default) or `"hex"`
 
-**Validation**: at most `MAX_FILE_BYTES` (65535 × 512 − 1), since the block number is 16 bits.
+**Validation**: at most `MAX_FILE_BYTES` (65535 × 512 − 1), since the block number is 16 bits. The
+executor checks the file as given, and `wire_file` (`mod.rs`) checks it again as it will cross:
+netascii turns every LF into CR LF and every lone CR into CR NUL, so a file can double, and past
+65535 blocks the block number would wrap to 0. A file over the bound on the wire is answered
+`ERROR 0 File too large for TFTP` (`decision=fail_closed_bad_action`) before any DATA
+(`tests/server/tftp/wire_bound_test.rs`, both sides of the bound in both modes).
 
 #### `send_tftp_data`
 

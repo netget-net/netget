@@ -169,11 +169,13 @@ const SLEEP_BASELINE: &[(&str, usize)] = &[
     ("tests/server/mqtt/connection_bounds_test.rs", 1), // PINGREQ once a second is the cadence under test
     ("tests/client/rtsp/real_server_test.rs", 1), // two seconds of media is the stream under test
     ("tests/server/openvpn/e2e_test.rs", 1),
+    ("tests/server/pop3/tls_handshake_test.rs", 1), // a TLS handshake started 1s into the first-byte bound
     ("tests/server/rip/e2e_test.rs", 3),
     ("tests/server/rtp/e2e_test.rs", 1),
     ("tests/server/rtsp/ffprobe_test.rs", 1),
     ("tests/server/sip/e2e_test.rs", 1),
     ("tests/server/sip/rtp_interop_test.rs", 1),
+    ("tests/server/smtp/tls_handshake_test.rs", 1), // a TLS handshake started 1s into its deadline
     ("tests/server/syslog/e2e_test.rs", 1),
     ("tests/server/tor_integration/helpers.rs", 1),
     ("tests/server/torrent_integration/helpers.rs", 3),

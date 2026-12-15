@@ -1,0 +1,6 @@
+HELO x
+EHLO
+mail from:bare@x SIZE=99999999999999999999999
+RCPT TO:<@route:u@d>
+RSET
+VRFY u

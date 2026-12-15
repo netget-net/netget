@@ -349,6 +349,21 @@ async fn test_smtp_quit() -> E2EResult<()> {
             ]))
             .expect_calls(1)
             .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "CONNECTION_ESTABLISHED")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_smtp_greeting", "hostname": "mail.test", "message": "ESMTP"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "QUIT")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_smtp_quit", "hostname": "mail.test"},
+                {"type": "close_connection"}
+            ]))
+            .expect_calls(1)
+            .and()
     });
 
     let server = helpers::start_netget_server(config).await?;
@@ -363,31 +378,19 @@ async fn test_smtp_quit() -> E2EResult<()> {
 
     // Read greeting
     let mut line = String::new();
-    let _ = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line)).await;
-    println!("Greeting: {}", line.trim());
+    tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut line)).await??;
+    assert_eq!(line, "220 mail.test ESMTP\r\n");
 
-    // Send QUIT
-    println!("Sending: QUIT");
     write_half.write_all(b"QUIT\r\n").await?;
     write_half.flush().await?;
 
-    // Read QUIT response
+    // The 221, then the close the handler asked for.
     let mut line = String::new();
-    match tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut line)).await {
-        Ok(Ok(n)) if n > 0 => {
-            println!("SMTP response: {}", line.trim());
-
-            // Verify 221 response
-            if line.starts_with("221") || line.contains("221") {
-                println!("✓ SMTP QUIT response (221) verified");
-            } else {
-                println!("Note: Expected 221, got: {}", line);
-            }
-        }
-        _ => {
-            println!("Note: No response to QUIT");
-        }
-    }
+    tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut line)).await??;
+    assert_eq!(line, "221 mail.test closing connection\r\n");
+    let mut rest = String::new();
+    let n = tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut rest)).await??;
+    assert_eq!(n, 0, "the connection must close after QUIT, got: {rest}");
 
     // Wait for the exchange the mocks describe, rather than trusting a fixed
     // sleep to have covered it. Under load the last event routinely lands after
@@ -422,6 +425,20 @@ async fn test_smtp_error_handling() -> E2EResult<()> {
             ]))
             .expect_calls(1)
             .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "CONNECTION_ESTABLISHED")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_smtp_greeting", "hostname": "mail.test", "message": "ESMTP"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "INVALID")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_smtp_error", "code": 500, "message": "Command not recognized"}
+            ]))
+            .expect_calls(1)
+            .and()
     });
 
     let server = helpers::start_netget_server(config).await?;
@@ -436,31 +453,15 @@ async fn test_smtp_error_handling() -> E2EResult<()> {
 
     // Read greeting
     let mut line = String::new();
-    let _ = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line)).await;
-    println!("Greeting: {}", line.trim());
+    tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut line)).await??;
+    assert_eq!(line, "220 mail.test ESMTP\r\n");
 
-    // Send invalid command
-    println!("Sending invalid command: INVALID");
     write_half.write_all(b"INVALID\r\n").await?;
     write_half.flush().await?;
 
-    // Read error response
     let mut line = String::new();
-    match tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut line)).await {
-        Ok(Ok(n)) if n > 0 => {
-            println!("SMTP response: {}", line.trim());
-
-            // Should get some kind of error (5xx)
-            if line.starts_with("5") || line.contains("error") || line.contains("Error") {
-                println!("✓ SMTP error response received");
-            } else {
-                println!("Note: Response to invalid command: {}", line);
-            }
-        }
-        _ => {
-            println!("Note: No response to invalid command");
-        }
-    }
+    tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut line)).await??;
+    assert_eq!(line, "500 Command not recognized\r\n");
 
     // Wait for the exchange the mocks describe, rather than trusting a fixed
     // sleep to have covered it. Under load the last event routinely lands after

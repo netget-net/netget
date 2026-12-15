@@ -154,3 +154,118 @@ async fn test_pop3_refuses_user_when_llm_fails() -> E2EResult<()> {
     server.stop().await?;
     Ok(())
 }
+
+/// A command the handler answered with nothing usable gets `-ERR`, never silence and never
+/// `+OK`: with no action at all (`USER`), and with an action the executor refused (`PASS`, whose
+/// message would have put a second, forged `+OK` line on the wire). The session goes on.
+/// Before, both wrote nothing and the client waited out its own timeout.
+#[tokio::test]
+async fn test_pop3_answers_err_when_the_handler_says_nothing() -> E2EResult<()> {
+    let prompt = "listen on port {AVAILABLE_PORT} via pop3. Serve a mailbox for alice";
+
+    let config = NetGetConfig::new_no_scripts(prompt).with_mock(|mock| {
+        mock.on_instruction_containing("via pop3")
+            .respond_with_actions(serde_json::json!([
+                {
+                    "type": "open_server",
+                    "port": 0,
+                    "base_stack": "pop3",
+                    "instruction": "Serve a mailbox for alice"
+                }
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("pop3_command")
+            .and_event_data_contains("command", "CONNECTION_ESTABLISHED")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_pop3_greeting", "message": "POP3 ready"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("pop3_command")
+            .and_event_data_contains("command", "USER")
+            .respond_with_actions(serde_json::json!([]))
+            .expect_calls(1)
+            .and()
+            .on_event("pop3_command")
+            .and_event_data_contains("command", "PASS")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_pop3_ok", "message": "in\r\n+OK forged"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("pop3_command")
+            .and_event_data_contains("command", "NOOP")
+            .respond_with_actions(serde_json::json!([{"type": "send_pop3_ok", "message": "ok"}]))
+            .expect_calls(1)
+            .and()
+    });
+
+    let server = start_netget_server(config).await?;
+    let stream = TcpStream::connect(format!("127.0.0.1:{}", server.port)).await?;
+    let (read_half, mut write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+    assert_eq!(read_line(&mut reader).await?, "+OK POP3 ready\r\n");
+    write_half.write_all(b"USER alice\r\n").await?;
+    assert_eq!(
+        read_line(&mut reader).await?,
+        "-ERR netget: no response was produced\r\n"
+    );
+    write_half.write_all(b"PASS secret\r\n").await?;
+    assert_eq!(
+        read_line(&mut reader).await?,
+        "-ERR netget: no response was produced\r\n"
+    );
+    write_half.write_all(b"NOOP\r\n").await?;
+    assert_eq!(read_line(&mut reader).await?, "+OK ok\r\n");
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+/// A greeting the handler answered with nothing: `-ERR`, then the close, since without a
+/// greeting there is no session.
+#[tokio::test]
+async fn test_pop3_answers_err_and_closes_when_the_greeting_is_left_unanswered() -> E2EResult<()> {
+    let prompt = "listen on port {AVAILABLE_PORT} via pop3. Serve a mailbox for alice";
+
+    let config = NetGetConfig::new_no_scripts(prompt).with_mock(|mock| {
+        mock.on_instruction_containing("via pop3")
+            .respond_with_actions(serde_json::json!([
+                {
+                    "type": "open_server",
+                    "port": 0,
+                    "base_stack": "pop3",
+                    "instruction": "Serve a mailbox for alice"
+                }
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("pop3_command")
+            .and_event_data_contains("command", "CONNECTION_ESTABLISHED")
+            .respond_with_actions(serde_json::json!([]))
+            .expect_calls(1)
+            .and()
+    });
+
+    let server = start_netget_server(config).await?;
+    let stream = TcpStream::connect(format!("127.0.0.1:{}", server.port)).await?;
+    let (read_half, _write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+    assert_eq!(
+        read_line(&mut reader).await?,
+        "-ERR netget: no response was produced\r\n"
+    );
+    let mut trailing = String::new();
+    let n = tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut trailing))
+        .await
+        .map_err(|_| "the server did not close after an unanswered greeting")??;
+    assert_eq!(n, 0, "expected EOF, got: {trailing}");
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}

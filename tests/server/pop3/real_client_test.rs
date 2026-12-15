@@ -19,6 +19,7 @@
 //! | `TOP n m` | `top(1, 0)` | - |
 //! | `DELE` / `NOOP` / `RSET` | all three | - |
 //! | `QUIT` | `quit()` | sent |
+//! | POP3S (implicit TLS, `tls_enabled`) | - | `pop3s://`, `--cacert`: `LIST` and `RETR` |
 //!
 //! `APOP`, `AUTH` and `STLS` are not implemented by the server, so `CAPA` does not offer them
 //! and neither client tries them.
@@ -153,7 +154,11 @@ async fn require_curl_pop3() -> E2EResult<String> {
 }
 
 /// One rule per verb, matched on the `answer_with` NetGet attaches, each with its own count.
-fn pop3_rules(mock: MockLlmBuilder, expect: &[(&'static str, usize)]) -> MockLlmBuilder {
+fn pop3_rules(
+    mock: MockLlmBuilder,
+    startup_params: serde_json::Value,
+    expect: &[(&'static str, usize)],
+) -> MockLlmBuilder {
     let count = |verb: &str| {
         expect
             .iter()
@@ -227,7 +232,8 @@ fn pop3_rules(mock: MockLlmBuilder, expect: &[(&'static str, usize)]) -> MockLlm
             "type": "open_server",
             "port": 0,
             "base_stack": "POP3",
-            "instruction": "Serve alice's maildrop of two messages"
+            "instruction": "Serve alice's maildrop of two messages",
+            "startup_params": startup_params
         }]))
         .expect_calls(1)
         .and();
@@ -280,6 +286,7 @@ async fn poplib_completes_a_session_against_the_pop3_server() -> E2EResult<()> {
     .with_mock(|mock| {
         pop3_rules(
             mock,
+            serde_json::json!({}),
             &[
                 ("greeting", 1),
                 ("user", 1),
@@ -366,7 +373,9 @@ async fn poplib_completes_a_session_against_the_pop3_server() -> E2EResult<()> {
     let recorded = crate::helpers::recording_relay::recorded(&streams);
     assert_eq!(recorded.len(), 1, "one POP3 connection crossed the relay");
     crate::helpers::recording_relay::replay(
-        crate::helpers::pcap_oracle::PcapOracle::tcp("pop"),
+        // The NetGet protocol name, which the oracle maps to Wireshark's `pop` dissector on
+        // port 110; `require_named` fails the test if that dissector never read the bytes.
+        crate::helpers::pcap_oracle::PcapOracle::tcp("pop3").require_named("pop"),
         &recorded[0],
     )
     .assert_clean();
@@ -384,13 +393,48 @@ async fn poplib_completes_a_session_against_the_pop3_server() -> E2EResult<()> {
 async fn curl_lists_and_retrieves_from_the_pop3_server() -> E2EResult<()> {
     let curl = require_curl_pop3().await?;
     println!("\n=== E2E: {curl} against the POP3 server ===");
+    curl_session(serde_json::json!({}), "pop3", &[]).await
+}
 
+/// curl over POP3S (implicit TLS, `tls_enabled`), verifying the server's `cert_path`
+/// certificate against `--cacert`: the same listing and retrieval, inside TLS from the first
+/// byte.
+///
+/// LLM calls: 1 startup + 2 × (greeting + USER + PASS + QUIT) + LIST + RETR = **11**.
+#[tokio::test]
+async fn curl_lists_and_retrieves_from_the_pop3s_server() -> E2EResult<()> {
+    let curl = require_curl_pop3().await?;
+    println!("\n=== E2E: {curl} against the POP3S server ===");
+    let certified =
+        rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string(), "localhost".to_string()])?;
+    let dir = tempfile::tempdir()?;
+    let cert = dir.path().join("cert.pem").to_string_lossy().to_string();
+    let key = dir.path().join("key.pem").to_string_lossy().to_string();
+    std::fs::write(&cert, certified.cert.pem())?;
+    std::fs::write(&key, certified.signing_key.serialize_pem())?;
+    curl_session(
+        serde_json::json!({"tls_enabled": true, "cert_path": cert, "key_path": key}),
+        "pop3s",
+        &["--cacert", cert.as_str()],
+    )
+    .await
+}
+
+/// One listing and one retrieval with curl, each its own connection, against a server
+/// started with `startup_params`, at `scheme://`.
+async fn curl_session(
+    startup_params: serde_json::Value,
+    scheme: &'static str,
+    extra: &[&str],
+) -> E2EResult<()> {
+    let extra: Vec<String> = extra.iter().map(|a| a.to_string()).collect();
     let config = NetGetConfig::new_no_scripts(
         "Start a POP3 server on port 0 serving alice's maildrop of two messages.",
     )
-    .with_mock(|mock| {
+    .with_mock(move |mock| {
         pop3_rules(
             mock,
+            startup_params,
             &[
                 ("greeting", 2),
                 ("user", 2),
@@ -411,12 +455,14 @@ async fn curl_lists_and_retrieves_from_the_pop3_server() -> E2EResult<()> {
     let port = server.port;
 
     let curl_pop3 = |path: &'static str| {
-        let url = format!("pop3://alice:secret@127.0.0.1:{port}/{path}");
+        let url = format!("{scheme}://alice:secret@127.0.0.1:{port}/{path}");
+        let extra = extra.clone();
         async move {
             let out = timeout(
                 Duration::from_secs(90),
                 Command::new("curl")
                     .args(["--silent", "--show-error", "--verbose", "--max-time", "60"])
+                    .args(&extra)
                     .arg(&url)
                     .stdin(Stdio::null())
                     .output(),
@@ -434,6 +480,13 @@ async fn curl_lists_and_retrieves_from_the_pop3_server() -> E2EResult<()> {
     };
 
     let (listing, transcript) = curl_pop3("").await?;
+    if scheme == "pop3s" {
+        assert!(
+            transcript.contains("SSL connection using TLS"),
+            "curl did not report a TLS session:\n{transcript}"
+        );
+    }
+    assert!(transcript.contains("+OK NetGet POP3 ready"), "{transcript}");
     assert!(transcript.contains("> CAPA"), "{transcript}");
     assert!(transcript.contains("> USER alice"), "{transcript}");
     assert!(transcript.contains("> LIST"), "{transcript}");

@@ -152,3 +152,196 @@ async fn test_smtp_answers_451_when_command_llm_fails() -> E2EResult<()> {
     server.stop().await?;
     Ok(())
 }
+
+/// The greeting answered with no banner and no refusal: a 421 and a close, as for a backend
+/// failure. The client may not speak before it has read a greeting, so writing nothing left both
+/// ends waiting on each other until the read timeout.
+#[tokio::test]
+async fn test_smtp_answers_421_when_the_greeting_is_left_unanswered() -> E2EResult<()> {
+    let prompt = "listen on port {AVAILABLE_PORT} via smtp. Accept mail for example.com";
+
+    let server_config = NetGetConfig::new_no_scripts(prompt).with_mock(|mock| {
+        mock.on_instruction_containing("via smtp")
+            .respond_with_actions(serde_json::json!([
+                {
+                    "type": "open_server",
+                    "port": 0,
+                    "base_stack": "SMTP",
+                    "instruction": "Accept mail for example.com"
+                }
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "CONNECTION_ESTABLISHED")
+            .respond_with_actions(serde_json::json!([]))
+            .expect_calls(1)
+            .and()
+    });
+
+    let server = start_netget_server(server_config).await?;
+    let stream = TcpStream::connect(format!("127.0.0.1:{}", server.port)).await?;
+    let (read_half, _write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+
+    let greeting = read_line(&mut reader).await?;
+    assert!(
+        greeting.starts_with("421 4.3.0 "),
+        "expected a 421 refusing the session, got: {greeting}"
+    );
+    let mut trailing = String::new();
+    let n = tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut trailing))
+        .await
+        .map_err(|_| "the server did not close the connection after its 421")??;
+    assert_eq!(n, 0, "expected EOF after the 421, got: {trailing}");
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+/// A 354 answers `DATA` and nothing else. Given to `MAIL` it would tell the client to send its
+/// message while the client sends its next command, and switch the session to reading that
+/// command as message text; it is refused with 451 and the session stays in command mode, so
+/// the `RCPT` after it is answered as a command.
+#[tokio::test]
+async fn test_smtp_refuses_a_354_to_anything_but_data() -> E2EResult<()> {
+    let prompt = "listen on port {AVAILABLE_PORT} via smtp. Accept mail for example.com";
+
+    let server_config = NetGetConfig::new_no_scripts(prompt).with_mock(|mock| {
+        mock.on_instruction_containing("via smtp")
+            .respond_with_actions(serde_json::json!([
+                {
+                    "type": "open_server",
+                    "port": 0,
+                    "base_stack": "SMTP",
+                    "instruction": "Accept mail for example.com"
+                }
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "CONNECTION_ESTABLISHED")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_smtp_greeting", "hostname": "mail.example.com", "message": "ESMTP"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "MAIL FROM")
+            .respond_with_actions(serde_json::json!([{"type": "send_smtp_start_data"}]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "RCPT TO")
+            .respond_with_actions(serde_json::json!([{"type": "send_smtp_ok"}]))
+            .expect_calls(1)
+            .and()
+    });
+
+    let server = start_netget_server(server_config).await?;
+    let stream = TcpStream::connect(format!("127.0.0.1:{}", server.port)).await?;
+    let (read_half, mut write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+    assert!(read_line(&mut reader).await?.starts_with("220 "));
+
+    write_half
+        .write_all(b"MAIL FROM:<sender@client.example.com>\r\n")
+        .await?;
+    let reply = read_line(&mut reader).await?;
+    assert!(
+        reply.starts_with("451 "),
+        "a 354 to MAIL must be refused, got: {reply}"
+    );
+
+    write_half
+        .write_all(b"RCPT TO:<alice@example.com>\r\n")
+        .await?;
+    let reply = read_line(&mut reader).await?;
+    assert!(
+        reply.starts_with("250"),
+        "RCPT must be answered as a command, not read as message text: {reply}"
+    );
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+/// A reply field holding a line break, or an error with a success code, is refused by the
+/// executor and answered 451: `"OK\r\n250 forged"` would put a second reply on the wire that the
+/// client reads as the answer to its next command, and `send_smtp_error` with code 250 would be
+/// an acceptance written by the action that exists to refuse.
+#[tokio::test]
+async fn test_smtp_refuses_a_reply_that_would_split_or_accept() -> E2EResult<()> {
+    let prompt = "listen on port {AVAILABLE_PORT} via smtp. Accept mail for example.com";
+
+    let server_config = NetGetConfig::new_no_scripts(prompt).with_mock(|mock| {
+        mock.on_instruction_containing("via smtp")
+            .respond_with_actions(serde_json::json!([
+                {
+                    "type": "open_server",
+                    "port": 0,
+                    "base_stack": "SMTP",
+                    "instruction": "Accept mail for example.com"
+                }
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "CONNECTION_ESTABLISHED")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_smtp_greeting", "hostname": "mail.example.com", "message": "ESMTP"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "MAIL FROM")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_smtp_ok", "message": "OK\r\n250 2.1.5 forged"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "RCPT TO")
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_smtp_error", "code": 250, "message": "accepted after all"}
+            ]))
+            .expect_calls(1)
+            .and()
+            .on_event("smtp_command")
+            .and_event_data_contains("command", "NOOP")
+            .respond_with_actions(serde_json::json!([{"type": "send_smtp_ok"}]))
+            .expect_calls(1)
+            .and()
+    });
+
+    let server = start_netget_server(server_config).await?;
+    let stream = TcpStream::connect(format!("127.0.0.1:{}", server.port)).await?;
+    let (read_half, mut write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+    assert!(read_line(&mut reader).await?.starts_with("220 "));
+
+    write_half
+        .write_all(b"MAIL FROM:<sender@client.example.com>\r\n")
+        .await?;
+    let reply = read_line(&mut reader).await?;
+    assert!(reply.starts_with("451 "), "split reply written: {reply}");
+
+    write_half
+        .write_all(b"RCPT TO:<alice@example.com>\r\n")
+        .await?;
+    let reply = read_line(&mut reader).await?;
+    assert!(reply.starts_with("451 "), "2xx error written: {reply}");
+
+    // In step: the NOOP's own reply comes next, not a forged line left over from MAIL.
+    write_half.write_all(b"NOOP\r\n").await?;
+    assert_eq!(read_line(&mut reader).await?, "250 OK\r\n");
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
