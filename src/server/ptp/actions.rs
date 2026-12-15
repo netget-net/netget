@@ -33,7 +33,7 @@ pub fn grant_action() -> ActionDefinition {
         parameters: vec![parameter(
             "duration",
             "number",
-            "Seconds the grant lasts. Default: what the port asked for; capped at max_grant_secs",
+            "Seconds the grant lasts. Default: what the port asked for; never more than that, nor than max_grant_secs",
             false,
         )],
         example: json!({"type":"ptp_grant_unicast","duration":300}),

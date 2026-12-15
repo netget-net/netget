@@ -295,15 +295,14 @@ async fn the_grant_duration_bound() {
     // After the grant runs out the Announces stop: drain, then wait out a quiet period.
     let started = std::time::Instant::now();
     let mut buf = vec![0u8; 1024];
-    loop {
-        match tokio::time::timeout(Duration::from_secs(2), slave.general.recv_from(&mut buf)).await
-        {
-            Ok(_) => assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "Announces outlived the grant"
-            ),
-            Err(_) => break,
-        }
+    while tokio::time::timeout(Duration::from_secs(2), slave.general.recv_from(&mut buf))
+        .await
+        .is_ok()
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "Announces outlived the grant"
+        );
     }
     assert!(
         started.elapsed() >= Duration::from_secs(3),

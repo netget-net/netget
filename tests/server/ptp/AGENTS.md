@@ -2,10 +2,11 @@
 
 - `wire_test.rs` is a hand-written unicast slave on the server's codec: an event socket and a
   general socket on the next port, as 319/320 pair. Covered: grants for Announce (the
-  grandmaster dataset from the startup parameters), Sync with its Follow_Up (two-step flag,
+  grandmaster dataset from the startup parameters), Sync with its Follow_Up (granted for the
+  30 s asked although the handler offered 60; two-step flag,
   TAI from the system clock) and Delay_Resp (sequence id and requesting port identity
-  echoed); a renewal answered without a decision; cancel acknowledged; a handler denial and
-  model failure as a grant of duration 0; a Delay_Req without a grant dropped; both sides of
+  echoed); a renewal answered without a decision and for no longer than the first grant
+  (60 s although 120 asked); cancel acknowledged; a handler denial and model failure as a grant of duration 0; a Delay_Req without a grant dropped; both sides of
   the rate bound (2^-5 s denied without asking, 2^-4 s granted), of `max_grants` (1 granted,
   the next denied), of `max_grant_secs` (a longer grant capped, its Announces ending with it)
   and of the datagram size (512 read, larger dropped); bad startup parameters refused.

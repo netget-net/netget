@@ -8,13 +8,15 @@ the wire, `mod.rs` the master, `actions.rs` the handler vocabulary.
 
 - **Unicast negotiation** (§16.1): REQUEST_UNICAST_TRANSMISSION for Announce, Sync and
   Delay_Resp is answered with GRANT_UNICAST_TRANSMISSION; a renewal of what was granted (same
-  port identity, message type, period and sender) is re-granted without asking;
+  port identity, message type, period and sender) is re-granted without asking, for no longer
+  than the handler granted the first time;
   CANCEL_UNICAST_TRANSMISSION removes the grant and is acknowledged. Other message types
   (Pdelay, Management) are denied (a grant with duration 0).
 - **Transmission**: every 20 ms the schedule sends what is due — Announce with the
   grandmaster dataset from the startup parameters, and two-step Sync followed by Follow_Up
   carrying the software send time. A Delay_Req from a port with a Delay_Resp grant (and from
-  the same IP address) gets a Delay_Resp with the receive time; without one it is dropped.
+  the same IP address) gets a Delay_Resp with the receive time; without one it is dropped
+  (`decision=fail_closed_no_grant`, INFO).
 - **Time**: the system clock plus `utc_offset` (TAI, `ptpTimescale` set).
 - **Addressing**: a port's general messages go to the address its Signaling came from; its
   event messages to the port number before (319 beside 320). Tests bind such a pair.
@@ -36,7 +38,8 @@ the wire, `mod.rs` the master, `actions.rs` the handler vocabulary.
   0, is denied without asking (`decision=fail_closed_rate`).
 - `max_grants` (default 64, 1-1024) across all ports, counting requests waiting on the
   handler; `MAX_PENDING` (16) waiting at once; over either is a denial
-  (`decision=fail_closed_capacity`). `max_grant_secs` (default 300, 1-3600) caps every grant.
+  (`decision=fail_closed_capacity`). A grant never lasts longer than the port asked for, and
+  `max_grant_secs` (default 300, 1-3600) caps every grant.
 - `MAX_MESSAGE` (512): a larger datagram is dropped (`decision=fail_closed_oversized`);
   `MAX_TLVS` (8) per Signaling message.
 - One connection row per Signaling datagram (connectionless); grants live in the master's own

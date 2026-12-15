@@ -108,6 +108,8 @@ struct Grant {
     /// Where the port's general messages go; its event messages go to the port before.
     general: SocketAddr,
     log_period: i8,
+    /// The duration the handler decided; a renewal is never granted for longer.
+    duration: u32,
     expires: Instant,
     next_due: Instant,
     sequence: u16,
@@ -317,8 +319,9 @@ async fn event_message(s: &Shared, peer: SocketAddr, b: &[u8], received: Timesta
         }
     };
     let Some((general, log_period)) = destination else {
-        Log::new(Some(&s.ctx.status_tx)).debug(format!(
-            "PTP Delay_Req from {peer} ({}) without a Delay_Resp grant dropped",
+        Log::new(Some(&s.ctx.status_tx)).info(format!(
+            "PTP Delay_Req from {peer} ({}) without a Delay_Resp grant dropped \
+             decision=fail_closed_no_grant",
             header.source.clock_text()
         ));
         return;
@@ -451,8 +454,9 @@ async fn general_message(s: &Arc<Shared>, peer: SocketAddr, local: SocketAddr, b
                     m.grants.retain(|_, g| g.expires > now);
                     if let Some(g) = m.grants.get_mut(&key) {
                         if g.log_period == log_period && g.general == peer {
-                            // A renewal of what was granted: no new decision.
-                            let granted = duration.min(s.cfg.max_grant);
+                            // A renewal of what was granted: no new decision, and no longer
+                            // than the handler granted the first time.
+                            let granted = duration.min(g.duration).min(s.cfg.max_grant);
                             g.expires = now + Duration::from_secs(granted as u64);
                             Err(Negotiation::Grant {
                                 kind,
@@ -602,7 +606,11 @@ async fn decide(
         log_decision(ctx, label, "fail_closed_invalid_reply");
         return deny(key.1, log_period);
     };
-    let granted = duration.unwrap_or(requested).min(s.cfg.max_grant);
+    // Never longer than the port asked for, nor than this instance allows.
+    let granted = duration
+        .unwrap_or(requested)
+        .min(requested)
+        .min(s.cfg.max_grant);
     let now = Instant::now();
     {
         let mut m = s.master();
@@ -616,6 +624,7 @@ async fn decide(
             Grant {
                 general: peer,
                 log_period,
+                duration: granted,
                 expires: now + Duration::from_secs(granted as u64),
                 next_due: now,
                 sequence: 0,
