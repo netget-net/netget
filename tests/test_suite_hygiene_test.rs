@@ -175,6 +175,7 @@ const SLEEP_BASELINE: &[(&str, usize)] = &[
     ("tests/server/sip/e2e_test.rs", 1),
     ("tests/server/sip/rtp_interop_test.rs", 1),
     ("tests/server/syslog/e2e_test.rs", 1),
+    ("tests/server/tcp/stream_lifecycle_test.rs", 1), // a reader that starts 1s late, inside the 4s write deadline under test
     ("tests/server/tor_integration/helpers.rs", 1),
     ("tests/server/torrent_integration/helpers.rs", 3),
     ("tests/server/turn/e2e_test.rs", 1),

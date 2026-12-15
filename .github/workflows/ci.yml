@@ -486,7 +486,7 @@ jobs:
             postgresql-client python3-pip redis-tools sipsak smbclient \
             subversion tftp-hpa tor wakeonlan zabbix-sender gearman-tools \
             mosquitto nginx redis-server postgresql mysql-server slapd openssh-server memcached \
-            freeradius
+            freeradius netcat-openbsd ncat
 
       # Reuse the pinned independent peers from protocol-pairs.yml. Their files
       # and runtime paths stay outside the checkout to preserve the precompiled
@@ -651,6 +651,8 @@ jobs:
             | sudo debconf-set-selections
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tshark
           tshark --version | head -1
+          # tcp's and udp's real-client tests capture live on loopback.
+          sudo setcap cap_net_raw,cap_net_admin=eip "$(command -v dumpcap)"
           tshark -G protocols | awk -F'\t' '$3=="zabbix"{f=1} END{if(!f){print "no zabbix dissector in this tshark" > "/dev/stderr"; exit 1}}'
 
       # beanstalkd::real_client_test drives `greenstalk`, a Python beanstalkd client with its
@@ -1130,6 +1132,7 @@ jobs:
             statsd::real_client_test graphite::real_client_test \
             sqs::real_client_test ssh::real_client_test stun::real_client_test \
             svn::real_client_test tftp::real_client_test server::ftp::real_client_test \
+            server::tcp::real_client_test server::udp::real_client_test \
             torrent_tracker::real_client_test vault::real_client_test webdav::real_client_test \
             websocket::e2e_test \
             wol::real_client_test \
@@ -1393,7 +1396,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bind9-dnsutils knot-dnsutils redis-tools redis-server nginx \
-            bind9 bind9-utils ldnsutils protobuf-compiler capnproto
+            bind9 bind9-utils ldnsutils protobuf-compiler capnproto netcat-openbsd ncat
           # Not decoration: these fail the step when a package silently stopped shipping
           # the binary, which is a clearer signal than three test failures later on.
           dig -v
@@ -1412,6 +1415,9 @@ jobs:
           command -v drill ldns-verify-zone dnssec-verify
           redis-cli --version
           redis-server --version
+          # server::tcp::real_client_test and server::udp::real_client_test drive both netcats.
+          command -v nc ncat
+          ncat --version
           # server::redis::resp3_test's second RESP3 client (redis-py, protocol=3).
           python3 -m pip install --user --break-system-packages 'redis==5.2.*'
           python3 -c "import redis; print('redis-py', redis.__version__)"
@@ -1443,6 +1449,9 @@ jobs:
             | sudo debconf-set-selections
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tshark
           tshark --version | head -1
+          # server::tcp::real_client_test and server::udp::real_client_test capture their nc and
+          # ncat sessions live on loopback (tests/helpers/live_capture.rs), and fail without it.
+          sudo setcap cap_net_raw,cap_net_admin=eip "$(command -v dumpcap)"
           # The oracle needs `resp` specifically; see the runs-on comment above. Assert it
           # here so a runner-image change that quietly takes it away says so in one line
           # rather than as three confusing redis test failures.
