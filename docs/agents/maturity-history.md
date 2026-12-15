@@ -24,8 +24,9 @@ Stable on 13 December 2026, and `ftp` and `telnet` (from Experimental) and `ntp`
 `src/server/telnet/AGENTS.md`. On 15 December 2026 `http`, `tcp` and `udp` went Stable, and
 `ipmi` (ipmitool, FreeIPMI), `nts` (`chronyd -Q`), `nat-pmp` (natpmpc; NAT-PMP only, PCP
 unverified), `mpd` (mpc, python-mpd2), `icecast` (ffmpeg, ezstream), `chromecast`
-(pychromecast) and `gpsd` (gpsd-py3, gpsdclient) went Beta; re-derived the same day, 21 Stable,
-66 Beta and 220 Experimental servers.
+(pychromecast), `gpsd` (gpsd-py3, gpsdclient) and `scep` (sscep 0.10.0, micromdm's scepclient
+2.3.0; GetCACaps, GetCACert, PKCSReq, RenewalReq, CertPoll and GetCert) went Beta; re-derived
+the same day, 21 Stable, 67 Beta and 221 Experimental servers.
 
 Contents: Stable (who holds it, the coap fuzz target, the six conditions, what the passes
 found, the two-client Betas, the three demotions) · Beta (the October and November
