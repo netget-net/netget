@@ -28,9 +28,9 @@ Against third-party peers only NetGet's own frames are judged (`assert_netget_cl
 frames are dissected — they are what NetGet decoded — but Wireshark's own defects on them are not
 NetGet's.
 
-**Use tshark 4.6.11 for live captures.** Ubuntu 24.04's 4.2.2 trips its own `recursion_depth <= 100`
+**Use tshark 4.6 for live captures.** Ubuntu 24.04's 4.2.2 trips its own `recursion_depth <= 100`
 assertion in the h225 and h245 dissectors on ordinary messages from both H323Plus and NetGet;
-4.6 dissects the same captures cleanly. Wireshark 5.0.0 reverses the TPKT validity check in its
+4.6.11 dissects the same captures cleanly. Wireshark 5.0.0 and 5.0.1 reverse the TPKT validity check in the
 [Q.931 TCP heuristic](https://github.com/wireshark/wireshark/blob/v5.0.0/epan/dissectors/packet-q931.c#L2860),
 so the capture contains the call but tshark reports no Q.931 frames. Put a working tshark on
 `PATH` for the tests. CI takes tshark from the Wireshark stable PPA.
@@ -43,7 +43,7 @@ The peers are Linux-only in practice (Asterisk's packages; GnuGk and simph323 bu
 sudo apt-get install asterisk asterisk-ooh323 tshark   # tshark >= 4.4 (ppa:wireshark-dev/stable)
 python3 tests/server/h323/install_peers.py /opt/h323    # gnugk + simph323 → /opt/h323/bin
 export PATH=/opt/h323/bin:$PATH
-cargo test --no-default-features --features tcp,h323 --test server -- h323:: --test-threads=4
+./cargo-isolated.sh test --no-default-features --test server -- server::h323:: --test-threads=4
 ```
 
 `codec_test` and `e2e_test` need only tshark and capture rights, and run on macOS too.
