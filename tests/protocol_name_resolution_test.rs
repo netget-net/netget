@@ -120,6 +120,26 @@ fn free_text_parsing_no_longer_finds_tcp_inside_other_words() {
 }
 
 #[test]
+fn explicitly_named_server_protocols_win_over_their_transports() {
+    for (input, expected) in [
+        ("start a JSON-RPC HTTP server", "JSON-RPC"),
+        ("start a jsonrpc HTTP server", "JSON-RPC"),
+        ("start an XML RPC HTTP server", "XML-RPC"),
+        ("start an xmlrpc HTTP server", "XML-RPC"),
+        ("start a Tor Relay over TCP", "Tor Relay"),
+        ("start a tor-relay over TCP", "Tor Relay"),
+        ("start an Apache Thrift RPC server", "Thrift"),
+        ("start an HTTP server that logs on exit", "HTTP"),
+    ] {
+        assert_eq!(
+            registry().parse_from_str(input).as_deref(),
+            Some(expected),
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
 fn exact_names_resolve_canonically_and_aliases_say_so() {
     for input in ["tcp", "TCP", " Tcp "] {
         let (p, how) = registry().resolve_name(input).expect(input);

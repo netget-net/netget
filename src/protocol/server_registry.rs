@@ -1367,16 +1367,11 @@ impl ServerRegistry {
             return Some(stack);
         }
 
-        // Priority 4: Check XML-RPC and JSON-RPC before HTTP (avoid "http" substring in stack names)
-        if let Some(stack) =
-            self.match_protocol_by_any_keyword_with_boundaries(&input_lower, "XmlRPC")
-        {
-            return Some(stack);
-        }
-        if let Some(stack) =
-            self.match_protocol_by_any_keyword_with_boundaries(&input_lower, "JsonRPC")
-        {
-            return Some(stack);
+        // Priority 4: An explicit RPC protocol name wins over the HTTP transport.
+        for name in ["XML-RPC", "JSON-RPC"] {
+            if self.contains_protocol_name(&input_lower, name) {
+                return Some(name.to_string());
+            }
         }
 
         // Priority 5: Check Proxy before HTTP (avoid "http" substring in "http proxy")
@@ -1386,16 +1381,9 @@ impl ServerRegistry {
             return Some(stack);
         }
 
-        // Priority 6: Check Tor protocols before TCP fallback
-        if let Some(stack) =
-            self.match_protocol_by_any_keyword_with_boundaries(&input_lower, "TorDirectory")
-        {
-            return Some(stack);
-        }
-        if let Some(stack) =
-            self.match_protocol_by_any_keyword_with_boundaries(&input_lower, "TorRelay")
-        {
-            return Some(stack);
+        // Priority 6: An explicit Tor Relay name wins over the TCP transport.
+        if self.contains_protocol_name(&input_lower, "Tor Relay") {
+            return Some("Tor Relay".to_string());
         }
 
         // Priority 7: Check WebRTC Signaling before the generic WebSocket protocol.
@@ -1485,6 +1473,22 @@ impl ServerRegistry {
     ///   - "ai" does NOT match "mail" ✗
     fn matches_with_word_boundary(&self, input: &str, keyword: &str) -> bool {
         crate::protocol::name_match::contains_words(input, keyword)
+    }
+
+    /// Match a registered protocol's name and declared spelling variants. Generic
+    /// keywords such as `rpc` participate in the normal specificity ranking.
+    fn contains_protocol_name(&self, input_lower: &str, name: &str) -> bool {
+        let Some(protocol) = self.protocols.get(name) else {
+            return false;
+        };
+        let name_lower = name.to_lowercase();
+        let name_spelling = name_lower.replace([' ', '-', '_'], "");
+        self.matches_with_word_boundary(input_lower, &name_lower)
+            || protocol.keywords().into_iter().any(|keyword| {
+                let keyword = keyword.to_lowercase();
+                keyword.replace([' ', '-', '_'], "") == name_spelling
+                    && self.matches_with_word_boundary(input_lower, &keyword)
+            })
     }
 
     /// Match a specific protocol by checking if input contains ANY of its keywords (with word boundaries)
