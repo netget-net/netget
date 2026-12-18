@@ -1,4 +1,4 @@
-//! Every UDP-serving protocol must declare `.connectionless()` in its metadata.
+//! Audit the idle-sweep policy of every registered server that uses UDP sockets.
 //!
 //! `AppState::cleanup_old_connections` — the 10-second idle sweep ticked by the TUI
 //! and the MCP loop — only reaps connection entries for servers whose
@@ -6,8 +6,7 @@
 //! track one bookkeeping entry per remote address and nothing ever closes them, so
 //! the sweep is the only thing standing between an idle UDP server and an
 //! ever-growing connection map. (The old behaviour — sweeping *every* server — was
-//! the dangerous direction: it evicted live TCP-style connections mid-conversation.
-//! See the root CLAUDE.md, "The 10-second idle sweep".)
+//! the dangerous direction: it evicted live TCP-style connections mid-conversation.)
 //!
 //! A new UDP protocol that forgets the flag therefore leaks idle entries until its
 //! server stops, and nothing at runtime says so. This audit closes that gap the
@@ -18,10 +17,9 @@
 //! file under `src/server/<dir>/` mentions `UdpSocket` (the `tokio::net` one and
 //! the `std::net` one both mean datagram handling; `create_reusable_udp_socket`
 //! from `socket_helpers` is matched too, in case a protocol adopts the helper
-//! without naming the type), the protocol serves datagrams and must declare
-//! `.connectionless()`. Declaring it *without* using `UdpSocket` is fine — `isis`
-//! does, legitimately: raw link-level frames have per-remote entries with exactly
-//! the same nothing-ever-closes-them shape.
+//! without naming the type), the protocol must either declare `.connectionless()`
+//! or justify why it owns its connection lifetimes. The registered Rust type
+//! determines the source directory, including engines shared by several protocols.
 //!
 //! Like every registry-walking audit, this covers only the protocols compiled into
 //! the current feature set; the `registry-audit` CI job runs the audits at
@@ -32,21 +30,9 @@ use std::path::{Path, PathBuf};
 use netget::llm::actions::protocol_trait::Protocol;
 use netget::protocol::server_registry::registry;
 
-/// Protocols that legitimately use a `UdpSocket` while being connection-oriented
-/// (e.g. a UDP *side channel* on an otherwise stream-based server), as registry
-/// names. Empty, and meant to stay that way: when this audit flags a protocol,
-/// the fix is `.connectionless()` on its metadata builder, and an entry lands
-/// here only with a comment justifying why the sweep must NOT reap its entries.
+/// UDP-using protocols whose connection lifetimes are owned by the server.
+/// Each exception explains why the generic idle sweep would be inappropriate.
 const CONNECTIONLESS_EXCEPTIONS: &[&str] = &[
-    // Riding UDP is not the test — "has no connection concept" is, and the root `CLAUDE.md`
-    // records the cost of getting that backwards. Declaring `.connectionless()` on a UDP
-    // protocol that carries a *session* is actively harmful: the 10-second idle sweep evicts
-    // an entry whose peer is mid-exchange, and a peer is idle for the whole of an LLM call.
-    // TFTP had exactly that, and live transfers were reaped out from under themselves.
-    //
-    // Each of these three keeps per-peer state that the next packet is interpreted against,
-    // so each is connection-oriented in every way but the transport.
-
     // A transfer: block N+1 only means anything against block N's ACK, and the whole of it is
     // idle while the model is deciding what the next block contains.
     "TFTP",
@@ -148,91 +134,36 @@ const CONNECTIONLESS_EXCEPTIONS: &[&str] = &[
     // ends. Declaring it connectionless would let the sweep reap a TLS session while the model
     // decides whether to accept it.
     "NTS",
+    // The shared inetd engine tracks TCP connections until the stream handler ends. Its UDP
+    // loop handles each request independently and creates no connection entries.
+    "CHARGEN",
+    "Daytime",
+    "Discard",
+    "Echo",
+    "QOTD",
+    "Time",
+    // TCP carries the tracked encapsulation sessions. The UDP socket answers ListIdentity
+    // directly and leaves no peer entry for the sweep.
+    "EtherNet/IP",
 ];
 
-/// Registry names whose source directory does not follow any of the mechanical
-/// name→dir conventions below. Only protocols that would otherwise go
-/// unmapped; keep it short and let the mechanical candidates do the work.
-fn dir_alias(protocol_name: &str) -> Option<String> {
-    match protocol_name {
-        "USB Mass Storage" => Some("usb/msc".to_string()),
-        "DynamoDB" => Some("dynamo".to_string()),
-        "SAML IdP" => Some("saml_idp".to_string()),
-        "SAML SP" => Some("saml_sp".to_string()),
-        "Fluent Forward" => Some("fluent_forward".to_string()),
-        "NetFlow v9" => Some("netflow_v9".to_string()),
-        "Prometheus Remote Write" => Some("prometheus_remote_write".to_string()),
-        "Ethernet" => Some("datalink".to_string()),
-        "IP" => Some("rawip".to_string()),
-        "NMDC" => Some("dc".to_string()),
-        "H.323 Gatekeeper" => Some("h323".to_string()),
-        "HTTP/2" => Some("http2".to_string()),
-        "HTTP/3" => Some("http3".to_string()),
-        "NVMe/TCP" => Some("nvme_tcp".to_string()),
-        "HTTP Proxy" => Some("proxy".to_string()),
-        "Unix Socket" => Some("socket_file".to_string()),
-        "BitTorrent DHT" => Some("torrent_dht".to_string()),
-        "BitTorrent Peer" => Some("torrent_peer".to_string()),
-        "BitTorrent Tracker" => Some("torrent_tracker".to_string()),
-        "USB Smart Card" => Some("usb/smartcard".to_string()),
-        "AMQP 1.0" => Some("amqp1".to_string()),
-        // "Bluetooth LE[ <Profile>]" lives in `bluetooth_ble[_<profile>]`.
-        name if name.starts_with("Bluetooth LE") => Some(format!(
-            "bluetooth_ble{}",
-            name["Bluetooth LE".len()..]
-                .to_lowercase()
-                .replace(' ', "_")
-        )),
-        _ => None,
+/// Find the deepest enclosing source directory for a registered server type.
+/// For example, `netget::server::inetd::actions::EchoProtocol` lives in `inetd`,
+/// and a USB type in `server::usb::msc::actions` lives in `usb/msc`.
+fn source_dir(server_root: &Path, implementation: &str) -> Option<PathBuf> {
+    let implementation = implementation.split('<').next()?;
+    let (module, _) = implementation
+        .strip_prefix("netget::server::")?
+        .rsplit_once("::")?;
+    let mut dir = server_root.to_path_buf();
+    for segment in module.split("::") {
+        let child = dir.join(segment);
+        if !child.is_dir() {
+            break;
+        }
+        dir = child;
     }
-}
-
-/// Candidate `src/server/<dir>` names for a registry protocol name.
-///
-/// Registry names are display-ish ("Torrent-DHT", "IPSec/IKEv2", "SSH Agent",
-/// "usb-fido2"); directories are lowercase snake_case, with the USB family
-/// nested ("usb/fido2"). Try, in order:
-/// 1. an explicit alias (`dir_alias`)
-/// 2. lowercase with `-`/` ` mapped to `_`   (Torrent-DHT → torrent_dht)
-/// 3. the same with `_` mapped to `/`        (usb_fido2 → usb/fido2)
-/// 4. lowercase with separators removed      (XML-RPC → xmlrpc)
-/// 5. the first `-`/` `-separated token      (Bitcoin P2P → bitcoin)
-/// Anything after a `/` in the name is dropped first (IPSec/IKEv2 → ipsec).
-fn dir_candidates(protocol_name: &str) -> Vec<String> {
-    let mut candidates = Vec::new();
-    if let Some(alias) = dir_alias(protocol_name) {
-        candidates.push(alias);
-    }
-
-    let lower = protocol_name.to_lowercase();
-    let lower = lower.split('/').next().unwrap_or(&lower).to_string();
-
-    let underscored: String = lower
-        .chars()
-        .map(|c| if c == '-' || c == ' ' { '_' } else { c })
-        .collect();
-    candidates.push(underscored.clone());
-    candidates.push(underscored.replace('_', "/"));
-    candidates.push(
-        lower
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect(),
-    );
-    if let Some(first) = lower.split(['-', ' ']).next() {
-        candidates.push(first.to_string());
-    }
-
-    candidates.dedup();
-    candidates
-}
-
-/// The protocol's source directory on disk, if any candidate exists.
-fn source_dir(server_root: &Path, protocol_name: &str) -> Option<PathBuf> {
-    dir_candidates(protocol_name)
-        .into_iter()
-        .map(|candidate| server_root.join(candidate))
-        .find(|path| path.is_dir())
+    (dir != server_root).then_some(dir)
 }
 
 /// Whether any `.rs` file in `dir` (recursively — `radius` and `syslog` touch
@@ -279,18 +210,14 @@ fn every_udp_serving_protocol_declares_connectionless() {
     );
 
     let mut findings: Vec<String> = Vec::new();
-    let mut unmapped: Vec<String> = Vec::new();
     let mut udp_checked = 0usize;
     let mut excepted_seen = 0usize;
 
     let all = registry().all_protocols();
     for (name, protocol) in &all {
-        let Some(dir) = source_dir(&server_root, name) else {
-            // No candidate directory: report it rather than silently skipping,
-            // so a rename that breaks the mapping is visible in the output.
-            unmapped.push(name.clone());
-            continue;
-        };
+        let implementation = protocol.implementation_type_name();
+        let dir = source_dir(&server_root, implementation)
+            .unwrap_or_else(|| panic!("{name} ({implementation}) has no server source directory"));
         if !mentions_udp_socket(&dir) {
             continue;
         }
@@ -318,14 +245,6 @@ fn every_udp_serving_protocol_declares_connectionless() {
         ));
     }
 
-    if !unmapped.is_empty() {
-        eprintln!(
-            "note: {} registered protocol(s) map to no src/server directory and were \
-             not source-checked: {}",
-            unmapped.len(),
-            unmapped.join(", ")
-        );
-    }
     if excepted_seen > 0 {
         eprintln!(
             "note: {} UDP-using protocol(s) are quarantined in CONNECTIONLESS_EXCEPTIONS",
@@ -348,31 +267,27 @@ fn every_udp_serving_protocol_declares_connectionless() {
     );
 }
 
-/// The audit proves nothing if the mapping or the source scan silently breaks:
-/// in a build that compiles the `udp` feature, the plain UDP server must be
-/// found, must read as UDP-serving, and must already carry the flag. If this
-/// fails, fix the audit, not the protocol.
+/// Exercise the source scan with a pure UDP server and the mixed TCP/UDP servers
+/// whose names differ from their source directories.
 #[test]
-fn the_audit_recognises_the_reference_udp_protocol() {
+fn the_audit_recognises_udp_in_pure_and_mixed_transports() {
     let server_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/server");
-
-    let (name, protocol) = registry()
-        .all_protocols()
-        .into_iter()
-        .find(|(name, _)| name == "UDP")
-        .expect("the udp feature registers the UDP protocol");
-
-    let dir = source_dir(&server_root, &name)
-        .expect("the UDP protocol must map to a src/server directory");
-    assert!(
-        mentions_udp_socket(&dir),
-        "src/server/udp must read as UDP-serving — if the socket type moved, update \
-         the audit's markers"
-    );
-    assert!(
-        protocol.metadata().connectionless,
-        "the reference UDP protocol declares .connectionless()"
-    );
+    for (name, expected_dir, connectionless) in [
+        ("UDP", "udp", true),
+        ("CHARGEN", "inetd", false),
+        ("Daytime", "inetd", false),
+        ("Discard", "inetd", false),
+        ("Echo", "inetd", false),
+        ("QOTD", "inetd", false),
+        ("Time", "inetd", false),
+        ("EtherNet/IP", "ethernet_ip", false),
+    ] {
+        let protocol = registry().get(name).expect(name);
+        let dir = source_dir(&server_root, protocol.implementation_type_name()).expect(name);
+        assert_eq!(dir, server_root.join(expected_dir), "{name}");
+        assert!(mentions_udp_socket(&dir), "{name} must read as UDP-serving");
+        assert_eq!(protocol.metadata().connectionless, connectionless, "{name}");
+    }
 }
 
 /// The registry sweep is only as wide as the compiled feature set; make an
