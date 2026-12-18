@@ -163,9 +163,8 @@ async fn a_registered_client_is_admitted_and_its_call_connects_with_fast_start()
         "{frames:#?}"
     );
     let from_ep = support::bodies_from(&frames, endpoint.port);
-    assert_eq!(
-        &from_ep[..3],
-        &[body::CALL_PROCEEDING, body::ALERTING, body::CONNECT],
+    assert!(
+        from_ep.starts_with(&[body::CALL_PROCEEDING, body::ALERTING, body::CONNECT]),
         "{frames:#?}"
     );
     let to_ep: Vec<u32> = frames

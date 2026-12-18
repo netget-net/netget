@@ -28,9 +28,12 @@ Against third-party peers only NetGet's own frames are judged (`assert_netget_cl
 frames are dissected — they are what NetGet decoded — but Wireshark's own defects on them are not
 NetGet's.
 
-**Use tshark 4.4 or newer.** Ubuntu 24.04's 4.2.2 trips its own `recursion_depth <= 100`
+**Use tshark 4.6.11 for live captures.** Ubuntu 24.04's 4.2.2 trips its own `recursion_depth <= 100`
 assertion in the h225 and h245 dissectors on ordinary messages from both H323Plus and NetGet;
-4.6 dissects the same captures cleanly. CI takes tshark from the Wireshark stable PPA.
+4.6 dissects the same captures cleanly. Wireshark 5.0.0 reverses the TPKT validity check in its
+[Q.931 TCP heuristic](https://github.com/wireshark/wireshark/blob/v5.0.0/epan/dissectors/packet-q931.c#L2860),
+so the capture contains the call but tshark reports no Q.931 frames. Put a working tshark on
+`PATH` for the tests. CI takes tshark from the Wireshark stable PPA.
 
 ## Running
 
