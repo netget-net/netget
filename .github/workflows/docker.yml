@@ -6,6 +6,7 @@ name: Docker
 # A tag push (v*) publishes `X.Y.Z` and `latest`; workflow_dispatch publishes the tag given in
 # its `tag` input (default `latest`) from whatever ref it is dispatched against. Pushes to
 # master start nothing, like every other workflow here.
+# A manual dispatch with a release tag packages the published Linux -full binaries.
 #
 # Each architecture builds on a native runner and is pushed by digest; the merge job then
 # writes one manifest list over both digests under every requested tag. That is Docker's
@@ -20,6 +21,9 @@ on:
         description: Image tag to publish (e.g. latest, 0.3.9, edge)
         type: string
         default: latest
+      release:
+        description: Published release tag to package (e.g. v0.3.13)
+        type: string
 
 permissions:
   contents: read
@@ -44,8 +48,12 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       description: ${{ steps.meta.outputs.description }}
       licenses: ${{ steps.meta.outputs.licenses }}
+      revision: ${{ steps.meta.outputs.revision }}
+      release: ${{ steps.meta.outputs.release }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release && format('refs/tags/{0}', inputs.release) || github.sha }}
 
       - name: Resolve image tags and OCI metadata
         id: meta
@@ -55,6 +63,8 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          RELEASE: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # The first `key = "..."` in Cargo.toml is the [package] table's.
@@ -67,7 +77,13 @@ jobs:
             exit 1
           fi
 
-          if [ "$EVENT" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+          if [ -n "$RELEASE" ]; then
+            [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE" == "v$version" ]]
+            gh release view "$RELEASE" --json isDraft,isPrerelease --jq \
+              'select(.isDraft == false and .isPrerelease == false) | "published"' | grep -qx published
+            tags="$version"
+            smoke_tag="$version"
+          elif [ "$EVENT" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
             tag_version="${REF_NAME#v}"
             if [ "$tag_version" != "$version" ]; then
               echo "Tag $REF_NAME does not match Cargo.toml version $version" >&2
@@ -92,6 +108,8 @@ jobs:
             echo "version=$version"
             echo "description=$description"
             echo "licenses=$licenses"
+            echo "revision=$(git rev-parse HEAD)"
+            echo "release=$RELEASE"
           } >> "$GITHUB_OUTPUT"
           echo "Publishing $IMAGE as: $tags (Cargo.toml version $version)"
 
@@ -107,17 +125,44 @@ jobs:
           - arch: amd64
             platform: linux/amd64
             runner: ubuntu-24.04
+            triple: x86_64-unknown-linux-gnu
           - arch: arm64
             platform: linux/arm64
             runner: ubuntu-24.04-arm # native arm64 runner, as in release.yml; never QEMU
+            triple: aarch64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+
+      - name: Verify and extract the Linux release binary
+        if: needs.prepare.outputs.release != ''
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.prepare.outputs.release }}
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          set -euo pipefail
+          archive="netget-$TRIPLE-full.tar.gz"
+          download=$(mktemp -d)
+          trap 'rm -rf "$download"' EXIT
+          gh release download "$RELEASE" --pattern "$archive" --pattern "$archive.sha256" --dir "$download"
+          (cd "$download" && sha256sum "$archive" | cmp - "$archive.sha256")
+          builder="$RUNNER_TEMP/release-builder"
+          mkdir -p "$builder/out"
+          tar -xOzf "$download/$archive" netget > "$builder/out/netget"
+          chmod 0755 "$builder/out/netget"
+          # A named BuildKit context overrides the Dockerfile's builder stage.
+          echo "context=builder=$builder" >> "$GITHUB_OUTPUT"
 
       # The same room the heavy CI and release jobs make: the release build of the monolithic
       # crate needs more than the runner's 16 GB of memory, and a starved runner does not fail,
       # it "loses communication with the server". BuildKit's containers share the host's
       # memory, so swap on the host covers the build inside them.
       - name: Make room for release compilation (swap and disk)
+        if: needs.prepare.outputs.release == ''
         run: |
           sudo swapoff -a || true
           sudo fallocate -l 16G /mnt/netget-swap
@@ -149,6 +194,7 @@ jobs:
           context: .
           file: ./Dockerfile
           platforms: ${{ matrix.platform }}
+          build-contexts: ${{ steps.release.outputs.context }}
           labels: |
             org.opencontainers.image.title=netget
             org.opencontainers.image.description=${{ needs.prepare.outputs.description }}
@@ -156,10 +202,22 @@ jobs:
             org.opencontainers.image.url=https://netget.net
             org.opencontainers.image.licenses=${{ needs.prepare.outputs.licenses }}
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.revision }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+          cache-from: type=gha,scope=${{ matrix.arch }}${{ needs.prepare.outputs.release != '' && '-release' || '' }}
+          cache-to: type=gha,scope=${{ matrix.arch }}${{ needs.prepare.outputs.release != '' && '-release' || '' }},mode=max
+
+      - name: Smoke test the packaged binary by digest
+        if: needs.prepare.outputs.release != ''
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          out=$(docker run --rm --platform "$PLATFORM" "$IMAGE@$DIGEST" --version)
+          echo "$out"
+          [[ "$out" == "netget-tool $VERSION" ]]
 
       - name: Export digest
         env:
@@ -203,6 +261,9 @@ jobs:
           DESCRIPTION: ${{ needs.prepare.outputs.description }}
           LICENSES: ${{ needs.prepare.outputs.licenses }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          RELEASE: ${{ needs.prepare.outputs.release }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           count=$(find . -maxdepth 1 -type f | wc -l)
@@ -213,6 +274,9 @@ jobs:
           fi
           args=()
           for t in $TAGS; do args+=(-t "$IMAGE:$t"); done
+          if [ -n "$RELEASE" ] && [ "$(gh release view --json tagName --jq .tagName)" = "$RELEASE" ]; then
+            args+=(-t "$IMAGE:latest")
+          fi
           sources=()
           for d in *; do sources+=("$IMAGE@sha256:$d"); done
           docker buildx imagetools create \
