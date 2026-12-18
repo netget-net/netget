@@ -44,7 +44,7 @@
 //! level to check it at.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features isis --test client -- isis::capture_stop --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --features libpcap --test client -- isis::capture_stop --test-threads=100
 
 #![cfg(all(unix, feature = "libpcap"))]
 
@@ -72,10 +72,10 @@ async fn new_state() -> AppState {
 
 async fn new_isis_client(state: &AppState) -> ClientId {
     let (tx, _rx) = mpsc::unbounded_channel();
-    // For the IS-IS client, `remote_addr` is the interface to capture on.
     ClientForm {
         protocol: "isis".to_string(),
         remote_addr: Some(MISSING_INTERFACE.to_string()),
+        startup_params: Some(serde_json::json!({"interface": MISSING_INTERFACE})),
         instruction: Some("test client".to_string()),
         ..Default::default()
     }

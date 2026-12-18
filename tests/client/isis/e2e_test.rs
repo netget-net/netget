@@ -34,7 +34,8 @@ async fn test_isis_client_startup() -> E2EResult<()> {
             .respond_with_actions(serde_json::json!([
                 {
                     "type": "open_client",
-                    "remote_addr": "lo0",  // For ISIS, this is the interface name
+                    "remote_addr": "lo0",
+                    "startup_params": {"interface": "lo0"},
                     "protocol": "IS-IS",
                     "instruction": "Capture IS-IS PDUs and analyze topology"
                 }
@@ -89,6 +90,7 @@ async fn test_isis_client_capture_hello() -> E2EResult<()> {
                 {
                     "type": "open_client",
                     "remote_addr": "veth1",
+                    "startup_params": {"interface": "veth1"},
                     "protocol": "IS-IS",
                     "instruction": "Analyze IS-IS Hello PDUs"
                 }
@@ -184,6 +186,7 @@ async fn test_isis_client_server_interaction() -> E2EResult<()> {
                 {
                     "type": "open_client",
                     "remote_addr": "veth1",
+                    "startup_params": {"interface": "veth1"},
                     "protocol": "IS-IS",
                     "instruction": "Analyze IS-IS topology"
                 }
@@ -248,6 +251,7 @@ async fn test_isis_client_multiple_pdu_types() -> E2EResult<()> {
                 {
                     "type": "open_client",
                     "remote_addr": "veth1",
+                    "startup_params": {"interface": "veth1"},
                     "protocol": "IS-IS",
                     "instruction": "Analyze all IS-IS PDU types"
                 }

@@ -20,7 +20,7 @@
 //! still points the client at an interface that does not exist so no capture is attempted.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features isis --test client -- isis::command_channel --test-threads=100
+//!   ./cargo-isolated.sh test --no-default-features --features libpcap --test client -- isis::command_channel --test-threads=100
 
 #![cfg(all(unix, feature = "libpcap"))]
 
@@ -79,10 +79,10 @@ async fn injected_isis_actions_are_executed_and_reported_honestly() {
     let state = new_state().await;
     let (tx, _rx) = mpsc::unbounded_channel();
 
-    // For the IS-IS client, `remote_addr` is the interface to capture on.
     let client_id = ClientForm {
         protocol: "isis".to_string(),
         remote_addr: Some(MISSING_INTERFACE.to_string()),
+        startup_params: Some(serde_json::json!({"interface": MISSING_INTERFACE})),
         instruction: Some("test client".to_string()),
         ..Default::default()
     }
