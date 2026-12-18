@@ -7534,13 +7534,19 @@ jobs:
 
   p2p-news:
     if: inputs.only == '' || inputs.only == 'p2p-news'
+    name: p2p-news (${{ matrix.check }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # Each test target links the full library. Give each target and the all-target
+    # lint its own runner so their build artifacts do not accumulate on one disk.
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [server, client, ratchets, lint]
     env:
-      CARGO_BUILD_JOBS: '2'
+      CARGO_BUILD_JOBS: '1'
     steps:
       - uses: actions/checkout@v4
-      # The final all-target lint check has the same memory needs as core CI.
       - name: Make room for peer release validation
         run: |
           sudo swapoff -a || true
@@ -7553,27 +7559,54 @@ jobs:
           df -h / /mnt
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v5
+        if: matrix.check == 'server' || matrix.check == 'client'
         with:
           python-version: '3.10'
       - uses: Swatinem/rust-cache@v2
         with:
-          key: protocol-pairs-p2p-news
+          key: protocol-pairs-p2p-news-${{ matrix.check }}
       - name: Install independent peer build prerequisites
+        if: matrix.check == 'server' || matrix.check == 'client'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake pkg-config libssl-dev libsqlite3-dev libglib2.0-dev libgnutls28-dev libncurses-dev libbz2-dev zlib1g-dev libxml2-dev bison
       - name: Build pinned independent peers
+        if: matrix.check == 'server' || matrix.check == 'client'
+        shell: bash
         run: |
           NETGET_PEER_BOOTSTRAP_PYTHON=python tests/peers/bootstrap-p2p.sh "$RUNNER_TEMP/p2p-peers" | tee "$RUNNER_TEMP/p2p-bootstrap.log"
           sed -n 's/^export \([^=]*\)=\(.*\)$/\1=\2/p' "$RUNNER_TEMP/p2p-bootstrap.log" >> "$GITHUB_ENV"
-      - name: Verify role pairs, metadata, site and action catalogs
+      - name: Report resources before verification
+        run: |
+          free -h
+          df -h / /mnt
+      - name: Verify independent peer exchanges
+        if: matrix.check == 'server' || matrix.check == 'client'
+        shell: bash
+        env:
+          TEST_TARGET: ${{ matrix.check }}
         run: |
           # Match protocol module boundaries: bare `adc` also selects radclient and
           # broadcasts tests, whose independent peers are installed by other jobs.
-          cargo test --locked --no-default-features --test server --test client -- \
-            ::adc:: ::adc_peer:: ::dc_peer:: ::soulseek:: ::soulseek_peer:: ::gnutella:: ::nntp:: --test-threads=8
-          cargo test --locked --no-default-features --test ratchets -- site_protocol_list_test:: protocol_startup_examples_test:: dual_protocol_test:: event_action_declarations_test:: protocol_name_resolution_test:: advertised_actions_test:: rustls_provider_gate_test::
-          cargo clippy --locked --no-default-features --all-targets -- -D clippy::correctness -D clippy::suspicious -D unused_must_use
+          cargo test --locked --no-default-features --test "$TEST_TARGET" -- \
+            ::adc:: ::adc_peer:: ::dc_peer:: ::soulseek:: ::soulseek_peer:: ::gnutella:: ::nntp:: \
+            --test-threads=8 2>&1 | tee "$RUNNER_TEMP/p2p-news-tests.log"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/p2p-news-tests.log"
+      - name: Verify metadata, site and action catalogs
+        if: matrix.check == 'ratchets'
+        run: |
+          cargo test --locked --no-default-features --test ratchets -- \
+            site_protocol_list_test:: protocol_startup_examples_test:: dual_protocol_test:: \
+            event_action_declarations_test:: protocol_name_resolution_test:: \
+            advertised_actions_test:: rustls_provider_gate_test::
+      - name: Verify all-target lint
+        if: matrix.check == 'lint'
+        run: cargo clippy --locked --no-default-features --all-targets -- -D clippy::correctness -D clippy::suspicious -D unused_must_use
+      - name: Report resources after verification
+        if: always()
+        run: |
+          free -h
+          df -h / /mnt
 
   guacamole:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'guacamole')
