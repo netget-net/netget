@@ -30,7 +30,7 @@ mod usb_msc_llm_failure {
     const LLM_FAILURE_LOG: &str = "LLM call failed for USB MSC connection";
     /// Emitted *after* the medium has been withdrawn, so waiting on it removes the race between
     /// the log line and the ejection.
-    const EJECTED_LOG: &str = "ejected the medium after the attach handler failed";
+    const EJECTED_LOG: &str = "reports NOT READY / MEDIUM NOT PRESENT";
 
     /// SCSI sense: NOT READY / MEDIUM NOT PRESENT.
     const SENSE_NOT_READY: u8 = 0x02;
