@@ -17,12 +17,10 @@ lives), **Open** (genuinely outstanding), **Archive**.
 Do not trust a count in this file over the tree; derive it. This document once listed 48 open
 items when fifteen were already fixed and seventeen were findings rather than work.
 
-### State
+### Historical baseline — August 2026
 
-`DevelopmentState::Incomplete` is down from twelve to **zero**. The last one,
-`bluetooth_ble_beacon`, was a platform limit rather than unfinished work, and was closed by
-implementing the BlueZ path and making the macOS refusal explicit — see the maturity section of
-`CLAUDE.md`. `Stable` is also **zero** now (`wireguard` demoted — see item 10).
+This baseline records the state of the tree during the 2026 audit. Use the registry and
+`DevelopmentState` declarations for current coverage and maturity ratings.
 
 A large protocol-and-features wave landed August 2026 on top of that: **21 new server protocols**
 (named_pipe, pty, stdio, rtp, rtsp, hls + real SIP RTP, snowflake, db2, yarn, spark, reverse_shell,
@@ -92,28 +90,17 @@ fixes whose end-to-end validation still needs hardware — see item 2 below.
 
 ### Still open
 
-Re-derived from source on 26 September 2026, and again on 31 October 2026. Seven items in
-"Open — actionable" below were already fixed and are now marked so in their headings (7, 9, 16,
-32, 39, 42, 50). Items 20b (startup ignores the dependency system) and 78 (connect events only
-with `send_first`) are fixed and live in the [Fixed](#fixed) table, not here.
-
-1. **`bluetooth_ble_beacon` on real Linux hardware.** *(Implemented, unverified.)* The BlueZ
-   path has never been compiled or run on Linux; first use is bring-up via the `#[ignore]`d test
-   in `tests/server/bluetooth_ble_beacon/e2e_test.rs` and `btmon`.
-2. **Real-hardware validation of the BLE and WireGuard fixes.** Neither has been driven end to
-   end: BLE needs an adapter, WireGuard needs root and a backend. WireGuard is `Experimental`.
-3. **`pgwire` malformed-query panic (item 77)** — upstream; kills one connection task only.
-4. **`AppState` is one `RwLock` over everything (item 23)** — a throughput ceiling.
-5. **Linux `-full` release archives with libpcap, Bluetooth and PC/SC (item 54)** — added
-   beside the unchanged plain ones and documented; nothing has run them yet. Confirm on the
-   next tagged release.
-
-6. **Logging long tail — closed.** Dual logging goes through the `Log` facade
-    (`src/logging/emit.rs`, `Log::to(&status_tx).info(…)`) everywhere in `src/`, the
-    `console_*` macros included, and `tests/hand_rolled_dual_logging_ratchet_test.rs` allows no
-    hand-rolled `[LEVEL]` send except the status-only sites its `NOT_DUAL_LOGGING` list names.
-
-7. **RTP failed the startup smoke test once in CI, and passes otherwise (item 82).** See below.
+- **Real Linux Bluetooth hardware.** The v0.3.13 Linux `-full` build includes the BlueZ
+  path. The beacon suite still marks its end-to-end tests as requiring a running `bluetoothd`
+  and a physical adapter. See `tests/server/bluetooth_ble_beacon/e2e_test.rs`.
+- **Other privileged or hardware-backed coverage.** The IS-IS virtual Ethernet and capture
+  cases remain ignored in the local suite. WireGuard end-to-end evidence still needs a
+  privileged environment and a backend. See `tests/client/isis/e2e_test.rs` and
+  `src/server/wireguard/AGENTS.md`.
+- **Shared state and queue limits.** See [item 23](#23-architectural-ceilings-measured)
+  for the AppState measurements and the remaining channel bounds.
+- **RTP startup smoke failure.** [Item 82](#82-rtp-read-as-not-listening-then-its-port-as-leaked-in-one-registry-audit-run-verified-once-not-reproduced)
+  records the single failure and the diagnostics available if it recurs.
 
 ### Patterns worth auditing for
 
@@ -175,6 +162,10 @@ Delete an entry once its context is no longer useful.
 | Item | Commit | What landed |
 |---|---|---|
 | 7 — unknown action names silent | (earlier) | `validate_static_action_names` rejects a bogus action at startup |
+| 16 — backend circuit breaker | `src/llm/circuit_breaker.rs` | Consecutive transport failures trigger a fast failure while the breaker is open |
+| 42 — QUIC and HTTP/3 shared a server name | `src/server/quic/`, `src/server/http3/` | The two servers have separate implementations and registry entries |
+| 54 — Linux system-library protocols missing from archives | v0.3.13 | Both Linux `-full` builds passed their runtime library checks and the resulting binaries ran in both Docker architectures |
+| 77 — PostgreSQL malformed-query panic | pgwire 0.42.3 and `src/server/postgresql/guard.rs` | The pinned dependency uses checked decoding, and NetGet's frontend screen answers rejected messages with `FATAL 08P01` |
 | 9 — MCP scheduled-task leak | `82034d3d` | `remove_server()` owns teardown; MCP-surface coverage added so a rewrite cannot silently drop it |
 | 29/50 — dead documentation gate | W18 (November 2026) | `REQUIRE_DOCS_FOR_OPEN_ACTIONS`, both branches it guarded, `ActionExecutionError::DocumentationRequired`, the gated prompt variant and its snapshot, and the mock harness's replay of the retry are deleted. `open_server` / `open_client` are always offered to the operator prompt; the rendered production prompt is byte-identical |
 | 35 — `easy` layer | W18 (November 2026) | Deleted: `src/easy/`, its registry, trait, startup path, AppState instance maps, `prompts/easy_request/`, the `action_helper` hook that ran before deterministic handlers, `--simple` / `--simple-list`, and its tests. It served one protocol (HTTP), had no port or instruction flags, and nothing in scripts, tests, docs or the site invoked it. A saved session that still names an easy wrapper is refused; `"easy": []` still parses |
@@ -301,81 +292,6 @@ tests had been passing straight through.
 Everything below is genuinely outstanding. Items verified fixed have moved to the Fixed
 table, and historical findings to the Archive.
 
-### 7. Unknown action names fail silently at runtime **[fixed — re-verified 26 Sep 2026]**
-
-> Fixed: static handler action names are validated at parse time (`validate_static_action_names`, `src/events/handler.rs`). The text below is the original finding.
-A static `event_handler` naming a nonexistent action is accepted at startup and does nothing
-when the event fires: the peer gets no response, no error reaches the MCP caller, and
-`list_access_logs` records the action name as though it executed.
-
-Fix: validate handler action names against the protocol's action catalog at parse time in
-`EventHandler::parse_event_handlers` (`src/events/handler.rs:1682`), and record execution
-failures in the access log.
-
-### 9. Scheduled tasks leak when servers stop via MCP **[fixed — re-verified 26 Sep 2026]**
-
-> Fixed: teardown moved inside `AppState::remove_server`, pinned by `tests/mcp_stop_cleanup_test.rs`. The text below is the original finding.
-`src/mcp_stdio/tools.rs:415,718` call `remove_server()` without `cleanup_server_tasks()`,
-unlike the TUI paths (`src/cli/rolling_tui.rs:2421,2466`). Orphaned server- and
-connection-scoped tasks keep firing every tick, each producing a failed LLM prompt. There is
-also no reaper under `--mcp` (`cleanup_old_servers` is only wired into the TUI loop), so
-LLM-initiated `CloseServer` leaves entries in `AppState` forever.
-
-### 16. No circuit breaker on the LLM backend **[fixed — re-verified 26 Sep 2026]**
-
-> Fixed: `src/llm/circuit_breaker.rs` fails fast after consecutive transport failures. The text below is the original finding.
-`is_available()` exists (`src/llm/ollama_client.rs:1315`) but nothing calls it. With Ollama
-down, every request independently waits the full 120s timeout, and with `max_concurrent: 1`
-(`src/llm/rate_limiter.rs`) N connections serialize into N×120s.
-
-Two corrections to the version of this item that stood here before. First, those N connections
-did **not** queue: `RequestSource::Network` used `try_acquire_owned()` and bailed on contention,
-so at the shipped default of `max_concurrent: 1` every request overlapping an in-flight LLM call
-was *discarded* — two simultaneous `curl`s were enough, and the flag's own help text promised
-"sequential processing". That is fixed: network requests now wait for a permit, bounded by
-`--llm-queue-timeout` (default 120s, one backend request timeout) and `--llm-max-queued`
-(default 128), and both bounds fail with a typed `RateLimitError` rather than silence.
-
-Second, "on failure most protocols reset to Idle and write nothing" was right in general but
-wrong about the two protocols it cited. HTTP always answered (500, now 503 + `Retry-After` when
-the error is an overload) and TCP now half-closes the connection so the peer reads EOF instead
-of blocking. The pattern survives in 70 of the 79 server `mod.rs` files with a recognisable
-LLM-error branch — see the systemic-issues list in CLAUDE.md.
-
-What remains of this item is the circuit breaker proper: nothing calls `is_available()`, so a
-backend that is down is rediscovered by every request paying the full timeout.
-
-### 20b. Startup still does not consult the dependency system **[fixed — 26 Sep 2026]**
-
-> Fixed: `dependencies::startup_blocker` gates `start_server_from_action`, `start_server_by_id`,
-> `start_client_from_action` and `start_client_by_id`. `353a03fd` had gated only
-> `start_server_by_id`, which MCP, the model's `open_server` and `--load` never call. The probe
-> is now tri-state (`DependencyStatus::{Available, Missing, Unknown}`): only `Missing` refuses,
-> `Unknown` (e.g. no `PATH` to search) is logged and let through, and `is_available` — what the
-> TUI list and the model's list read — is "not definitively missing", so an unsure probe hides
-> nothing either. `Protocol::startup_dependencies(startup_params)` lets a dependency apply to
-> some configurations only: gRPC drops `protoc` for a pre-compiled descriptor set, which it
-> decodes without running it. A refusal registers nothing and names the dependency and its
-> install hint. `tests/startup_dependency_gate_test.rs`; each branch was verified by removing
-> it. The text below is the original finding.
-
-Item 20 is fixed (see the Fixed table): `Protocol::get_dependencies()` now derives from
-`metadata().privilege_requirement`, so all 116 protocols report correct data and
-`get_excluded_protocols()` is live in the TUI footer and the event handler.
-
-What remains is the *startup* half. Neither `start_server_by_id` nor `start_server_from_action`
-calls `is_protocol_available()` before `spawn()`. `server_startup.rs` does gate on
-`PrivilegeRequirement::is_met_by()`, so a privilege-derived dependency is in practice enforced
-there — but a protocol that *overrides* `get_dependencies()` to add a `SystemLibrary` or
-`ToolInPath` has no such gate, and would be excluded from the TUI list while a direct
-`start_server` still attempts it and fails with whatever raw error the underlying library
-produces. One call in the startup path closes that gap.
-
-Note the two mechanisms differ in force on purpose: `privilege_requirement` refuses startup,
-dependencies inform. Do not turn the informational one into a second hard gate without deciding
-what happens to a protocol whose dependency probe is merely unsure — `DeviceAccess` derives no
-dependency for exactly that reason.
-
 ### 23. Architectural ceilings **[measured]**
 
 - **The `AppState` lock.** `tests/app_state_contention_test.rs` (ignored; `--ignored
@@ -395,9 +311,28 @@ dependency for exactly that reason.
   interleaved with the baseline binary under a machine load average of 120–245 (other builds),
   so absolute numbers are depressed and the no-reader cells are within noise; the reader cells
   are not: one connection beside a back-to-back dashboard 188–231 → 406–542 req/s, beside four
-  MCP pollers 138–146 → 215–342 req/s with p50 4.5 ms → 1.2 ms. Open: re-measure the no-reader
-  ceiling on a quiet machine; the remaining write (history) could move to a per-connection lock
-  if a protocol with history on ever needs more.
+  MCP pollers 138–146 → 215–342 req/s with p50 4.5 ms → 1.2 ms.
+
+  **18 December 2026, `a7bed3f2f`.** Two runs of the existing TCP loopback benchmark on
+  Apple Silicon macOS, debug build with debug info disabled, eight Tokio workers and
+  40 history entries per connection. Each cell ran for three seconds. The repeat ran
+  without another Cargo or rustc process visible, though the host load average was elevated.
+  Ranges below are the results of those two runs, in requests per second.
+
+  | Connections | No readers | Dashboard, 100 ms interval | Dashboard, continuous | Four continuous MCP pollers |
+  |---:|---:|---:|---:|---:|
+  | 1 | 3,573–3,584 | 3,559–3,653 | 3,379–3,425 | 2,847–2,923 |
+  | 16 | 5,259–5,361 | 4,799–5,626 | 5,998–6,623 | 2,054–2,379 |
+  | 64 | 10,895–11,896 | 11,491–11,826 | 11,146–11,724 | 2,611–2,669 |
+  | 256 | 10,800–12,836 | 11,890–11,973 | 12,168–12,577 | 4,211–4,368 |
+
+  At 64 connections, p99 rose from 11.4–12.0 ms with no readers to 36.2–37.9 ms with
+  four MCP pollers. At 256 connections the dashboard configured for a 100 ms interval
+  completed about one snapshot per second. Request throughput with dashboard reads was
+  broadly similar to the no-reader runs. Keep the current lock layout. The benchmark
+  captures the cost of the whole workload, including copying and processing snapshots and
+  access logs. Attribute the polling slowdown to specific call sites by measuring lock
+  wait, lock hold and snapshot work before choosing a refactor.
 - **Channels.** 60 tokio `unbounded_channel` sites (plus three `std::sync::mpsc::channel`),
   classified 1 November 2026 by who sends and whether the consumer can stall: 26 are
   operator-paced, startup-only or have their receiver dropped (MCP `start_server`'s status
@@ -421,88 +356,6 @@ dependency for exactly that reason.
 
 > The MCP `start_server` tool description actively steers callers toward `event_handlers` with
 > script handlers over the LLM path. This code is therefore on the hot path, not a corner case.
-
-### 29. `REQUIRE_DOCS_FOR_OPEN_ACTIONS` is dead configuration **[fixed — W18, November 2026]**
-
-> Fixed: the constant, both gated branches and the state only they read are deleted. The text below is the original finding.
-
-`src/events/handler.rs:20` is a hardcoded `const … = false`, so the "model must read the docs
-before it may open a server" gate never engages, while `is_server_docs_read()` /
-`is_client_docs_read()` state is still tracked to feed it. Either make it a real runtime
-setting or remove it and the state it depends on.
-
----
-
-
-### 32. Validator accepts a superset of what the prompt advertises **[fixed — re-verified 26 Sep 2026]**
-
-> Fixed: the user-input path narrows to `advertised_user_input_actions` before validating. The text below is the original finding.
-Items 4 and the scheduled-task fix closed two cases where the advertised and validated action
-lists diverged outright. A milder version remains: several call sites pass the *unfiltered*
-list to the validator while the prompt builder applies `filter_actions_by_scripting_mode` to
-what it renders, so e.g. `update_script` is accepted with scripting Off. Permissive rather
-than broken, but it is the same drift. Clearest at `src/events/handler.rs:611-637` and
-`src/llm/action_helper.rs:143-167`.
-
-### 35. The `easy` layer is a parallel subsystem serving one protocol **[fixed — W18, November 2026]**
-
-> Fixed: deleted, with `--simple` / `--simple-list`. The text below is the original finding.
-
-`src/easy/` contains exactly one protocol (HTTP, 378 LOC) but carries its own trait, registry
-(`src/protocol/easy_registry.rs`), startup path (`src/cli/easy_startup.rs`), prompt templates
-(`prompts/easy_request/`), and snapshot tests. In `src/llm/action_helper.rs:361-394` it is
-checked *before* `try_execute_event_handler` and returns early, so for an easy-managed server
-the deterministic script/static path would be bypassed in favour of an LLM call. Not currently
-reachable — `easy_startup.rs` accepts no `event_handlers` — but the ordering inverts the
-project's stated preference and is a trap if easy servers ever gain handler support.
-
-### 39. `open_server`'s documentation gate makes mocked tests fragile **[fixed — re-verified 26 Sep 2026]**
-
-> Fixed: the documentation gate is behind `REQUIRE_DOCS_FOR_OPEN_ACTIONS`, which is `false`. The text below is the original finding.
-`src/events/handler.rs:844` forces a `DocumentationRequired` retry on first use of
-`open_server`. Mock configurations that don't answer that retry never start their server, which
-is why all 4 `tests/server/dns/test.rs` tests and 7 in `tests/examples/` fail at HEAD while
-DoT/DoH/mDNS survive. Either the gate should be off by default (compare
-`REQUIRE_DOCS_FOR_OPEN_ACTIONS` at `:20`, which is a hardcoded `false` — see item 29) or the
-mock helper should answer it centrally so every protocol's tests don't have to.
-
-### 42. `http3` is the QUIC transport, not HTTP/3 **[fixed — re-verified 26 Sep 2026]**
-
-> Fixed: the server protocol is `quic` (`src/server/quic/`); the real HTTP/3 client keeps `http3`. The text below is the original finding.
-Correction to the original item: I wrote that `h3`/`h3-quinn` could be dropped because only the
-client uses them. **They cannot.** `http3` is a single feature gate over both halves, and
-`src/client/http3/mod.rs:175-176` is built on those crates. There is no `Cargo.toml` dependency
-saving here, and anyone attempting the rename for that reason should stop — the dependency
-survives it.
-
-The reviewed recommendation is **rename the protocol to `quic`, and do not implement RFC 9114
-here**, on these grounds: what runs today is coherent and tested (multiplexed bidirectional QUIC
-streams under TLS 1.3 with the model owning every byte), and nothing else in NetGet offers a raw
-QUIC stream — converting deletes that and buys a third request/response HTTP server duplicating
-HTTP/2's surface. `h3` is also pre-1.0 with a server API that has moved repeatedly. And it would
-be a rewrite of `handle_stream_with_actions` plus a new event/action pair, breaking every prompt
-written against `http3_stream_opened`/`send_http3_data` — not a patch.
-
-Landed already: `keywords()` leads with `quic`, so a model asking for a QUIC server resolves to
-the protocol that is one. **Not landed, needs a decision** — the rename touches `Cargo.toml`,
-both registries, `cli/server_startup.rs`, `src/server/mod.rs`, the directory itself and
-`tests/server/http3/`, plus a call on whether the real HTTP/3 *client* keeps the `http3` name.
-The full table is in `src/server/http3/CLAUDE.md`.
-
-If HTTP/3 is wanted later, add it *beside* `quic`, modelled on `http2/h2_server.rs` — the `h3`
-server API mirrors `h2`'s — and reusing `http_common`.
-
-### 47. Several tests pass while the protocol is broken **[verified]**
-
-`tests/server/ntp/test.rs:63-96` catches the rsntp client's failure, prints a note and asserts
-nothing — so it passed for the entire life of the origin-timestamp bug, while every real NTP
-client rejected the server's replies. `tests/server/dot/e2e_test.rs` has the same shape for
-transaction ids (item 40).
-
-This is the same lesson as item 38 stated twice: a mocked test that only checks our own
-plumbing cannot substantiate a **Beta** rating, which this project defines as "works with real
-clients". Suggested rule: no protocol may be rated Beta without at least one test that fails
-when a real off-the-shelf client would reject the output — and that test must assert, not log.
 
 ### 48. Library panics reachable from the wire need auditing per dependency **[partly fixed — 31 Oct 2026]**
 
@@ -591,6 +444,186 @@ The DNS overflow is not visible to its fuzz target — libFuzzer's 8 MiB main th
 optimised frames hold the longest possible chain — so its regression is the wire test against
 the debug server.
 
+### 82. RTP read as "not listening", then its port as leaked, in one registry-audit run **[verified once, not reproduced]**
+
+In `registry-audit` run 36267858809 (26 September 2026, `--all-features`, Ubuntu 22.04),
+`tests/protocol_startup_smoke_test.rs` reported `RTP ... LIED` with `PORT LEAK after stop
+(127.0.0.1:52926)`. Both halves together say RTP's socket was **not** on its recorded address
+while the server read `Running`, and that something else held that address after the stop. The
+next run of the same job passed (`LISTENING-udp`), and `--features rtp,tcp` passes locally every
+time.
+
+What is known: the smoke test passes an explicit port 0, so the default-port resolver is not
+involved; `spawn_with_llm_actions` records the address its own `UdpSocket` returned; the accept
+loop only logs a `recv_from` error and continues. The binary's second test, the client
+connect-refusal smoke, runs concurrently in the same process and binds ephemeral UDP sockets,
+which would explain the address being taken after RTP's socket went away, but not why the socket
+went away first. **Do not label this flaky.** The smoke test now prints the last 40 status
+messages of any server it calls a liar or finds leaking, so the next occurrence carries RTP's own
+account of its socket; read that before theorising further.
+
+## Archive — fixed items and recorded findings
+
+Kept because the reasoning is worth finding again, not because anything is pending here.
+Each fixed item has a row in the Fixed table above.
+
+### 7. Unknown action names fail silently at runtime **[fixed — re-verified 26 Sep 2026]**
+
+> Fixed: static handler action names are validated at parse time (`validate_static_action_names`, `src/events/handler.rs`). The text below is the original finding.
+A static `event_handler` naming a nonexistent action is accepted at startup and does nothing
+when the event fires: the peer gets no response, no error reaches the MCP caller, and
+`list_access_logs` records the action name as though it executed.
+
+Fix: validate handler action names against the protocol's action catalog at parse time in
+`EventHandler::parse_event_handlers` (`src/events/handler.rs:1682`), and record execution
+failures in the access log.
+
+### 9. Scheduled tasks leak when servers stop via MCP **[fixed — re-verified 26 Sep 2026]**
+
+> Fixed: teardown moved inside `AppState::remove_server`, pinned by `tests/mcp_stop_cleanup_test.rs`. The text below is the original finding.
+`src/mcp_stdio/tools.rs:415,718` call `remove_server()` without `cleanup_server_tasks()`,
+unlike the TUI paths (`src/cli/rolling_tui.rs:2421,2466`). Orphaned server- and
+connection-scoped tasks keep firing every tick, each producing a failed LLM prompt. There is
+also no reaper under `--mcp` (`cleanup_old_servers` is only wired into the TUI loop), so
+LLM-initiated `CloseServer` leaves entries in `AppState` forever.
+
+### 16. No circuit breaker on the LLM backend **[fixed — re-verified 26 Sep 2026]**
+
+> Fixed: `src/llm/circuit_breaker.rs` fails fast after consecutive transport failures. The text below is the original finding.
+`is_available()` exists (`src/llm/ollama_client.rs:1315`) but nothing calls it. With Ollama
+down, every request independently waits the full 120s timeout, and with `max_concurrent: 1`
+(`src/llm/rate_limiter.rs`) N connections serialize into N×120s.
+
+Two corrections to the version of this item that stood here before. First, those N connections
+did **not** queue: `RequestSource::Network` used `try_acquire_owned()` and bailed on contention,
+so at the shipped default of `max_concurrent: 1` every request overlapping an in-flight LLM call
+was *discarded* — two simultaneous `curl`s were enough, and the flag's own help text promised
+"sequential processing". That is fixed: network requests now wait for a permit, bounded by
+`--llm-queue-timeout` (default 120s, one backend request timeout) and `--llm-max-queued`
+(default 128), and both bounds fail with a typed `RateLimitError` rather than silence.
+
+Second, "on failure most protocols reset to Idle and write nothing" was right in general but
+wrong about the two protocols it cited. HTTP always answered (500, now 503 + `Retry-After` when
+the error is an overload) and TCP now half-closes the connection so the peer reads EOF instead
+of blocking. The pattern survives in 70 of the 79 server `mod.rs` files with a recognisable
+LLM-error branch — see the systemic-issues list in CLAUDE.md.
+
+What remains of this item is the circuit breaker proper: nothing calls `is_available()`, so a
+backend that is down is rediscovered by every request paying the full timeout.
+
+### 20b. Startup still does not consult the dependency system **[fixed — 26 Sep 2026]**
+
+> Fixed: `dependencies::startup_blocker` gates `start_server_from_action`, `start_server_by_id`,
+> `start_client_from_action` and `start_client_by_id`. `353a03fd` had gated only
+> `start_server_by_id`, which MCP, the model's `open_server` and `--load` never call. The probe
+> is now tri-state (`DependencyStatus::{Available, Missing, Unknown}`): only `Missing` refuses,
+> `Unknown` (e.g. no `PATH` to search) is logged and let through, and `is_available` — what the
+> TUI list and the model's list read — is "not definitively missing", so an unsure probe hides
+> nothing either. `Protocol::startup_dependencies(startup_params)` lets a dependency apply to
+> some configurations only: gRPC drops `protoc` for a pre-compiled descriptor set, which it
+> decodes without running it. A refusal registers nothing and names the dependency and its
+> install hint. `tests/startup_dependency_gate_test.rs`; each branch was verified by removing
+> it. The text below is the original finding.
+
+Item 20 is fixed (see the Fixed table): `Protocol::get_dependencies()` now derives from
+`metadata().privilege_requirement`, so all 116 protocols report correct data and
+`get_excluded_protocols()` is live in the TUI footer and the event handler.
+
+What remains is the *startup* half. Neither `start_server_by_id` nor `start_server_from_action`
+calls `is_protocol_available()` before `spawn()`. `server_startup.rs` does gate on
+`PrivilegeRequirement::is_met_by()`, so a privilege-derived dependency is in practice enforced
+there — but a protocol that *overrides* `get_dependencies()` to add a `SystemLibrary` or
+`ToolInPath` has no such gate, and would be excluded from the TUI list while a direct
+`start_server` still attempts it and fails with whatever raw error the underlying library
+produces. One call in the startup path closes that gap.
+
+Note the two mechanisms differ in force on purpose: `privilege_requirement` refuses startup,
+dependencies inform. Do not turn the informational one into a second hard gate without deciding
+what happens to a protocol whose dependency probe is merely unsure — `DeviceAccess` derives no
+dependency for exactly that reason.
+
+### 29. `REQUIRE_DOCS_FOR_OPEN_ACTIONS` is dead configuration **[fixed — W18, November 2026]**
+
+> Fixed: the constant, both gated branches and the state only they read are deleted. The text below is the original finding.
+
+`src/events/handler.rs:20` is a hardcoded `const … = false`, so the "model must read the docs
+before it may open a server" gate never engages, while `is_server_docs_read()` /
+`is_client_docs_read()` state is still tracked to feed it. Either make it a real runtime
+setting or remove it and the state it depends on.
+
+---
+
+
+### 32. Validator accepts a superset of what the prompt advertises **[fixed — re-verified 26 Sep 2026]**
+
+> Fixed: the user-input path narrows to `advertised_user_input_actions` before validating. The text below is the original finding.
+Items 4 and the scheduled-task fix closed two cases where the advertised and validated action
+lists diverged outright. A milder version remains: several call sites pass the *unfiltered*
+list to the validator while the prompt builder applies `filter_actions_by_scripting_mode` to
+what it renders, so e.g. `update_script` is accepted with scripting Off. Permissive rather
+than broken, but it is the same drift. Clearest at `src/events/handler.rs:611-637` and
+`src/llm/action_helper.rs:143-167`.
+
+### 35. The `easy` layer is a parallel subsystem serving one protocol **[fixed — W18, November 2026]**
+
+> Fixed: deleted, with `--simple` / `--simple-list`. The text below is the original finding.
+
+`src/easy/` contains exactly one protocol (HTTP, 378 LOC) but carries its own trait, registry
+(`src/protocol/easy_registry.rs`), startup path (`src/cli/easy_startup.rs`), prompt templates
+(`prompts/easy_request/`), and snapshot tests. In `src/llm/action_helper.rs:361-394` it is
+checked *before* `try_execute_event_handler` and returns early, so for an easy-managed server
+the deterministic script/static path would be bypassed in favour of an LLM call. Not currently
+reachable — `easy_startup.rs` accepts no `event_handlers` — but the ordering inverts the
+project's stated preference and is a trap if easy servers ever gain handler support.
+
+### 39. `open_server`'s documentation gate makes mocked tests fragile **[fixed — re-verified 26 Sep 2026]**
+
+> Fixed: the documentation gate is behind `REQUIRE_DOCS_FOR_OPEN_ACTIONS`, which is `false`. The text below is the original finding.
+`src/events/handler.rs:844` forces a `DocumentationRequired` retry on first use of
+`open_server`. Mock configurations that don't answer that retry never start their server, which
+is why all 4 `tests/server/dns/test.rs` tests and 7 in `tests/examples/` fail at HEAD while
+DoT/DoH/mDNS survive. Either the gate should be off by default (compare
+`REQUIRE_DOCS_FOR_OPEN_ACTIONS` at `:20`, which is a hardcoded `false` — see item 29) or the
+mock helper should answer it centrally so every protocol's tests don't have to.
+
+### 42. `http3` is the QUIC transport, not HTTP/3 **[fixed — re-verified 26 Sep 2026]**
+
+> Fixed: the server protocol is `quic` (`src/server/quic/`); the real HTTP/3 client keeps `http3`. The text below is the original finding.
+Correction to the original item: I wrote that `h3`/`h3-quinn` could be dropped because only the
+client uses them. **They cannot.** `http3` is a single feature gate over both halves, and
+`src/client/http3/mod.rs:175-176` is built on those crates. There is no `Cargo.toml` dependency
+saving here, and anyone attempting the rename for that reason should stop — the dependency
+survives it.
+
+The reviewed recommendation is **rename the protocol to `quic`, and do not implement RFC 9114
+here**, on these grounds: what runs today is coherent and tested (multiplexed bidirectional QUIC
+streams under TLS 1.3 with the model owning every byte), and nothing else in NetGet offers a raw
+QUIC stream — converting deletes that and buys a third request/response HTTP server duplicating
+HTTP/2's surface. `h3` is also pre-1.0 with a server API that has moved repeatedly. And it would
+be a rewrite of `handle_stream_with_actions` plus a new event/action pair, breaking every prompt
+written against `http3_stream_opened`/`send_http3_data` — not a patch.
+
+Landed already: `keywords()` leads with `quic`, so a model asking for a QUIC server resolves to
+the protocol that is one. **Not landed, needs a decision** — the rename touches `Cargo.toml`,
+both registries, `cli/server_startup.rs`, `src/server/mod.rs`, the directory itself and
+`tests/server/http3/`, plus a call on whether the real HTTP/3 *client* keeps the `http3` name.
+The full table is in `src/server/http3/CLAUDE.md`.
+
+If HTTP/3 is wanted later, add it *beside* `quic`, modelled on `http2/h2_server.rs` — the `h3`
+server API mirrors `h2`'s — and reusing `http_common`.
+
+### 47. Several tests pass while the protocol is broken **[verified]**
+
+`tests/server/ntp/test.rs:63-96` catches the rsntp client's failure, prints a note and asserts
+nothing — so it passed for the entire life of the origin-timestamp bug, while every real NTP
+client rejected the server's replies. `tests/server/dot/e2e_test.rs` has the same shape for
+transaction ids (item 40).
+
+This is the same lesson as item 38 stated twice: a mocked test that only checks our own
+plumbing cannot substantiate a **Beta** rating, which this project defines as "works with real
+clients". Suggested rule: no protocol may be rated Beta without at least one test that fails
+when a real off-the-shelf client would reject the output — and that test must assert, not log.
+
 ### 50. Two overlapping documentation gates, one of them dead **[fixed — re-verified 26 Sep 2026]**
 
 > Fixed: the retry gate is now behind the same `REQUIRE_DOCS_FOR_OPEN_ACTIONS` flag. The text below is the original finding.
@@ -606,7 +639,7 @@ Gate both behind the existing flag. Note the flag is process-global — `is_serv
 returns `!documented_server_protocols.is_empty()` (`src/state/app_state.rs:728`) — so it fires
 once per process regardless of which protocol is being started.
 
-### 54. ARP and DataLink still cannot ship on Linux **[`-full` Linux archives added 31 Oct 2026; unverified on runners]**
+### 54. Linux system-library protocols in release builds **[fixed and verified in v0.3.13]**
 
 > The plain glibc Linux archives are unchanged: no system-library feature, linking nothing
 > beyond glibc and zlib, because they are what the npm packages ship and a new runtime library
@@ -617,8 +650,9 @@ once per process regardless of which protocol is being started.
 > `NEEDED` set: the plain ones may link nothing new, the `-full` ones must link exactly libpcap,
 > libdbus-1 and libpcsclite on top. `docs/guides/INSTALL.md` and the release notes
 > (`.github/release-notes-platforms.md`) say which protocols are only in `-full` and which
-> packages they need. Open until a tagged release has run the jobs. The text below is the
-> original finding.
+> packages they need. Both v0.3.13 archive builds passed the Linux runtime library checks.
+> The Docker packaging workflow verified the checksums and ran both binaries in their
+> native Linux containers. The text below is the original finding.
 
 `748fccca` added `arp` to `dist-darwin` and `icmp` to `dist`, which fixed macOS. But `arp` and
 `datalink` remain absent from `dist` itself, so the Linux release binaries still cannot start
@@ -741,29 +775,6 @@ Worth a rule alongside item 47: a protocol test must assert on decoded protocol 
 transport success.
 
 ---
-
-### 82. RTP read as "not listening", then its port as leaked, in one registry-audit run **[verified once, not reproduced]**
-
-In `registry-audit` run 36267858809 (26 September 2026, `--all-features`, Ubuntu 22.04),
-`tests/protocol_startup_smoke_test.rs` reported `RTP ... LIED` with `PORT LEAK after stop
-(127.0.0.1:52926)`. Both halves together say RTP's socket was **not** on its recorded address
-while the server read `Running`, and that something else held that address after the stop. The
-next run of the same job passed (`LISTENING-udp`), and `--features rtp,tcp` passes locally every
-time.
-
-What is known: the smoke test passes an explicit port 0, so the default-port resolver is not
-involved; `spawn_with_llm_actions` records the address its own `UdpSocket` returned; the accept
-loop only logs a `recv_from` error and continues. The binary's second test, the client
-connect-refusal smoke, runs concurrently in the same process and binds ephemeral UDP sockets,
-which would explain the address being taken after RTP's socket went away, but not why the socket
-went away first. **Do not label this flaky.** The smoke test now prints the last 40 status
-messages of any server it calls a liar or finds leaking, so the next occurrence carries RTP's own
-account of its socket; read that before theorising further.
-
-## Archive — fixed items and recorded findings
-
-Kept because the reasoning is worth finding again, not because anything is pending here.
-Each fixed item has a row in the Fixed table above.
 
 ### 79. The orphaned-test gate checked directories, so 30 test functions never compiled **[verified, fixed]**
 
