@@ -46,10 +46,7 @@ use crate::tui::keymap::{self, Outcome};
 use crate::tui::modal::Modal;
 use crate::tui::{projection, render};
 
-const CLEANUP_INTERVAL_SECS: u64 = 5;
 const SERVER_CLEANUP_TIMEOUT_SECS: u64 = 30;
-const CONNECTION_CLEANUP_TIMEOUT_SECS: u64 = 10;
-const CONNECTIONLESS_CLEANUP_TIMEOUT_SECS: u64 = 10;
 
 /// Restores the terminal on drop, so a panic cannot leave it wedged.
 #[cfg(not(target_arch = "wasm32"))]
@@ -121,7 +118,9 @@ where
     let mut task_tick = interval(Duration::from_secs(1));
     task_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stats_tick = interval(Duration::from_secs(1));
-    let mut cleanup_tick = interval(Duration::from_secs(CLEANUP_INTERVAL_SECS));
+    let mut cleanup_tick = interval(Duration::from_secs(
+        crate::state::CONNECTION_REAPER_INTERVAL_SECS,
+    ));
 
     refresh_status(&mut app, &ctx.state).await;
     let snapshot = projection::build_snapshot(&ctx.state).await;
@@ -219,8 +218,7 @@ where
             }
             _ = cleanup_tick.tick() => {
                 ctx.state.cleanup_old_servers(SERVER_CLEANUP_TIMEOUT_SECS).await;
-                ctx.state.cleanup_closed_connections(CONNECTION_CLEANUP_TIMEOUT_SECS).await;
-                ctx.state.cleanup_old_connections(CONNECTIONLESS_CLEANUP_TIMEOUT_SECS).await;
+                ctx.state.reap_connections().await;
                 ctx.state.cleanup_old_conversations().await;
                 app.dirty = true;
             }

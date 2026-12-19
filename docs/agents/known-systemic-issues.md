@@ -34,7 +34,7 @@ Read before assuming a subsystem is sound:
 25. `AppState` lock contention
 26. A pre-decode walker must frame exactly as the decoder does; a byte cap does not bound what the bytes decode to
 27. A declared size bound the event budget cannot carry
-28. A non-interactive run never sweeps connections
+28. Non-interactive connection retention
 29. An implicit-TLS listener needs its own handshake deadline
 
 The order is the order they were written in; several refer to the one above or below.
@@ -666,22 +666,17 @@ for: each is reachable only if its event carries a summary rather than the bytes
 not been checked protocol by protocol. When you test a size bound, send the payload that makes
 the largest event (binary, not ASCII), at exactly the bound.
 
-## 28. A non-interactive run never sweeps connections
+## 28. Non-interactive connection retention
 
-`AppState::cleanup_closed_connections` and `cleanup_old_connections` are ticked only by the
-dashboard's event loop (`src/tui/event_loop.rs`) and the MCP loop (`src/mcp_stdio/tools.rs`).
-`netget --server …` and the other non-interactive runs (`src/cli/non_interactive.rs`) tick
-neither. Two consequences:
+The dashboard, MCP and non-interactive runs use `AppState::reap_connections` every five
+seconds. It moves ten-second-old closed rows and idle connectionless rows into recent
+connection history. A live stream remains tracked while idle. A per-protocol capacity (such
+as `udp::MAX_TRACKED_DATAGRAMS`) also protects against bursts between sweeps.
 
-- closed rows stay in `AppState` for the life of the process;
-- a connectionless server's per-datagram rows are never evicted.
-
-`udp` bounds its own rows (`udp::MAX_TRACKED_DATAGRAMS`, the oldest removed first) for this
-reason. Every other connectionless or high-churn server still grows one row per peer or
-datagram in a non-interactive run.
-
-**Not yet decided:** whether the non-interactive runner should tick the same sweeps. That is
-shared plumbing, and the answer belongs in `src/cli/`.
+`headless_run_reaps_idle_datagrams_and_keeps_idle_tcp_connections` in
+`tests/non_interactive_run_limits_test.rs` checks both sides over the real `--load` and
+`--metrics-port` entry points. This matters in a long-running fixture, where state can
+outlive every individual peer or datagram.
 
 ## 29. An implicit-TLS listener needs its own handshake deadline
 

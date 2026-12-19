@@ -11,13 +11,13 @@
 //! directory) and is tied to this test binary's life by `child_guard`.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features tcp \
+//!   ./cargo-isolated.sh test --no-default-features \
 //!       --test cli -- non_interactive_run_limits_test:: --test-threads=100
 
 use crate::helpers::child_guard;
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
@@ -431,12 +431,22 @@ fn ready_file_reports_every_bound_server_once_listening() {
     std::fs::write(&ready, r#"{"version":1,"pid":1,"servers":[],"clients":[]}"#)
         .expect("stale report");
     let ready_arg = ready.to_string_lossy().to_string();
+    let mut legacy_params = echo_server();
+    let legacy_params = legacy_params.as_object_mut().expect("server action object");
+    legacy_params.remove("type");
+    let protocol = legacy_params.remove("protocol").expect("protocol");
+    legacy_params.insert("base_stack".into(), protocol);
     let mut netget = Netget::spawn(
         "ready",
-        serde_json::json!([echo_server(), echo_server()]),
+        serde_json::json!([
+            echo_server(),
+            {"type": "open_server", "args": legacy_params},
+            {"type": "show_message", "message": "legacy operator note"}
+        ]),
         &["--ready-file", &ready_arg, "--run-for", "60"],
     );
     let report = wait_ready_report(&mut netget, &ready, Duration::from_secs(20));
+    netget.wait_line("legacy operator note", Duration::from_secs(2));
     assert_eq!(report["version"], 1, "{report}");
     let servers = report["servers"].as_array().expect("servers array");
     assert_eq!(servers.len(), 2, "both servers are reported: {report}");
@@ -460,6 +470,88 @@ fn ready_file_reports_every_bound_server_once_listening() {
     exchange(ports[1], b"second\n");
     drop(netget);
     let _ = std::fs::remove_file(&ready);
+}
+
+#[test]
+fn headless_run_reaps_idle_datagrams_and_keeps_idle_tcp_connections() {
+    let dir = tempfile::tempdir().expect("ready-file directory");
+    let ready = dir.path().join("ready.json");
+    let udp = serde_json::json!({
+        "type": "open_server",
+        "protocol": "UDP",
+        "port": 0,
+        "event_handlers": [{
+            "event_pattern": "udp_datagram_received",
+            "handler": {"type": "static", "actions": [
+                {"type": "send_udp_response", "data": "PONG"}
+            ]}
+        }]
+    });
+    let mut netget = Netget::spawn(
+        "reap-connections",
+        serde_json::json!([echo_server(), udp]),
+        &[
+            "--ready-file",
+            ready.to_str().unwrap(),
+            "--metrics-port",
+            "0",
+            "--run-for",
+            "45",
+        ],
+    );
+    let report = wait_ready_report(&mut netget, &ready, Duration::from_secs(20));
+    let server = |name| {
+        report["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|server| server["protocol"] == name)
+            .unwrap()
+    };
+    let mut tcp = TcpStream::connect(server("TCP")["address"].as_str().unwrap()).unwrap();
+    tcp.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+    udp.connect(server("UDP")["address"].as_str().unwrap())
+        .unwrap();
+    udp.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    udp.send(b"ping").unwrap();
+    let mut reply = [0; 4];
+    assert_eq!(udp.recv(&mut reply).unwrap(), 4);
+    assert_eq!(&reply, b"PONG");
+
+    let metrics = report["metrics_address"].as_str().unwrap();
+    let connections = |name| {
+        let mut stream = TcpStream::connect(metrics).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream
+            .write_all(b"GET /metrics HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut body = String::new();
+        stream.read_to_string(&mut body).unwrap();
+        let id = server(name)["id"].as_u64().unwrap();
+        let label = format!("netget_live_connections{{kind=\"server\",id=\"{id}\",");
+        body.lines()
+            .find(|line| line.starts_with(&label))
+            .unwrap_or_else(|| panic!("missing {label} in {body}"))
+            .rsplit_once(' ')
+            .unwrap()
+            .1
+            .parse::<u64>()
+            .unwrap()
+    };
+    assert_eq!(connections("UDP"), 1, "received datagram is tracked");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while connections("UDP") != 0 {
+        assert!(Instant::now() < deadline, "stale datagram was never reaped");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(connections("TCP"), 1, "idle stream remains tracked");
+    tcp.write_all(b"still here\n").unwrap();
+    let mut echoed = [0; 11];
+    tcp.read_exact(&mut echoed).unwrap();
+    assert_eq!(&echoed, b"still here\n");
 }
 
 /// A run with only clients reports them, connected, once they are.
@@ -515,6 +607,50 @@ fn ready_file_is_not_written_when_a_server_fails_to_start() {
         "no readiness report for a run that did not start"
     );
     drop(taken);
+}
+
+#[test]
+fn invalid_load_actions_are_reported_before_startup() {
+    for (invalid_action, expected) in [
+        (
+            serde_json::json!({"type": "open_server", "port": 0}),
+            "missing field `protocol`",
+        ),
+        (
+            serde_json::json!({"type": "close_all_servers"}),
+            "close_all_servers\") is unsupported",
+        ),
+        (
+            serde_json::json!({"type": "restore_session", "session": []}),
+            "restore_session) requires a session object",
+        ),
+    ] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let ready = dir.path().join("ready.json");
+        let access_log = dir.path().join("events.jsonl");
+        let mut netget = Netget::spawn(
+            "invalid-action",
+            serde_json::json!([echo_server(), invalid_action]),
+            &[
+                "--ready-file",
+                ready.to_str().expect("ready path"),
+                "--access-log-file",
+                access_log.to_str().expect("access log path"),
+                "--run-for",
+                "1",
+            ],
+        );
+        let status = netget.wait_exit(Duration::from_secs(20));
+        let stderr = netget.stderr();
+        assert!(!status.success(), "invalid action must fail: {stderr}");
+        assert!(stderr.contains("action #2"), "{stderr}");
+        assert!(
+            stderr.contains(expected),
+            "expected {expected:?} in {stderr}"
+        );
+        assert!(!ready.exists(), "no readiness report on an invalid load");
+        assert!(!access_log.exists(), "observability starts after preflight");
+    }
 }
 
 /// Modes that never write the file refuse the flag instead of leaving a fixture waiting.

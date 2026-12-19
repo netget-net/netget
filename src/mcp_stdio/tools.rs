@@ -885,14 +885,8 @@ fn ensure_fifo(_path: &std::path::Path) -> anyhow::Result<()> {
     anyhow::bail!("--llm-agent-pipe (named pipes) is only supported on Unix platforms")
 }
 
-/// How often the MCP-mode reaper runs. Matches the TUI's cleanup tick.
-const REAPER_INTERVAL_SECS: u64 = 5;
 /// How long a `Stopped` server stays visible before being reclaimed.
 const SERVER_CLEANUP_TIMEOUT_SECS: u64 = 30;
-/// How long a closed connection stays visible before being reclaimed.
-const CONNECTION_CLEANUP_TIMEOUT_SECS: u64 = 10;
-/// How long an idle connectionless (UDP-style) connection stays visible.
-const CONNECTIONLESS_CLEANUP_TIMEOUT_SECS: u64 = 10;
 
 /// Start the background reaper that reclaims stopped servers, closed connections
 /// and finished conversations in MCP mode.
@@ -917,20 +911,16 @@ fn spawn_state_reaper(
     status_tx: mpsc::UnboundedSender<String>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let mut ticker =
-            tokio::time::interval(std::time::Duration::from_secs(REAPER_INTERVAL_SECS));
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(
+            crate::state::CONNECTION_REAPER_INTERVAL_SECS,
+        ));
         loop {
             ticker.tick().await;
             crate::llm::feedback::execute_due_feedback(&app_state, &llm_client, &status_tx).await;
             app_state
                 .cleanup_old_servers(SERVER_CLEANUP_TIMEOUT_SECS)
                 .await;
-            app_state
-                .cleanup_closed_connections(CONNECTION_CLEANUP_TIMEOUT_SECS)
-                .await;
-            app_state
-                .cleanup_old_connections(CONNECTIONLESS_CLEANUP_TIMEOUT_SECS)
-                .await;
+            app_state.reap_connections().await;
             app_state.cleanup_old_conversations().await;
         }
     })
@@ -1570,8 +1560,12 @@ impl NetGetMcpService {
             .app_state
             .capture
             .status(crate::capture::CaptureOwner::Server(server_id))
-            .filter(|c| !messages.iter().any(|m| m.contains(&c.path)))
-            .map(|c| format!("\nCapturing to {}", c.path))
+            .map(|capture| {
+                // The shared startup log announces the file, regardless of whether the
+                // protocol sends packets to it. Report capture status in the tool result.
+                messages.retain(|msg| !msg.starts_with("[INFO] Capturing to "));
+                startup_capture_notice(&capture)
+            })
             .unwrap_or_default();
         let server = self.state.app_state.get_server(server_id).await;
         // First line: where it is. A caller's next step is to point something at it, so the
@@ -2168,25 +2162,10 @@ impl NetGetMcpService {
             (None, Some(id)) => Some(AccessLogOwner::Server(id)),
             (None, None) => None,
         };
-        let entries: Vec<_> = match params.since_id {
-            // Newest first, so everything after the first entry at or below `since_id` is
-            // older still.
-            Some(since) => self
-                .state
-                .app_state
-                .list_access_logs_for(owner, None)
-                .await
-                .into_iter()
-                .take_while(|e| e.id > since)
-                .take(limit)
-                .collect(),
-            None => {
-                self.state
-                    .app_state
-                    .list_access_logs_for(owner, Some(limit))
-                    .await
-            }
-        };
+        let entries = self
+            .state
+            .app_state
+            .access_log_entries(owner, params.since_id, limit);
 
         if entries.is_empty() {
             let text = match (owner, params.since_id) {
@@ -2597,7 +2576,7 @@ impl NetGetMcpService {
             .app_state
             .capture
             .status(crate::capture::CaptureOwner::Client(client_id))
-            .map(|c| format!("\nCapturing to {}", c.path))
+            .map(|capture| startup_capture_notice(&capture))
             .unwrap_or_default();
         if memo.is_some() {
             self.state.app_state.set_client_memo(client_id, memo).await;
@@ -3610,11 +3589,17 @@ impl ServerHandler for NetGetMcpService {
     }
 }
 
-/// Parse the MCP `scheduled_tasks` argument into typed task definitions.
-///
-/// Kept as raw JSON on the wire because `ServerTaskDefinition` does not derive
-/// `JsonSchema`; a bad entry is reported to the caller rather than silently
-/// dropped.
+fn startup_capture_notice(capture: &crate::capture::CaptureStatus) -> String {
+    if capture.adopted {
+        format!("\nCapturing to {}", capture.path)
+    } else {
+        format!(
+            "\nCapture file created at {}. This protocol does not feed packet capture.",
+            capture.path
+        )
+    }
+}
+
 /// The `server_status` / `client_status` line describing an instance's capture.
 fn capture_line(
     state: &crate::state::app_state::AppState,
@@ -3658,6 +3643,7 @@ fn parse_capture(
     Ok(Some(spec))
 }
 
+/// Parse raw MCP `scheduled_tasks` into typed definitions and report invalid entries.
 fn parse_scheduled_tasks(
     tasks: Option<Vec<serde_json::Value>>,
 ) -> Result<Option<Vec<crate::llm::actions::common::ServerTaskDefinition>>, String> {

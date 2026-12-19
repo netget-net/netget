@@ -132,8 +132,8 @@ an action error not a panic — the `send_tcp_data` lesson.
 `tests/server/stdio/e2e_test.rs` spawns the NetGet binary as a real child with piped stdin/stdout
 and a line typed on its stdin answered by the mocked model with an uppercased line:
 
-- `test_stdio_pipe_filter` — launched via **actions-JSON**; asserts `HELLO` on the child's real
-  stdout (tolerant `contains`, stderr nulled).
+- `test_stdio_pipe_filter` launches with an **actions-JSON** argument and the wrapped `args`
+  and `base_stack` compatibility fields. The child's first stdout line is exactly `HELLO\n`.
 - `test_stdio_server_flag_clean_stdout` — launched via **`--server stdio`** with a **live** piped
   stdin and the instruction as the trailing prompt (the recommended shape). Asserts stdout is
   **pristine** — only the model's `write_stdout` payload, none of NetGet's status vocabulary — and

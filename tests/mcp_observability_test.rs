@@ -352,6 +352,80 @@ async fn wait_for_events(state: &AppState, owner: AccessLogOwner, at_least: u64)
 }
 
 #[tokio::test]
+async fn capture_startup_distinguishes_a_pcap_header_from_packet_recording() {
+    let (mcp, state) = connect().await;
+    let dir = tempfile::tempdir().expect("create capture directory");
+    let server_path = dir.path().join("echo-server.pcap");
+    let client_path = dir.path().join("tcp-client.pcap");
+
+    let started = call(
+        &mcp,
+        "start_server",
+        serde_json::json!({
+            "protocol": "Echo",
+            "port": 0,
+            "startup_params": {"transport": "tcp"},
+            "capture": server_path,
+            "event_handlers": [
+                {"event_pattern": "echo_request", "handler": {"type": "static",
+                    "actions": [{"type": "echo_reply"}]}},
+                {"event_pattern": "*", "handler": {"type": "static", "actions": []}}
+            ]
+        }),
+    )
+    .await;
+    let started_text = text_of(&started);
+    assert_ne!(started.is_error, Some(true), "{started_text}");
+    let server_id = number_after(&started_text, "Server #");
+    let port = number_after(&started_text, "listening on 127.0.0.1:");
+
+    let connected = call(
+        &mcp,
+        "start_client",
+        serde_json::json!({
+            "protocol": "TCP",
+            "remote_addr": format!("127.0.0.1:{port}"),
+            "capture": client_path,
+            "event_handlers": [
+                {"event_pattern": "tcp_connected", "handler": {"type": "static",
+                    "actions": [{"type": "send_tcp_data", "data": "ping\n"}]}},
+                {"event_pattern": "*", "handler": {"type": "static", "actions": []}}
+            ]
+        }),
+    )
+    .await;
+    let connected_text = text_of(&connected);
+    assert_ne!(connected.is_error, Some(true), "{connected_text}");
+    let client_id = number_after(&connected_text, "Client #");
+    wait_for_events(&state, AccessLogOwner::Client(client_id as u32), 2).await;
+
+    for (tool, args) in [
+        ("stop_client", serde_json::json!({"client_id": client_id})),
+        ("stop_server", serde_json::json!({"server_id": server_id})),
+    ] {
+        let stopped = call(&mcp, tool, args).await;
+        assert_ne!(stopped.is_error, Some(true), "{}", text_of(&stopped));
+    }
+    mcp.cancel().await.expect("shutdown");
+
+    let header = netget::capture::pcap::global_header();
+    assert_eq!(std::fs::read(&server_path).expect("server capture"), header);
+    let client_capture = std::fs::read(&client_path).expect("client capture");
+    assert!(client_capture.starts_with(&header));
+    assert!(client_capture.len() > header.len());
+    assert!(
+        connected_text.contains(&format!("Capturing to {}", client_path.display())),
+        "{connected_text}"
+    );
+    assert!(
+        started_text.contains(&server_path.display().to_string())
+            && started_text.contains("does not feed packet capture")
+            && !started_text.contains("Capturing to"),
+        "{started_text}"
+    );
+}
+
+#[tokio::test]
 async fn client_status_shows_handlers_counters_and_recent_events() {
     let (client, state) = connect().await;
 

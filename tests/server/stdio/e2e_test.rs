@@ -7,15 +7,9 @@
 //! stdin, and asserts the model's bytes on stdout. LLM interaction is asserted via the mock's
 //! `verify_calls()`.
 //!
-//! ## Why startup uses actions-JSON, not a natural-language prompt
-//!
-//! NetGet's prompt resolution (`get_actions_json` -> `piped_stdin`) does a **blocking**
-//! `read_to_string` on stdin whenever the invocation is not actions-JSON — it supports
-//! `cat prompt.txt | netget`. With an open (never-EOF) stdin pipe that call blocks forever,
-//! *before* any server starts, so a natural-language prompt can never hand stdin to the stdio
-//! server. Starting via a `{"actions": [...]}` argument (or `--load`) returns before
-//! `piped_stdin()` is called, leaving stdin intact for the server. This is the sanctioned way to
-//! launch the stdio protocol; see `src/server/stdio/CLAUDE.md`.
+//! The actions-JSON invocation gives startup configuration as an argument, leaving stdin for
+//! the server. Its wrapped `open_server` action also exercises the compatibility syntax for
+//! naming the protocol. The first line on stdout must be the handler's payload.
 //!
 //! Platform: Unix/Linux/macOS only.
 #![cfg(unix)]
@@ -50,8 +44,10 @@ async fn test_stdio_pipe_filter() -> E2EResult<()> {
     let actions = serde_json::json!({
         "actions": [{
             "type": "open_server",
-            "base_stack": "stdio",
-            "instruction": "For each stdin line, write its uppercase form to stdout"
+            "args": {
+                "base_stack": "stdio",
+                "instruction": "For each stdin line, write its uppercase form to stdout"
+            }
         }]
     })
     .to_string();
@@ -79,28 +75,18 @@ async fn test_stdio_pipe_filter() -> E2EResult<()> {
     }
 
     let mut stdin = child.stdin.take().ok_or("no child stdin")?;
-    let mut lines = BufReader::new(child.stdout.take().ok_or("no child stdout")?).lines();
+    let mut stdout = BufReader::new(child.stdout.take().ok_or("no child stdout")?);
 
-    // Let the process load the action and have the stdio server claim stdin.
-    tokio::time::sleep(Duration::from_millis(2000)).await;
-
-    // Type a line. Keep the stdin handle alive (no EOF) so the session stays open; we assert the
-    // response, then kill the child.
+    // The pipe holds these bytes until the server reads them. Keep it open to avoid an EOF event.
     stdin.write_all(b"hello\n").await?;
     stdin.flush().await?;
 
-    // Read stdout until the model's uppercased answer appears (tolerating the interleaved status
-    // lines the non-interactive runner also prints to stdout).
-    let found = tokio::time::timeout(Duration::from_secs(15), async {
-        while let Ok(Some(line)) = lines.next_line().await {
-            if line.contains("HELLO") {
-                return true;
-            }
-        }
-        false
-    })
-    .await
-    .unwrap_or(false);
+    let mut payload = Vec::new();
+    let first_line = tokio::time::timeout(
+        Duration::from_secs(15),
+        stdout.read_until(b'\n', &mut payload),
+    )
+    .await;
 
     let _ = child.kill().await;
     // After the kill, never before: a tie released first leaves nothing watching.
@@ -108,9 +94,12 @@ async fn test_stdio_pipe_filter() -> E2EResult<()> {
         child_guard::untie_child(pid);
     }
 
-    assert!(
-        found,
-        "stdout should carry the model's uppercased 'HELLO' written via write_stdout"
+    first_line.map_err(|_| "timed out waiting for the first stdout line")??;
+    assert_eq!(
+        payload,
+        b"HELLO\n",
+        "the first line on stdout must be the model's payload: {:?}",
+        String::from_utf8_lossy(&payload)
     );
 
     mock_server.verify_calls().await?;

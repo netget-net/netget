@@ -24,3 +24,5 @@ pub use server::{
 pub use server_handles::ServerHandle;
 pub use sqlite::{DatabaseId, DatabaseInstance, DatabaseManager, DatabaseOwner, QueryResult};
 pub use task::{ScheduledTask, TaskExecutionResult, TaskId, TaskScope, TaskStatus, TaskType};
+
+pub(crate) const CONNECTION_REAPER_INTERVAL_SECS: u64 = 5;

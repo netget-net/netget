@@ -2189,6 +2189,16 @@ impl AppState {
             .map(|s| s.protocol_name.clone())
     }
 
+    /// Apply the connection retention policy shared by the CLI, TUI and MCP runners.
+    pub(crate) async fn reap_connections(&self) {
+        const CLOSED_RETENTION_SECS: u64 = 10;
+        const CONNECTIONLESS_RETENTION_SECS: u64 = 10;
+
+        self.cleanup_closed_connections(CLOSED_RETENTION_SECS).await;
+        self.cleanup_old_connections(CONNECTIONLESS_RETENTION_SECS)
+            .await;
+    }
+
     /// Reap idle bookkeeping entries on **connectionless** servers (UDP, raw
     /// IP, link-level): their "connections" are per-remote-address records
     /// that nothing ever closes, so staleness is the only signal.
@@ -4216,17 +4226,30 @@ impl AppState {
         owner: Option<AccessLogOwner>,
         limit: Option<usize>,
     ) -> Vec<AccessLogEntry> {
-        let take = limit.unwrap_or(ACCESS_LOG_CAPACITY);
-        let shared: Vec<Arc<AccessLogEntry>> = lock_unpoisoned(&self.access_log)
+        // Copy the selected payloads after releasing the ring's lock.
+        self.access_log_entries(owner, None, limit.unwrap_or(ACCESS_LOG_CAPACITY))
+            .into_iter()
+            .map(|entry| (*entry).clone())
+            .collect()
+    }
+
+    /// Select retained entries in descending ID order without copying their payloads.
+    pub(crate) fn access_log_entries(
+        &self,
+        owner: Option<AccessLogOwner>,
+        since_id: Option<u64>,
+        limit: usize,
+    ) -> Vec<Arc<AccessLogEntry>> {
+        lock_unpoisoned(&self.access_log)
             .entries
             .iter()
             .rev()
+            // IDs are assigned under the same lock as insertion.
+            .take_while(|entry| since_id.is_none_or(|since| entry.id > since))
             .filter(|entry| owner.is_none() || entry.owner() == owner)
-            .take(take)
+            .take(limit)
             .cloned()
-            .collect();
-        // The deep copy happens here, with no lock held.
-        shared.iter().map(|entry| (**entry).clone()).collect()
+            .collect()
     }
 
     /// What one instance's access log has recorded over its life (zeroes if nothing yet).

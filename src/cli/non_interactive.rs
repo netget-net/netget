@@ -11,6 +11,7 @@ use tokio::sync::Mutex;
 use tracing::{debug, info};
 
 use crate::events::EventHandler;
+use crate::llm::actions::common::CommonAction;
 use crate::llm::OllamaClient;
 use crate::settings::Settings;
 use crate::state::app_state::{AppState, Mode};
@@ -34,24 +35,6 @@ pub(crate) async fn server_owns_stdout(state: &AppState) -> bool {
         .await
         .iter()
         .any(|s| protocol_owns_stdout(&s.protocol_name))
-}
-
-/// Whether an actions-JSON batch opens a server that owns the process's stdout
-/// (a stdio pipe-filter). Determined up front from the raw action JSON so the
-/// actions path can keep stdout pristine from the very first status line,
-/// without waiting for the server to register. Matches both `protocol` and its
-/// `base_stack` alias.
-pub(crate) fn actions_launch_stdout_owner(actions: &[serde_json::Value]) -> bool {
-    actions.iter().any(|a| {
-        if a.get("type").and_then(|v| v.as_str()) != Some("open_server") {
-            return false;
-        }
-        a.get("protocol")
-            .or_else(|| a.get("base_stack"))
-            .and_then(|v| v.as_str())
-            .map(protocol_owns_stdout)
-            .unwrap_or(false)
-    })
 }
 
 /// Write one status line to the correct stream — stderr when a stdio server owns stdout,
@@ -498,6 +481,7 @@ pub(crate) async fn run_clients(
 ) {
     let shutdown = ctrl_c_flag();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
+    let mut reaper = connection_reaper_interval();
     let (status_tx, mut status_rx) = mpsc::unbounded_channel::<String>();
     let owner = tokio_util::sync::CancellationToken::new();
     let _cancel_on_exit = owner.clone().drop_guard();
@@ -523,6 +507,7 @@ pub(crate) async fn run_clients(
                 crate::cli::execute_due_tasks_owned_public(state, llm, &status_tx, owner.clone()).await;
                 crate::llm::feedback::execute_due_feedback(state, llm, &status_tx).await;
             }
+            _ = reaper.tick() => state.reap_connections().await,
             Some(message) = status_rx.recv() => {
                 if !message.starts_with("__") {
                     emit_status_line(&message, to_stderr);
@@ -531,6 +516,14 @@ pub(crate) async fn run_clients(
             _ = tokio::time::sleep(Duration::from_millis(100)) => {}
         }
     }
+}
+
+fn connection_reaper_interval() -> tokio::time::Interval {
+    let mut reaper = tokio::time::interval(Duration::from_secs(
+        crate::state::CONNECTION_REAPER_INTERVAL_SECS,
+    ));
+    reaper.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    reaper
 }
 
 async fn has_live_background_work(state: &AppState) -> bool {
@@ -623,6 +616,7 @@ pub(crate) async fn run_server(
     // Set up task execution ticker (execute tasks every 1 second, same as TUI mode)
     use tokio::time::interval;
     let mut task_execution_interval = interval(Duration::from_secs(1));
+    let mut reaper = connection_reaper_interval();
     let owner = tokio_util::sync::CancellationToken::new();
     let _cancel_on_exit = owner.clone().drop_guard();
 
@@ -676,11 +670,69 @@ pub(crate) async fn run_server(
                 crate::cli::execute_due_tasks_owned_public(state, &llm, &status_tx, owner.clone()).await;
                 crate::llm::feedback::execute_due_feedback(state, &llm, &status_tx).await;
             }
+            _ = reaper.tick() => state.reap_connections().await,
         }
     }
 
     emit_status_line("Server stopped.", to_stderr);
     limits.finish(state, &llm, to_stderr).await
+}
+
+enum LoadAction<'a> {
+    Common(Box<CommonAction>),
+    RestoreSession(&'a serde_json::Value),
+}
+
+impl LoadAction<'_> {
+    /// Reserve stdout ahead of startup using the parsed action and the startup resolver.
+    fn opens_stdout_server(&self) -> bool {
+        let Self::Common(action) = self else {
+            return false;
+        };
+        let CommonAction::OpenServer { protocol, .. } = action.as_ref() else {
+            return false;
+        };
+        crate::protocol::server_registry::registry()
+            .resolve(protocol)
+            .is_ok_and(|server| protocol_owns_stdout(server.protocol_name()))
+    }
+}
+
+/// Validate the action list before running any of it. Startup checks still run when the
+/// corresponding server, client or saved session is started.
+fn parse_load_actions(actions: &[serde_json::Value]) -> Result<Vec<LoadAction<'_>>> {
+    actions
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let number = index + 1;
+            let name = value.get("type").and_then(serde_json::Value::as_str);
+            if name == Some("restore_session") {
+                let session = value
+                    .get("session")
+                    .filter(|session| session.is_object())
+                    .with_context(|| {
+                        format!("action #{number} (restore_session) requires a session object")
+                    })?;
+                return Ok(LoadAction::RestoreSession(session));
+            }
+
+            let action = CommonAction::from_json(value).with_context(|| match name {
+                Some(name) => format!("invalid action #{number} ({name:?})"),
+                None => format!("invalid action #{number}"),
+            })?;
+            match action {
+                CommonAction::OpenServer { .. }
+                | CommonAction::OpenClient { .. }
+                | CommonAction::NotifyOperator { .. } => Ok(LoadAction::Common(Box::new(action))),
+                _ => anyhow::bail!(
+                    "action #{number} ({:?}) is unsupported in an actions list. \
+                     Use open_server, open_client, notify_operator or restore_session.",
+                    name.unwrap_or("type supplied in action arguments")
+                ),
+            }
+        })
+        .collect()
 }
 
 /// Run NetGet in non-interactive mode with actions JSON (--load or piped JSON)
@@ -691,6 +743,8 @@ pub async fn run_with_actions(
 ) -> Result<()> {
     info!("Starting NetGet in non-interactive mode (actions JSON)");
     debug!("Loading {} actions", actions.len());
+    let actions = parse_load_actions(&actions)?;
+    let to_stderr = actions.iter().any(LoadAction::opens_stdout_server);
     let limits = RunLimits::from_args(args);
 
     // Create application state
@@ -745,12 +799,6 @@ pub async fn run_with_actions(
     // Store the configured LLM client in state so spawned servers can use it
     state.set_llm_client(llm.clone()).await;
 
-    // A stdio pipe-filter server writes the model's payload to the process's
-    // real stdout, so this batch's own status/log lines must go to stderr to
-    // keep that stream pristine for a downstream pipe. Decided up front from the
-    // action JSON so even the first "Loading ..." line lands on the right stream.
-    let to_stderr = actions_launch_stdout_owner(&actions);
-
     // Create status channel
     let (status_tx, mut status_rx) = mpsc::unbounded_channel::<String>();
 
@@ -781,22 +829,19 @@ pub async fn run_with_actions(
     let mut failures: Vec<String> = Vec::new();
 
     // Execute each action
-    for (i, action) in actions.iter().enumerate() {
-        if action.get("type").and_then(serde_json::Value::as_str) == Some("restore_session") {
-            if let Err(error) =
-                crate::utils::save_load::restore_session(&state, &llm, &action["session"]).await
-            {
-                failures.push(format!("action {} (session): {error:#}", i + 1));
+    let action_count = actions.len();
+    for (i, action) in actions.into_iter().enumerate() {
+        use crate::cli::{client_startup, server_startup};
+
+        match action {
+            LoadAction::RestoreSession(session) => {
+                if let Err(error) =
+                    crate::utils::save_load::restore_session(&state, &llm, session).await
+                {
+                    failures.push(format!("action {} (session): {error:#}", i + 1));
+                }
             }
-            continue;
-        }
-
-        // Try to parse as common action
-        if let Ok(common_action) = crate::llm::actions::common::CommonAction::from_json(action) {
-            use crate::cli::{client_startup, server_startup};
-            use crate::llm::actions::common::CommonAction;
-
-            match common_action {
+            LoadAction::Common(action) => match *action {
                 CommonAction::OpenServer {
                     mac_address,
                     interface,
@@ -920,15 +965,8 @@ pub async fn run_with_actions(
                 CommonAction::NotifyOperator { message } => {
                     emit_status_line(&format!("[{}] {}", i + 1, message), to_stderr);
                 }
-                _ => {
-                    emit_status_line(
-                        &format!("[{}] Skipping unsupported action type", i + 1),
-                        to_stderr,
-                    );
-                }
-            }
-        } else {
-            eprintln!("[{}] Skipping invalid action", i + 1);
+                _ => unreachable!("parse_load_actions admitted only actions this runner handles"),
+            },
         }
     }
 
@@ -950,7 +988,7 @@ pub async fn run_with_actions(
         return Err(anyhow::anyhow!(
             "{} of {} action(s) failed to start: {}",
             failures.len(),
-            actions.len(),
+            action_count,
             failures.join("; ")
         ));
     }
