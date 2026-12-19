@@ -43,7 +43,8 @@
 //! # Which binary
 //!
 //! [`Builder::binary`] if given, else the `NETGET_BIN` environment variable, else `netget` on
-//! `PATH`. Inside NetGet's own repository, integration tests pass
+//! `PATH`. Relative executable paths are resolved against the caller's current directory when
+//! starting the fixture. Inside NetGet's own repository, integration tests pass
 //! `env!("CARGO_BIN_EXE_netget")`.
 //!
 //! # Determinism
@@ -156,6 +157,7 @@ impl Default for Builder {
 
 impl Builder {
     /// The `netget` binary to run. Overrides `NETGET_BIN` and `PATH`.
+    /// A relative path with a directory is resolved when [`Self::start`] is called.
     pub fn binary(mut self, path: impl Into<PathBuf>) -> Self {
         self.binary = Some(path.into());
         self
@@ -236,6 +238,15 @@ impl Builder {
             .binary
             .or_else(|| std::env::var_os("NETGET_BIN").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("netget"));
+        let binary = if binary.is_relative()
+            && binary
+                .parent()
+                .is_some_and(|parent| !parent.as_os_str().is_empty())
+        {
+            std::path::absolute(binary)?
+        } else {
+            binary
+        };
         let mut command = Command::new(&binary);
         if let Some(config) = &config {
             command.arg("--load").arg(config);

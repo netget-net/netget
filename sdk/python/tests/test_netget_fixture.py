@@ -7,7 +7,10 @@ port, so nothing here reaches an LLM.
 
 import json
 import os
+import shutil
 import socket
+import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -108,6 +111,42 @@ class NetGetFixtureTest(unittest.TestCase):
             self.assertFalse(os.path.exists(work_dir), "working directory removed")
             with self.assertRaises(OSError):
                 socket.create_connection(address, timeout=2).close()
+
+    def test_binary_resolution_from_the_callers_directory(self):
+        worker_option = "NETGET_PYTHON_FIXTURE_TEST_BINARY"
+        explicit_binary = os.environ.get(worker_option)
+        if explicit_binary is not None:
+            args = {"binary": explicit_binary} if explicit_binary else {}
+            with start(actions=[ECHO], **args) as netget:
+                self.assertEqual(echo(netget.address("tcp"), b"resolved\n"), b"resolved\n")
+            return
+
+        executable = shutil.which(os.environ.get("NETGET_BIN") or "netget")
+        self.assertIsNotNone(executable, "netget binary required")
+        executable_dir, name = os.path.split(os.path.abspath(executable))
+        relative = os.path.join(os.curdir, name)
+        test_file = os.path.abspath(__file__)
+        sdk_dir = os.path.dirname(os.path.dirname(test_file))
+        path = os.pathsep.join([executable_dir, os.environ.get("PATH", os.defpath)])
+        for source, env_binary, option in [
+            ("option", "netget-fixture-unused-binary", relative),
+            ("relative environment", relative, ""),
+            ("PATH", name, ""),
+        ]:
+            with self.subTest(source=source):
+                # Run beside the executable so relative paths work across Windows drives.
+                env = dict(os.environ, NETGET_BIN=env_binary, PATH=path, PYTHONPATH=sdk_dir)
+                env[worker_option] = option
+                worker = subprocess.run(
+                    [sys.executable, test_file,
+                     "NetGetFixtureTest.test_binary_resolution_from_the_callers_directory"],
+                    cwd=executable_dir,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertEqual(worker.returncode, 0, worker.stdout + worker.stderr)
 
     def test_failed_start_raises_with_netget_stderr(self):
         with socket.socket() as taken:

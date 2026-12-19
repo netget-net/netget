@@ -24,6 +24,7 @@ Readiness comes from NetGet's ``--ready-file``: written atomically once every se
 bound and every client connected. If NetGet exits first, ``NetGetError`` carries its stderr.
 
 The binary is ``binary=`` if given, else ``$NETGET_BIN``, else ``netget`` on ``PATH``.
+Relative executable paths are resolved against the caller's current directory at start.
 
 For pytest, enable the plugin (``-p netget_fixture.pytest_plugin`` or
 ``pytest_plugins = ["netget_fixture.pytest_plugin"]`` in the root ``conftest.py``) and use the
@@ -93,7 +94,8 @@ class NetGet:
         current directory).
     :param actions: a list of actions, or a whole ``{"actions": [...]}`` document. Exactly one
         of ``config`` and ``actions`` may be given; with neither, ``args`` must say what to run.
-    :param binary: the ``netget`` executable.
+    :param binary: the ``netget`` executable. A relative path with a directory is resolved
+        when ``start()`` is called.
     :param args: extra command-line arguments.
     :param no_model: point the model at a closed port (see ``CLOSED_MODEL_URL``).
     :param ready_timeout: seconds to wait for the readiness report.
@@ -226,7 +228,16 @@ class NetGet:
             return ""
 
     def _spawn(self):
-        command = [self._binary]
+        binary = os.fspath(self._binary)
+        drive, _ = os.path.splitdrive(binary)
+        absolute = os.path.isabs(binary) and (os.name != "nt" or bool(drive))
+        if os.path.dirname(binary) and not absolute:
+            cwd = os.getcwdb() if isinstance(binary, bytes) else os.getcwd()
+            binary = os.path.join(cwd, binary)
+            # A path relative to another Windows drive needs that drive's current directory.
+            if not os.path.isabs(binary):
+                binary = os.path.abspath(binary)
+        command = [binary]
         if self._config is not None:
             command += ["--load", self._config]
         elif self._actions is not None:

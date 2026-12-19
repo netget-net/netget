@@ -129,6 +129,61 @@ fn rust_helper_loads_a_file_and_cleans_up_on_drop() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn rust_helper_resolves_binary_from_the_callers_directory() {
+    const WORKER_CASE: &str = "NETGET_FIXTURE_BINARY_TEST_CASE";
+    let executable = Path::new(env!("CARGO_BIN_EXE_netget"));
+    let name = executable.file_name().unwrap();
+    let directory = executable.parent().unwrap();
+    let relative = Path::new(directory.file_name().unwrap()).join(name);
+
+    if let Ok(case) = std::env::var(WORKER_CASE) {
+        let mut fixture = NetGet::builder()
+            .no_model()
+            .max_lifetime(Duration::from_secs(120))
+            .actions(json!([echo_server()]));
+        if case == "option" {
+            fixture = fixture.binary(&relative);
+        }
+        let netget = fixture.start().expect("netget starts from its binary path");
+        assert_ne!(netget.addr("tcp").port(), 0);
+        return;
+    }
+
+    let inherited_path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        std::iter::once(directory.to_path_buf()).chain(std::env::split_paths(&inherited_path)),
+    )
+    .unwrap();
+    for (case, env_binary) in [
+        (
+            "option",
+            std::ffi::OsStr::new("netget-fixture-unused-binary"),
+        ),
+        ("relative-env", relative.as_os_str()),
+        ("bare-env", name),
+    ] {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .arg(crate::helpers::self_exec::test_path(
+                module_path!(),
+                "rust_helper_resolves_binary_from_the_callers_directory",
+            ))
+            .arg("--exact")
+            .current_dir(directory.parent().unwrap())
+            .env(WORKER_CASE, case)
+            .env("NETGET_BIN", env_binary)
+            .env("PATH", &path)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && stdout.contains("1 passed; 0 failed"),
+            "{case}: {stdout}\n{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+    }
+}
+
 /// A configuration that cannot start is an error carrying NetGet's own explanation, returned
 /// as soon as the process exits rather than after the ready timeout.
 #[test]
