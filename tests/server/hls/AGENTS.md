@@ -18,20 +18,26 @@ Real-client validation with `curl`. **Not `#[ignore]`d and it does not skip** �
 the install command, when `curl` is absent.
 
 ```bash
-./cargo-isolated.sh test --no-default-features --features hls \
-    --test server -- --test-threads=100 hls::curl
+./cargo-isolated.sh test --no-default-features --test server -- hls::curl_test --test-threads=100
 ```
 
 Validated: curl retrieves the m3u8 (`#EXTM3U`, HLS content type, segment URIs) and the segment
 (`video/mp2t`). Localhost only.
 
-**This is not enough for `Beta`, and HLS stays `Experimental` because of it.** `curl` is a
-generic HTTP client: it proves the transport underneath HLS answers, the same way `reqwest`
-does for `couchdb`/`openapi`/`spark`, and CLAUDE.md rules that class out. It parses no
-`#EXTM3U` playlist and decodes no MPEG-TS segment, so it says nothing about the layer NetGet
-actually authors. Real HLS evidence needs a player — `ffprobe` reads an HLS master playlist
-natively, which is the shape `tests/server/rtsp/ffprobe_test.rs` already uses — and that test
-does not exist yet.
+## `ffprobe_test.rs` — independent playback evidence
+
+FFmpeg generates a four-frame MPEG-TS fixture. Static handlers serve a verbatim multivariant
+playlist at `/master.m3u8`, a structured VOD media playlist at `/media/stream.m3u8`, and the
+hex-encoded segment at `/media/clip.ts`. Each handler matches the exact path, so the player
+must resolve both relative URLs. `ffprobe` must identify HLS and decode all four 32×24 MPEG-2
+frames. An HTTP success with placeholder bytes cannot pass the frame assertion.
+
+Both tools are required from the FFmpeg package. The blocking registry audit runs this test
+with loopback only and no LLM calls.
+
+```bash
+./cargo-isolated.sh test --no-default-features --test server -- hls::ffprobe_test --test-threads=100
+```
 
 ## `e2e_test.rs` — `hls_connection_stats_are_recorded`
 

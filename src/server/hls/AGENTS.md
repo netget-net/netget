@@ -1,6 +1,7 @@
 # HLS Protocol Implementation
 
-HLS (HTTP Live Streaming, RFC 8216) server. **Experimental.**
+HLS (HTTP Live Streaming, RFC 8216) server. **Beta for serving supplied VOD playlists and
+media segments.**
 
 Serves an `.m3u8` playlist and media segments over HTTP/1.1. The model decides the playlist
 (structurally or as verbatim m3u8) and each segment's body.
@@ -34,16 +35,16 @@ use) or `data` with `encoding:"hex"` for genuine binary — **the only sanctione
 real MPEG-TS bytes, and it is hex-decoded for real (`hex::decode`), never sniffed, never base64.
 Default `Content-Type: video/mp2t`.
 
-## What actually works / does not
+## Interoperability
 
-- **The server does NOT synthesize MPEG-TS.** The m3u8 structure and the hex-decoded segment body
-  are asserted by `test_hls_playlist_and_segment`, over a raw `TcpStream` with hand-written HTTP.
-  The curl run (`tests/server/hls/curl_test.rs`) is `#[ignore]`d, so **no CI job establishes that a
-  real client accepts this output** — treat the curl validation as a manual check, not a result.
-- A real media player (ffplay/VLC) needs **valid segment bytes**, which the model must supply
-  hex-encoded (e.g. a real `.ts`). Text segment bodies are for structural tests, not playback.
-- No LL-HLS, no `#EXT-X-KEY` encryption, no multivariant master-playlist bitrate switching beyond
-  what the model writes verbatim.
+- FFmpeg's `ffprobe` follows a verbatim multivariant playlist, a media playlist rendered from
+  structured fields, and a hex-encoded MPEG-TS segment. It decodes the four frames the fixture
+  supplies. `tests/server/hls/ffprobe_test.rs` runs in the blocking registry audit with FFmpeg
+  installed.
+- The caller supplies valid segment bytes for playback. Text segment bodies support structural
+  tests, including the HTTP and content-type checks in `tests/server/hls/curl_test.rs`.
+- The supported surface is ordinary HLS. LL-HLS, `#EXT-X-KEY` encryption and adaptive switching
+  across multiple variants have no interoperability evidence.
 
 ## Fail-closed
 

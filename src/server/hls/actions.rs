@@ -54,7 +54,7 @@ impl Protocol for HlsProtocol {
         use crate::protocol::metadata::{DevelopmentState, ProtocolMetadataV2};
         ProtocolMetadataV2::builder()
             .connect_hint("curl http://{addr}/index.m3u8")
-            .state(DevelopmentState::Experimental)
+            .state(DevelopmentState::Beta)
             // The request head is all an HLS peer sends that is read; a declared body is
             // refused with 413 unread. Tested in tests/server/hls/inbound_limit_test.rs.
             .max_inbound_bytes(crate::server::hls::MAX_REQUEST_HEAD_BYTES)
@@ -67,16 +67,17 @@ impl Protocol for HlsProtocol {
                  hex-encoded binary the server decodes)",
             )
             .e2e_testing(
-                "curl fetches m3u8 then segments; byte-literal assertions on #EXTM3U structure and \
-                 Content-Type (mock LLM)",
+                "FFmpeg's ffprobe follows a multivariant playlist to a generated VOD media \
+                 playlist and decodes the supplied MPEG-TS segment; curl checks HTTP headers.",
             )
             .notes(
-                "The server does NOT synthesize MPEG-TS. curl and the m3u8 structure validate fully; \
-                 a real media player (ffplay/VLC) needs valid segment bytes, which the model must \
-                 supply hex-encoded (e.g. a real .ts). Text segment bodies are for structural tests, \
-                 not playback.",
+                "Beta covers supplied VOD playlists and media segments. Playback requires valid \
+                 segment bytes supplied with encoding=hex. Text segment bodies are for structural \
+                 tests. LL-HLS and encrypted streams are outside the tested surface.",
             )
-            .request_only("HLS is HTTP request/response; a server cannot send a peer anything unprompted")
+            .request_only(
+                "HLS is HTTP request/response; a server cannot send a peer anything unprompted",
+            )
             .history(crate::protocol::metadata::HistoryMode::Off)
             .batching(crate::protocol::metadata::BatchingMode::Unsupported)
             .build()
