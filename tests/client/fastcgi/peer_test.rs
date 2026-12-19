@@ -1,12 +1,33 @@
 //! NetGet's FastCGI client against flup 1.0.3 — an independent WSGI FastCGI server, unchanged:
-//! GET with params and a header, a POST body, a 200 000-byte answer, FCGI_STDERR, 404, a
-//! redirect, GET_VALUES (answered, though flup's Python 3 lookup leaves it empty), and a slow request the client aborts after its timeout (flup records
-//! the abort and still ends the request). Fails, never skips.
-use crate::helpers::fastcgi::*;
+//! A handler sends a GET with params and a header, then sends a POST whose header depends on
+//! the CGI application's echo of the GET. Also checks a 200 000-byte answer, FCGI_STDERR, 404,
+//! a redirect, GET_VALUES, and a slow request the client aborts after its timeout. Fails if
+//! the peer is missing.
+use crate::helpers::fastcgi::{logs, peer_script, python, state};
+use netget::cli::management::ClientForm;
 use netget::state::{client_handles::ClientSendOutcome, AccessLogOwner};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::io::AsyncBufReadExt;
+use tokio::sync::mpsc;
+
+const POST_AFTER_ECHO: &str = r#"
+import json, sys
+
+event = json.load(sys.stdin)['event']
+actions = []
+if event.get('status') == 200 and event['headers'].get('x-flup') == 'yes':
+    echo = json.loads(event['body'])
+    if echo['method'] == 'GET':
+        actions = [{
+            'type': 'fastcgi_request',
+            'method': 'POST',
+            'path': '/echo',
+            'headers': {'Content-Type': 'text/plain', 'X-Test': 'echoed-' + echo['custom']},
+            'body': 'b' * 100_000,
+        }]
+print(json.dumps({'actions': actions}))
+"#;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn client_sends_requests_to_flup() {
@@ -28,17 +49,64 @@ async fn client_sends_requests_to_flup() {
     .unwrap();
     let port = first["port"].as_u64().unwrap();
     let state = state();
-    let cid = client_in(
+    let (tx, _status_rx) = mpsc::unbounded_channel();
+    let cid = ClientForm {
+        protocol: "fastcgi".into(),
+        remote_addr: Some(format!("127.0.0.1:{port}")),
+        instruction: Some(String::new()),
+        startup_params: Some(json!({"document_root": "/srv/app", "request_timeout_secs": 1})),
+        event_handlers: Some(vec![
+            json!({"event_pattern": "fastcgi_connected", "handler": {"type": "static", "actions": [{
+                "type": "fastcgi_request", "path": "/echo", "query": "x=1",
+                "headers": {"X-Test": "flup"}, "params": {"NETGET_CUSTOM": "yes"}
+            }]}}),
+            json!({"event_pattern": "fastcgi_response", "handler": {
+                "type": "script", "language": "python", "code": POST_AFTER_ECHO
+            }}),
+            json!({"event_pattern": "fastcgi_values", "handler": {"type": "static", "actions": []}}),
+        ]),
+        ..Default::default()
+    }
+    .create(
         &state,
-        format!("127.0.0.1:{port}"),
-        json!({"document_root": "/srv/app", "request_timeout_secs": 1}),
+        netget::llm::OllamaClient::new("http://127.0.0.1:1"),
+        tx,
     )
     .await
     .unwrap();
     let owner = AccessLogOwner::Client(cid.as_u32());
+    let handled = logs(&state, owner, "fastcgi_response", 2).await;
+    assert_eq!(
+        (
+            handled[0].request["status"].as_u64(),
+            handled[0].request["headers"]["x-flup"].as_str()
+        ),
+        (Some(200), Some("yes"))
+    );
+    let echo: Value = serde_json::from_str(handled[0].request["body"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        echo,
+        json!({"method": "GET", "uri": "/echo?x=1", "query": "x=1", "script_filename": "/srv/app/echo", "content_type": null, "x_test": "flup", "custom": "yes", "body_length": 0, "body_head": ""})
+    );
+    // The CGI application reports what it parsed from FastCGI, including the POST header
+    // that the handler built using the first response.
+    let echo: Value = serde_json::from_str(handled[1].request["body"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (
+            echo["method"].as_str(),
+            echo["body_length"].as_u64(),
+            echo["content_type"].as_str(),
+            echo["x_test"].as_str()
+        ),
+        (
+            Some("POST"),
+            Some(100_000),
+            Some("text/plain"),
+            Some("echoed-yes")
+        )
+    );
+
     for a in [
-        json!({"type":"fastcgi_request","path":"/echo","query":"x=1","headers":{"X-Test":"flup"},"params":{"NETGET_CUSTOM":"yes"}}),
-        json!({"type":"fastcgi_request","method":"POST","path":"/echo","headers":{"Content-Type":"text/plain"},"body":"b".repeat(100_000)}),
         json!({"type":"fastcgi_request","path":"/big"}),
         json!({"type":"fastcgi_request","path":"/stderr"}),
         json!({"type":"fastcgi_request","path":"/missing"}),
@@ -56,24 +124,6 @@ async fn client_sends_requests_to_flup() {
     }
     let rows = logs(&state, owner, "fastcgi_response", 7).await;
     let r: Vec<&Value> = rows.iter().map(|r| &r.request).collect();
-    assert_eq!(
-        (r[0]["status"].as_u64(), r[0]["headers"]["x-flup"].as_str()),
-        (Some(200), Some("yes"))
-    );
-    let echo: Value = serde_json::from_str(r[0]["body"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        echo,
-        json!({"method": "GET", "uri": "/echo?x=1", "query": "x=1", "script_filename": "/srv/app/echo", "content_type": null, "x_test": "flup", "custom": "yes", "body_length": 0, "body_head": ""})
-    );
-    let echo: Value = serde_json::from_str(r[1]["body"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        (
-            echo["method"].as_str(),
-            echo["body_length"].as_u64(),
-            echo["content_type"].as_str()
-        ),
-        (Some("POST"), Some(100_000), Some("text/plain"))
-    );
     assert_eq!(r[2]["body"].as_str().unwrap().len(), 200_000);
     assert_eq!(
         (r[3]["body"].as_str(), r[3]["stderr"].as_str()),
