@@ -1,14 +1,14 @@
 name: Release
 
-# Tag push (v*) builds all targets, creates the GitHub Release, and publishes
-# the npm packages. workflow_dispatch runs the build matrix only (validation).
+# Builds all targets. Tag refs also run the peer gate, create the GitHub Release,
+# and publish the npm packages and container image.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   protocol-validation:
@@ -230,11 +230,14 @@ jobs:
     needs: [build, protocol-validation]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: netget-*
           merge-multiple: true
       - name: Verify archives and build checksum manifest
         run: |
@@ -251,6 +254,16 @@ jobs:
             --notes "$(cat .github/release-notes-platforms.md)" \
             --generate-notes \
             artifacts/*
+
+  docker-publish:
+    name: Publish container images
+    needs: github-release
+    uses: ./.github/workflows/docker.yml
+    with:
+      release: ${{ github.ref_name }}
+    permissions:
+      contents: read
+      packages: write
 
   npm-publish:
     name: Publish npm packages
@@ -269,6 +282,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: netget-*
           merge-multiple: true
       - name: Verify downloaded archives
         run: |

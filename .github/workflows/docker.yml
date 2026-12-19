@@ -3,18 +3,20 @@ name: Docker
 # Builds the repository's Dockerfile for linux/amd64 and linux/arm64 and publishes one
 # multi-arch image to ghcr.io/netget-net/netget.
 #
-# A tag push (v*) publishes `X.Y.Z` and `latest`; workflow_dispatch publishes the tag given in
-# its `tag` input (default `latest`) from whatever ref it is dispatched against. Pushes to
-# master start nothing, like every other workflow here.
-# A manual dispatch with a release tag packages the published Linux -full binaries.
+# release.yml calls this workflow after the GitHub Release exists. It packages the published
+# Linux -full binaries as `X.Y.Z` and also publishes `latest` if this is the current release.
+# A manual dispatch with a `release` uses the same path. A dispatch with only `tag` builds
+# from source at the selected ref and publishes that image tag (default `latest`).
 #
-# Each architecture builds on a native runner and is pushed by digest; the merge job then
-# writes one manifest list over both digests under every requested tag. That is Docker's
-# documented multi-platform pattern without emulation: a NetGet release build compiles every
-# protocol, and under QEMU it would not finish inside a job's time limit.
+# Each architecture uses a native runner and pushes by digest; the merge job joins both digests
+# in one multi-arch manifest list.
 on:
-  push:
-    tags: ['v*']
+  workflow_call:
+    inputs:
+      release:
+        description: Published release tag to package
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -27,7 +29,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 # One publish per ref at a time; a second dispatch waits rather than racing the first to the
 # same tag.
@@ -43,8 +44,7 @@ jobs:
     name: Resolve tags and labels
     runs-on: ubuntu-24.04
     outputs:
-      tags: ${{ steps.meta.outputs.tags }}
-      smoke_tag: ${{ steps.meta.outputs.smoke_tag }}
+      tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
       description: ${{ steps.meta.outputs.description }}
       licenses: ${{ steps.meta.outputs.licenses }}
@@ -59,9 +59,6 @@ jobs:
         id: meta
         shell: bash
         env:
-          EVENT: ${{ github.event_name }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag }}
           RELEASE: ${{ inputs.release }}
           GH_TOKEN: ${{ github.token }}
@@ -81,16 +78,7 @@ jobs:
             [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE" == "v$version" ]]
             gh release view "$RELEASE" --json isDraft,isPrerelease --jq \
               'select(.isDraft == false and .isPrerelease == false) | "published"' | grep -qx published
-            tags="$version"
-            smoke_tag="$version"
-          elif [ "$EVENT" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
-            tag_version="${REF_NAME#v}"
-            if [ "$tag_version" != "$version" ]; then
-              echo "Tag $REF_NAME does not match Cargo.toml version $version" >&2
-              exit 1
-            fi
-            tags="$tag_version latest"
-            smoke_tag="$tag_version"
+            tag="$version"
           else
             tag="${INPUT_TAG:-latest}"
             # Docker's tag grammar: [A-Za-z0-9_][A-Za-z0-9_.-]{0,127}
@@ -98,26 +86,26 @@ jobs:
               echo "'$tag' is not a valid image tag" >&2
               exit 1
             fi
-            tags="$tag"
-            smoke_tag="$tag"
           fi
 
           {
-            echo "tags=$tags"
-            echo "smoke_tag=$smoke_tag"
+            echo "tag=$tag"
             echo "version=$version"
             echo "description=$description"
             echo "licenses=$licenses"
             echo "revision=$(git rev-parse HEAD)"
             echo "release=$RELEASE"
           } >> "$GITHUB_OUTPUT"
-          echo "Publishing $IMAGE as: $tags (Cargo.toml version $version)"
+          echo "Preparing $IMAGE:$tag (Cargo.toml version $version)"
 
   build:
     name: build (${{ matrix.arch }})
     needs: prepare
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: true
       matrix:
@@ -185,8 +173,8 @@ jobs:
       # tags the manifest list. The GHA cache is scoped per architecture so the two builds do
       # not evict each other; mode=max keeps the builder stage's layers too. The cargo target
       # directory is a BuildKit cache mount, which is not exported to the GHA cache, so a
-      # source change still compiles from scratch — the cache saves the unchanged-commit
-      # rebuild (a dispatch followed by the tag at the same commit) and the apt layers.
+      # source change in a source dispatch still compiles from scratch. The cache saves the
+      # unchanged-commit rebuild and the apt layers.
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v6
@@ -237,6 +225,13 @@ jobs:
     name: Publish multi-arch manifest
     needs: [prepare, build]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      # Keep the latest-release lookup and tag push ordered across release refs.
+      group: netget-container-publication
+      queue: max
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -257,7 +252,7 @@ jobs:
       - name: Create manifest list and push tags
         working-directory: ${{ runner.temp }}/digests
         env:
-          TAGS: ${{ needs.prepare.outputs.tags }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           DESCRIPTION: ${{ needs.prepare.outputs.description }}
           LICENSES: ${{ needs.prepare.outputs.licenses }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
@@ -272,13 +267,15 @@ jobs:
             ls -la
             exit 1
           fi
-          args=()
-          for t in $TAGS; do args+=(-t "$IMAGE:$t"); done
-          if [ -n "$RELEASE" ] && [ "$(gh release view --json tagName --jq .tagName)" = "$RELEASE" ]; then
-            args+=(-t "$IMAGE:latest")
-          fi
           sources=()
           for d in *; do sources+=("$IMAGE@sha256:$d"); done
+          args=(-t "$IMAGE:$TAG")
+          if [ -n "$RELEASE" ]; then
+            latest=$(gh release view --json tagName --jq .tagName)
+            if [ "$latest" = "$RELEASE" ]; then
+              args+=(-t "$IMAGE:latest")
+            fi
+          fi
           docker buildx imagetools create \
             "${args[@]}" \
             --annotation "index:org.opencontainers.image.description=$DESCRIPTION" \
@@ -288,7 +285,7 @@ jobs:
 
       - name: Inspect the manifest list
         env:
-          TAG: ${{ needs.prepare.outputs.smoke_tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
           docker buildx imagetools inspect "$IMAGE:$TAG"
@@ -304,7 +301,7 @@ jobs:
       # `docker pull`, not the build's local copy.
       - name: Smoke test (amd64)
         env:
-          TAG: ${{ needs.prepare.outputs.smoke_tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail

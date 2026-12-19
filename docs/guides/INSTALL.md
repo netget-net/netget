@@ -76,10 +76,11 @@ docker run --rm -p 18040:18040 -e NETGET_MCP_TOKEN="$(openssl rand -hex 32)" \
     ghcr.io/netget-net/netget
 ```
 
-Each release tag `vX.Y.Z` publishes `X.Y.Z` and `latest`; the image can also be published by
-hand under any tag. `.github/workflows/docker.yml` builds each architecture on a native GitHub
-runner (no emulation), pushes both by digest and joins them into one manifest list, then pulls
-the result and runs `--version`. To build it yourself instead:
+After the GitHub Release is published, `.github/workflows/docker.yml` checks the published
+`-full` archive checksums and packages those binaries on native runners. It verifies both
+images by digest and publishes the manifest as `X.Y.Z`. The current GitHub release also gets
+`latest`. A manual dispatch can package a published release or build from source at the
+selected ref. To build locally:
 
 ```bash
 docker build -t netget .

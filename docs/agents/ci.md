@@ -16,10 +16,12 @@ and libpcsclite.
 `Dockerfile` in step.
 `ci.yml` runs on pull requests and on demand. **A push to `master` does not start CI.**
 `fuzz.yml` remains an on-demand search.
-`docker.yml` publishes the `Dockerfile` as the multi-arch image `ghcr.io/netget-net/netget` on
-release tags (`X.Y.Z` and `latest`) and on manual dispatch (`-f tag=<tag>`, default `latest`):
-amd64 and arm64 each build on a native runner and push by digest, a final job joins them with
-`imagetools create`, checks both platforms are listed and runs `--version` on the pulled image.
+`release.yml` calls `docker.yml` after the GitHub Release job succeeds. For each native
+architecture, the container job verifies the published `-full` archive checksum, packages the
+binary and runs `--version` from the image digest. The final job joins both digests, publishes
+`X.Y.Z` and updates `latest` for the current GitHub release. Manifest jobs serialize that
+publication across refs. Manual dispatch can package a release (`-f release=vX.Y.Z`) or build
+from source (`-f tag=<tag>`, default `latest`).
 
 **Local verification is the evidence for routine work.** Before pushing Rust changes, run
 `cargo fmt --check`, relevant regressions and the affected server/client suites with their
