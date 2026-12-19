@@ -336,13 +336,12 @@ For DATA, respond with '354 Start mail input' then '250 Message accepted'.
 ## Maturity: Beta
 
 Two independent clients complete real sessions in `tests/server/smtp/real_client_test.rs`, and
-both tests fail rather than skip when the client is absent: python3's stdlib `smtplib` (EHLO
-with its feature table, NOOP, VRFY, MAIL with `SIZE=`, an accepted and a refused RCPT, DATA
-with a dot-stuffed, folded, UTF-8 message, RSET, a MAIL refused for its declared size, QUIT)
-and curl's libcurl SMTP (EHLO, MAIL with `SIZE=`, two RCPTs, an uploaded message, QUIT). The
-pcap oracle reads smtplib's session through a recording relay. Not driven by either: `HELO`
-(covered by `test.rs`), `EXPN`, `HELP`, and anything this server does not implement (STARTTLS,
-AUTH, PIPELINING, BDAT). What the clients found is in that file's header.
+both tests fail rather than skip when the client is absent. Python's stdlib `smtplib` checks
+the HELO greeting, EHLO feature table, NOOP, VRFY, a multiline EXPN expansion, HELP, MAIL
+with `SIZE=`, an accepted and a refused RCPT, DATA with a dot-stuffed, folded, UTF-8 message,
+RSET, a MAIL refused for its declared size, and QUIT. Curl's libcurl SMTP drives EHLO, MAIL
+with `SIZE=`, two RCPTs, a message upload and QUIT. The pcap oracle dissects both plaintext
+sessions through recording relays. The SMTPS handshake deadline has separate wire coverage.
 
 ## References
 

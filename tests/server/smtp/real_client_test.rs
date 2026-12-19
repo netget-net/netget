@@ -10,17 +10,16 @@
 //! | Verb | `smtplib` | curl |
 //! |---|---|---|
 //! | greeting (220) | read in `SMTP.__init__` | read |
+//! | `HELO` (NetGet's single-line greeting) | `helo()` | - |
 //! | `EHLO` (NetGet's own reply: `SIZE`, `8BITMIME`) | `ehlo()`, features parsed | sent, `SIZE` used |
 //! | `NOOP` | `noop()` | - |
 //! | `VRFY` | `verify()` | - |
+//! | `EXPN` and `HELP` | `expn()` reads a multiline expansion, `docmd()` reads the assistance reply | - |
 //! | `MAIL FROM` with `SIZE=` | twice; the second declares more than the limit | once, with `SIZE=` |
 //! | `RCPT TO`, accepted and refused | both | two accepted |
 //! | `DATA` + message + `.` | `data()`, dot-stuffed by smtplib | upload, dot-stuffed by libcurl |
 //! | `RSET` | `rset()` | - |
 //! | `QUIT` | `quit()` | sent |
-//!
-//! `HELO`, `EXPN` and `HELP` are not driven by either: the model answers them like any other
-//! verb, and `HELO` is NetGet's single-line form of the EHLO reply, covered by `test.rs`.
 //!
 //! # What these clients found
 //!
@@ -49,14 +48,16 @@
 //! `declared_size` refusal is asserted (smtplib's second `MAIL` must read `552`) but was not
 //! separately reverted.
 //!
-//! The pcap oracle reads smtplib's session as it crossed a recording relay, so Wireshark's own
-//! SMTP dissector checks the replies' framing too.
+//! Both sessions go through recording relays. The pcap oracle runs Wireshark's SMTP dissector
+//! over the commands and replies each client exchanged.
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,mcp-http,sqlite,terminal-snapshot \
 //!       --test server -- server::smtp::real_client_test --test-threads=8
 
 use crate::helpers::mock_builder::MockLlmBuilder;
+use crate::helpers::pcap_oracle::PcapOracle;
+use crate::helpers::recording_relay::{self, Recording};
 use crate::helpers::{self, E2EResult, NetGetConfig};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -76,6 +77,8 @@ host, port = sys.argv[1], int(sys.argv[2])
 out = {"smtplib_file": smtplib.__file__, "python": sys.version.split()[0]}
 
 s = smtplib.SMTP(host, port, local_hostname="client.example.org", timeout=30)
+code, msg = s.helo()
+out["helo"] = [code, msg.decode()]
 code, msg = s.ehlo()
 out["ehlo"] = [code, msg.decode()]
 out["esmtp_features"] = s.esmtp_features
@@ -83,6 +86,10 @@ out["noop"] = list(s.noop())
 out["noop"][1] = out["noop"][1].decode()
 code, msg = s.verify("alice")
 out["vrfy"] = [code, msg.decode()]
+code, msg = s.expn("engineering")
+out["expn"] = [code, msg.decode()]
+code, msg = s.docmd("HELP", "EXPN")
+out["help"] = [code, msg.decode()]
 
 # A message with every line shape the framing has to get right: a folded header, a line that
 # starts with a dot (smtplib doubles it on the wire), a line that is a space and a dot (sent as
@@ -277,6 +284,24 @@ fn smtp_rules(
         ]))
         .expect_calls(count("quit"))
         .and();
+    for (verb, argument, reply) in [
+        (
+            "EXPN",
+            "engineering",
+            "250-alice@example.com\r\n250 bob@example.com",
+        ),
+        ("HELP", "EXPN", "214 EXPN list expands a mailing list"),
+    ] {
+        mock = mock
+            .on_event("smtp_command")
+            .and_event_data_contains("verb", verb)
+            .and_event_data_contains("command", argument)
+            .respond_with_actions(serde_json::json!([
+                {"type": "send_smtp_message", "message": reply}
+            ]))
+            .expect_calls(count(verb))
+            .and();
+    }
     for verb in ["NOOP", "RSET"] {
         mock = mock
             .on_event("smtp_command")
@@ -290,6 +315,12 @@ fn smtp_rules(
     mock
 }
 
+fn assert_clean_smtp_capture(streams: &Arc<Mutex<Vec<Recording>>>) {
+    let recorded = recording_relay::recorded(streams);
+    assert_eq!(recorded.len(), 1, "one SMTP connection crossed the relay");
+    recording_relay::replay(PcapOracle::tcp("smtp"), &recorded[0]).assert_clean();
+}
+
 /// The body the model must be handed for smtplib's message: dot-unstuffed, `" ."` kept as a
 /// line of text, CRLF shown as `\n`.
 const EXPECTED_BODY: &str =
@@ -298,8 +329,8 @@ const EXPECTED_BODY: &str =
 /// smtplib: two transactions on one connection, the second refused at `MAIL FROM` for its
 /// declared size.
 ///
-/// LLM calls: 1 startup + greeting + NOOP + VRFY + MAIL + 2 RCPT + DATA + message + RSET +
-/// NOOP + QUIT = **12**. EHLO and the oversized MAIL are answered by NetGet.
+/// LLM calls: 1 startup + greeting + NOOP + VRFY + EXPN + HELP + MAIL + 2 RCPT + DATA +
+/// message + RSET + NOOP + QUIT = **14**. HELO, EHLO and the oversized MAIL are answered by NetGet.
 #[tokio::test]
 async fn smtplib_completes_a_mail_transaction_against_the_smtp_server() -> E2EResult<()> {
     let python = require_python_smtplib().await?;
@@ -318,6 +349,8 @@ async fn smtplib_completes_a_mail_transaction_against_the_smtp_server() -> E2ERe
                 ("greeting", 1),
                 ("NOOP", 2),
                 ("vrfy", 1),
+                ("EXPN", 1),
+                ("HELP", 1),
                 ("mail", 1),
                 ("rcpt_ok", 1),
                 ("rcpt_refused", 1),
@@ -337,7 +370,7 @@ async fn smtplib_completes_a_mail_transaction_against_the_smtp_server() -> E2ERe
     .map_err(|_| "netget startup timed out")??;
     helpers::wait_for_server_listening(&server, Duration::from_secs(30)).await?;
     let upstream: std::net::SocketAddr = format!("127.0.0.1:{}", server.port).parse()?;
-    let (relay, streams) = crate::helpers::recording_relay::tcp_relay(upstream).await;
+    let (relay, streams) = recording_relay::tcp_relay(upstream).await;
     println!("  SMTP server on {upstream}, recording relay on {relay}");
 
     let out = timeout(
@@ -366,6 +399,10 @@ async fn smtplib_completes_a_mail_transaction_against_the_smtp_server() -> E2ERe
     let parsed: serde_json::Value = serde_json::from_str(&stdout)
         .map_err(|e| format!("smtplib driver did not emit JSON ({e}).\nstdout:\n{stdout}"))?;
 
+    assert_eq!(
+        parsed["helo"],
+        serde_json::json!([250, "mx.example.com greets client.example.org"])
+    );
     // EHLO: NetGet's own reply, parsed by smtplib into its feature table.
     assert_eq!(parsed["ehlo"][0], 250);
     assert_eq!(
@@ -379,6 +416,14 @@ async fn smtplib_completes_a_mail_transaction_against_the_smtp_server() -> E2ERe
     );
     assert_eq!(parsed["noop"][0], 250);
     assert_eq!(parsed["vrfy"][0], 252);
+    assert_eq!(
+        parsed["expn"],
+        serde_json::json!([250, "alice@example.com\nbob@example.com"])
+    );
+    assert_eq!(
+        parsed["help"],
+        serde_json::json!([214, "EXPN list expands a mailing list"])
+    );
     assert_eq!(parsed["mail"][0], 250);
     assert_eq!(parsed["rcpt_ok"][0], 250);
     assert_eq!(parsed["rcpt_refused"][0], 550);
@@ -411,14 +456,7 @@ async fn smtplib_completes_a_mail_transaction_against_the_smtp_server() -> E2ERe
     assert_eq!(event["headers"]["from"], "Grace Hopper <grace@example.org>");
     assert_eq!(event["headers"]["x-folded"], "first part second part");
 
-    // Wireshark's SMTP dissector over what crossed.
-    let recorded = crate::helpers::recording_relay::recorded(&streams);
-    assert_eq!(recorded.len(), 1, "one SMTP connection crossed the relay");
-    crate::helpers::recording_relay::replay(
-        crate::helpers::pcap_oracle::PcapOracle::tcp("smtp"),
-        &recorded[0],
-    )
-    .assert_clean();
+    assert_clean_smtp_capture(&streams);
 
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;
@@ -461,7 +499,8 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
     .await
     .map_err(|_| "netget startup timed out")??;
     helpers::wait_for_server_listening(&server, Duration::from_secs(30)).await?;
-    let port = server.port;
+    let upstream = std::net::SocketAddr::from(([127, 0, 0, 1], server.port));
+    let (relay, streams) = recording_relay::tcp_relay(upstream).await;
 
     let dir = tempfile::tempdir()?;
     let body_path = dir.path().join("message.eml");
@@ -477,13 +516,16 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
         Duration::from_secs(90),
         Command::new("curl")
             .args([
+                "--disable",
+                "--noproxy",
+                "127.0.0.1",
                 "--silent",
                 "--show-error",
                 "--verbose",
                 "--max-time",
                 "60",
                 "--crlf",
-                &format!("smtp://127.0.0.1:{port}/client.example.org"),
+                &format!("smtp://{relay}/client.example.org"),
                 "--mail-from",
                 "ops@example.org",
                 "--mail-rcpt",
@@ -521,6 +563,8 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
         seen[0]["headers"]["to"],
         "alice@example.com, bob@example.com"
     );
+
+    assert_clean_smtp_capture(&streams);
 
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;

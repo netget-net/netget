@@ -241,20 +241,19 @@ impl Protocol for SmtpProtocol {
             .e2e_testing(
                 "Two independent clients complete mail transactions in \
                  tests/server/smtp/real_client_test.rs, failing rather than skipping when \
-                 absent: python3's stdlib smtplib (EHLO, NOOP, VRFY, MAIL with SIZE, accepted \
-                 and refused RCPT, a dot-stuffed folded UTF-8 message, RSET, a MAIL refused for \
-                 its size, QUIT) and curl's libcurl SMTP (EHLO, MAIL with SIZE, two RCPTs, an \
-                 uploaded message, QUIT). The pcap oracle reads smtplib's session; raw-socket \
-                 tests cover the end-of-data rule, SIZE, bounds and failure replies",
+                 absent: python3's stdlib smtplib (HELO, EHLO, NOOP, VRFY, multiline EXPN, HELP, \
+                 MAIL with SIZE, accepted and refused RCPT, a dot-stuffed folded UTF-8 message, \
+                 RSET, a MAIL refused for its size, QUIT) and curl's libcurl SMTP (EHLO, MAIL \
+                 with SIZE, two RCPTs, an uploaded message, QUIT). The pcap oracle reads both \
+                 plaintext sessions. Raw-socket tests cover end-of-data, SIZE and failure replies.",
             )
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(25))
             .well_known_port(25)
             .notes(
-                "Accepts mail but stores nothing - the model answers every command, and a \
-                 message reaches it as one event (headers, body, size) at its terminating '.'. \
-                 EHLO is NetGet's own (SIZE 10485760, 8BITMIME). No AUTH, no STARTTLS, no \
-                 PIPELINING advertised; HELO, EXPN and HELP are answered by the model but \
-                 driven by neither real client.",
+                "Accepts mail without storing it. The model receives one event for the whole \
+                 message (headers, body, size) at its terminating '.'. NetGet answers HELO \
+                 and EHLO directly (SIZE 10485760, 8BITMIME). AUTH and STARTTLS are unsupported. \
+                 PIPELINING is unadvertised. Beta covers the tested plaintext transactions.",
             )
             .max_inbound_bytes(crate::server::smtp::MAX_LINE_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Last(
