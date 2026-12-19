@@ -55,6 +55,19 @@ fi
 
 grep -oE "^${repo_root}/[A-Za-z0-9_/.-]+\.rs:$" "$tmp/emit.txt" \
   | sed "s|^${repo_root}/||; s|:$||" \
+  | awk -F / '
+      # #[path = "../..."] modules can retain their parent segments in the rustfmt header.
+      {
+        depth = 0
+        for (i = 1; i <= NF; i++) {
+          if ($i == "." || $i == "") continue
+          if ($i == ".." && depth > 0 && component[depth] != "..") depth--
+          else component[++depth] = $i
+        }
+        for (i = 1; i <= depth; i++) printf "%s%s", (i == 1 ? "" : "/"), component[i]
+        printf "\n"
+      }
+    ' \
   | sort -u > "$tmp/reachable.txt"
 
 if [ ! -s "$tmp/reachable.txt" ]; then

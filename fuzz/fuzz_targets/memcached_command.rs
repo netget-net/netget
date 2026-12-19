@@ -35,10 +35,17 @@ fuzz_target!(|data: &[u8]| {
     let mut rest = data;
     for _ in 0..4096 {
         let parsed = parse_command(rest);
-        assert!(same(&parsed, &parse_command(rest)), "parse_command disagreed with itself");
+        assert!(
+            same(&parsed, &parse_command(rest)),
+            "parse_command disagreed with itself"
+        );
         match parsed {
             Parsed::Complete { command, consumed } => {
-                assert!(consumed > 0 && consumed <= rest.len(), "consumed {consumed} of {}", rest.len());
+                assert!(
+                    consumed > 0 && consumed <= rest.len(),
+                    "consumed {consumed} of {}",
+                    rest.len()
+                );
                 match &command {
                     Command::Retrieval { keys, .. } => {
                         assert!(!keys.is_empty());
@@ -68,8 +75,14 @@ fuzz_target!(|data: &[u8]| {
                             }
                         }
                     }
-                    Command::Storage { bytes, data, key, .. } => {
-                        assert_eq!(*bytes, data.len(), "the data block is what <bytes> declared");
+                    Command::Storage {
+                        bytes, data, key, ..
+                    } => {
+                        assert_eq!(
+                            *bytes,
+                            data.len(),
+                            "the data block is what <bytes> declared"
+                        );
                         assert!(*bytes <= MAX_VALUE_LEN);
                         assert!(key.len() <= MAX_KEY_LEN);
                     }
@@ -78,7 +91,11 @@ fuzz_target!(|data: &[u8]| {
                 rest = &rest[consumed..];
             }
             Parsed::Invalid { consumed, .. } => {
-                assert!(consumed > 0 && consumed <= rest.len(), "consumed {consumed} of {}", rest.len());
+                assert!(
+                    consumed > 0 && consumed <= rest.len(),
+                    "consumed {consumed} of {}",
+                    rest.len()
+                );
                 rest = &rest[consumed..];
             }
             Parsed::Incomplete => {

@@ -38,7 +38,11 @@ fn timestamp(data: &[u8], offset: usize) -> u64 {
 
 fuzz_target!(|data: &[u8]| {
     let verdict = parse_ntp_request(data);
-    assert_eq!(verdict, parse_ntp_request(data), "parse_ntp_request disagreed with itself");
+    assert_eq!(
+        verdict,
+        parse_ntp_request(data),
+        "parse_ntp_request disagreed with itself"
+    );
 
     match verdict {
         Ok(request) => {
@@ -46,8 +50,9 @@ fuzz_target!(|data: &[u8]| {
             assert!((1..=4).contains(&request.version));
             assert!(request.mode == 3 || (request.version == 1 && request.mode == 0));
 
-            let protocol = NtpProtocol::for_request(Some(request.transmit_timestamp), request.version)
-                .received_at(timestamp(data, 32));
+            let protocol =
+                NtpProtocol::for_request(Some(request.transmit_timestamp), request.version)
+                    .received_at(timestamp(data, 32));
             let action = serde_json::json!({
                 "type": "send_ntp_time_response",
                 "leap_indicator": data[0] >> 6,
@@ -64,7 +69,11 @@ fuzz_target!(|data: &[u8]| {
                 Ok(ActionResult::Output(reply)) => {
                     assert_eq!(reply.len(), NTP_HEADER_LEN, "an NTP reply is 48 bytes");
                     assert_eq!(reply[0] & 0x07, 4, "a reply is mode 4");
-                    assert_eq!((reply[0] >> 3) & 0x07, request.version, "the version is echoed");
+                    assert_eq!(
+                        (reply[0] >> 3) & 0x07,
+                        request.version,
+                        "the version is echoed"
+                    );
                     assert_eq!(
                         u64::from_be_bytes(reply[24..32].try_into().unwrap()),
                         request.transmit_timestamp,
@@ -94,8 +103,14 @@ fuzz_target!(|data: &[u8]| {
         let protocol = NtpProtocol::new();
         let action = serde_json::json!({ "type": "send_ntp_response", "data": text });
         if let Ok(ActionResult::Output(bytes)) = protocol.execute_action(action) {
-            assert!(bytes.len() >= NTP_HEADER_LEN, "a raw packet shorter than the header");
-            assert!(bytes.len() * 2 <= text.len(), "more bytes than the hex can encode");
+            assert!(
+                bytes.len() >= NTP_HEADER_LEN,
+                "a raw packet shorter than the header"
+            );
+            assert!(
+                bytes.len() * 2 <= text.len(),
+                "more bytes than the hex can encode"
+            );
         }
     }
 });

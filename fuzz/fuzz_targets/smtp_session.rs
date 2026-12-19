@@ -64,7 +64,11 @@ fn check_message(message: &[u8]) {
     let event = smtp_message_event_data(message);
     assert_eq!(event["message_bytes"], message.len());
     let body = event["body"].as_str().expect("body is text");
-    assert!(body.len() <= MAX_EVENT_BODY_BYTES, "body of {} bytes", body.len());
+    assert!(
+        body.len() <= MAX_EVENT_BODY_BYTES,
+        "body of {} bytes",
+        body.len()
+    );
     let headers = event["headers"].as_object().expect("headers is an object");
     assert!(headers.len() <= MAX_EVENT_HEADERS);
 }

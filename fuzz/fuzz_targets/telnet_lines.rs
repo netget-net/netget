@@ -35,7 +35,10 @@ fn drain(decoder: &mut LineDecoder, out: &mut Vec<Outcome>) -> bool {
     loop {
         match decoder.next() {
             Next::Line { line, consumed } => {
-                assert!(line.len() <= MAX_LINE_BYTES, "a line past the bound was returned");
+                assert!(
+                    line.len() <= MAX_LINE_BYTES,
+                    "a line past the bound was returned"
+                );
                 assert!(!line.contains(&b'\n'), "a returned line holds a newline");
                 assert!(consumed > line.len(), "a line consumed no terminator");
                 out.push(Outcome::Line(line, consumed));
@@ -96,5 +99,8 @@ fuzz_target!(|data: &[u8]| {
             Outcome::TooLong => 0,
         })
         .sum();
-    assert!(total <= stream.len(), "more data bytes out than wire bytes in");
+    assert!(
+        total <= stream.len(),
+        "more data bytes out than wire bytes in"
+    );
 });
