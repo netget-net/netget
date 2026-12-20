@@ -104,6 +104,10 @@ function fail(msg) {
     process.exit(1);
 }
 
+function same(got, want, what) {
+    if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+}
+
 function waitFor(pred, what, ms = 15000) {
     const deadline = Date.now() + ms;
     return new Promise((resolve, reject) => {
@@ -123,9 +127,6 @@ const SMOKE_REASONING = 'smokethought: the peer wants its line shouted back';  /
 
 // site/js/thinking.js, at each point of a stream.
 function checkThinkingSplit() {
-    const same = (got, want, what) => {
-        if (JSON.stringify(got) !== JSON.stringify(want)) fail(`thinking.js: ${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
-    };
     const pick = (s) => ({ thinking: s.thinking, answer: s.answer, done: s.thinkingDone });
     const answer = '{"actions":[{"type":"send_telnet_line","line":"hi"}]}';
     const think = '<think>\nThey said hi.\nGreet them.\n</think>\n\n' + answer;
