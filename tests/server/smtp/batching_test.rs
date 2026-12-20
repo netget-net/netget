@@ -1,7 +1,7 @@
 //! Pipelined SMTP commands that arrive while the model is answering are answered together —
 //! and every command still gets exactly its own reply, in order.
 //!
-//! The client sends `MAIL FROM`, whose answer the mock delays, and while that call is running
+//! The client sends `MAIL FROM`, whose answer the mock holds, and while that call is running
 //! pipelines `RCPT TO:<b>`, `RCPT TO:<c>` and `NOOP` in one write. One test holds three runs:
 //!
 //! * **control, batching off** — four model calls, one per command;
@@ -10,12 +10,18 @@
 //! * **batching on, an answer one reply short** — every pipelined command is answered `451`
 //!   (temporary, accepts nothing) and the next command is answered normally: the session is
 //!   still in step.
+//!
+//! A separate run exhausts the model token budget for the batch, then restores it. Three
+//! `451 4.3.2` replies must come from one refused model request, and a later command succeeds.
 
 use std::time::Duration;
 
+use crate::helpers::arrival::wait_until_acknowledged;
 use crate::helpers::mock_builder::MockLlmBuilder;
+use crate::helpers::mock_config::MockGate;
 use crate::helpers::mock_ollama::MockOllamaServer;
 use netget::cli::management::ServerForm;
+use netget::llm::RateLimiterConfig;
 use netget::state::app_state::AppState;
 use netget::state::ServerId;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -26,6 +32,7 @@ enum Mode {
     Off,
     On,
     OnShortAnswer,
+    OnOverload,
 }
 
 async fn wait_for_port(state: &AppState, id: ServerId) -> u16 {
@@ -53,6 +60,7 @@ async fn read_reply<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> Strin
 /// Returns the replies the client read and, for every `smtp_command` model call other than
 /// the greeting, its prompt and event data.
 async fn run(mode: Mode) -> (Vec<String>, Vec<(String, serde_json::Value)>) {
+    let mail_answer = MockGate::new();
     let batched_answer = if mode == Mode::OnShortAnswer {
         serde_json::json!([
             {"type": "send_smtp_ok", "message": "b accepted"},
@@ -79,15 +87,15 @@ async fn run(mode: Mode) -> (Vec<String>, Vec<(String, serde_json::Value)>) {
             .and_event_data_contains("command", "NOOP")
             .and_prompt_containing("answers all 3 together")
             .respond_with_actions(batched_answer)
-            .expect_calls(if mode == Mode::Off { 0 } else { 1 })
+            .expect_calls(usize::from(matches!(mode, Mode::On | Mode::OnShortAnswer)))
             .and()
-            // Answered slowly, so the rest arrives during this call.
+            // Keep MAIL in progress until the following lines have reached the server.
             .on_event("smtp_command")
             .and_event_data_contains("command", "MAIL FROM")
             .respond_with_actions(serde_json::json!([
                 {"type": "send_smtp_ok", "message": "sender ok"}
             ]))
-            .after_delay(Duration::from_millis(1500))
+            .held_until(&mail_answer)
             .expect_calls(1)
             .and()
             // One command at a time.
@@ -105,7 +113,7 @@ async fn run(mode: Mode) -> (Vec<String>, Vec<(String, serde_json::Value)>) {
             .expect_calls(match mode {
                 Mode::Off => 3,
                 Mode::On => 0,
-                Mode::OnShortAnswer => 1,
+                Mode::OnShortAnswer | Mode::OnOverload => 1,
             })
             .build(),
     )
@@ -141,9 +149,11 @@ async fn run(mode: Mode) -> (Vec<String>, Vec<(String, serde_json::Value)>) {
         .write_all(b"MAIL FROM:<a@example.com>\r\n")
         .await
         .expect("write");
-    // Greeting + MAIL: the slow call is running.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while mock.call_count().await < 2 {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while !mock.recorded_calls().await.iter().any(|call| {
+        call.context.event_type.as_deref() == Some("smtp_command")
+            && call.context.event_data["command"] == "MAIL FROM:<a@example.com>"
+    }) {
         assert!(
             tokio::time::Instant::now() < deadline,
             "MAIL never reached the model"
@@ -154,11 +164,36 @@ async fn run(mode: Mode) -> (Vec<String>, Vec<(String, serde_json::Value)>) {
         .write_all(b"RCPT TO:<b@example.com>\r\nRCPT TO:<c@example.com>\r\nNOOP\r\n")
         .await
         .expect("write");
+    wait_until_acknowledged(write_half.as_ref()).await;
+    let limiter = state.get_rate_limiter().await;
+    let original_config = limiter.get_config().await;
+    let prior_discards = limiter.get_stats().await.requests_discarded;
+    if mode == Mode::OnOverload {
+        state
+            .configure_rate_limiter(RateLimiterConfig {
+                token_limit: Some(0),
+                ..original_config.clone()
+            })
+            .await
+            .expect("exhaust budget before releasing MAIL");
+    }
+    mail_answer.release();
     let mut replies = Vec::new();
     for _ in 0..4 {
         replies.push(read_reply(&mut reader).await);
     }
-    if mode == Mode::OnShortAnswer {
+    if mode == Mode::OnOverload {
+        assert_eq!(
+            limiter.get_stats().await.requests_discarded - prior_discards,
+            1,
+            "the three pipelined commands must cause one refused model request"
+        );
+        state
+            .configure_rate_limiter(original_config)
+            .await
+            .expect("restore model budget");
+    }
+    if matches!(mode, Mode::OnShortAnswer | Mode::OnOverload) {
         // Alone, so answered on its own: proves the session is still in step.
         write_half.write_all(b"NOOP\r\n").await.expect("write");
         replies.push(read_reply(&mut reader).await);
@@ -175,6 +210,26 @@ async fn run(mode: Mode) -> (Vec<String>, Vec<(String, serde_json::Value)>) {
         .collect();
     let _ = state.remove_server(id).await;
     (replies, calls)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pipelined_commands_refused_on_backend_overload_keep_the_session_in_step() {
+    let (replies, calls) = run(Mode::OnOverload).await;
+    assert_eq!(
+        replies,
+        [
+            "250 sender ok",
+            "451 4.3.2 Backend at capacity, try again later",
+            "451 4.3.2 Backend at capacity, try again later",
+            "451 4.3.2 Backend at capacity, try again later",
+            "250 noop done",
+        ]
+    );
+    let commands: Vec<_> = calls
+        .iter()
+        .map(|(_, event)| event["command"].as_str().expect("SMTP command"))
+        .collect();
+    assert_eq!(commands, ["MAIL FROM:<a@example.com>", "NOOP"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

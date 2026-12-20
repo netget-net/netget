@@ -136,9 +136,8 @@ A command whose verb says nothing (`VRFY`, an unknown verb) carries no hint. Eve
 carries `verb`, its first word upper-cased: verbs are case-insensitive and clients differ
 (smtplib sends `noop`, curl `NOOP`), so a rule or script should key on `verb`, not `command`.
 
-**One command, one reply.** SMTP here has no pipelining, so a second reply is read by the
-client as the answer to its *next* command and every reply after it is one step late. One
-`Output` of a batch is written - on the greeting as on every command - and the rest are logged
+**One command, one reply.** An extra reply shifts the client's view of the command sequence.
+When answering the greeting or a single command, one `Output` is written and the rest are logged
 `decision=duplicate_response_dropped`. The one written is the reply of the action the line's
 `answer_with` names when the batch has it (`smtp_preferred_actions`: the greeting, `354` for
 `DATA`, `221` for `QUIT`, `send_smtp_ok`/`send_smtp_error` for `MAIL`, `RCPT` and the
@@ -156,10 +155,11 @@ script, static or manual rule answers each command alone, because a fallen-back 
 concatenated replies could not be told apart). `SmtpSession::answer_batch` writes the answer
 only when it holds exactly one reply per command and a 354 only for `DATA`; otherwise every
 pipelined command gets `451 4.3.0` (`decision=fail_closed_batch_mismatch`), which keeps the
-client in step and accepts nothing. The EHLO reply still does not advertise `PIPELINING`, so
-batching applies to clients that pipeline anyway. `tests/server/smtp/batching_test.rs` holds
+client in step and accepts nothing. If model admission is overloaded, the batch instead gets
+one `451 4.3.2` reply per command and the session stays open. The EHLO reply does not advertise
+`PIPELINING`, so batching applies to clients that pipeline anyway. `tests/server/smtp/batching_test.rs` holds
 the control (off: one call per command), the claim (on: one call, same replies, same order)
-and the fail-closed short answer.
+and the short-answer and overload checks.
 
 **Inside `DATA`** a line is message text whatever it looks like: `EHLO` in a body is not
 answered by NetGet and reaches the model only inside the message. The state flips on when a
@@ -223,11 +223,11 @@ which wraps `run_session`. Test: `tests/server/smtp/peer_inject_test.rs` (zero L
 
 - **Implicit TLS** - SMTPS on port 465 (connection starts with TLS handshake)
 - **Configurable** - Enable via `enable_tls: true` in open_server action options
-- **Fails closed** - if the certificate cannot be generated, `spawn` returns an error. It used
-  to log and fall back to plain text, handing a caller who asked for SMTPS a cleartext mail
-  port that reported itself as Running.
-- **Self-signed certificates** - Auto-generated using rcgen
-- **Customizable certificates** - LLM can specify CN, SAN, validity, organization
+- **Certificate configuration** - Use `cert_path` and `key_path` with `enable_tls: true` to
+  load a PEM certificate or chain and private key. Omit both paths to generate a self-signed
+  certificate with rcgen. CN, SAN, validity and organization customize generated certificates.
+- **Startup errors** - A missing half of the certificate pair, certificate paths without
+  `enable_tls`, or a certificate loading or generation error prevents the listener from starting.
 - **Backward compatible** - TLS is optional, defaults to plain SMTP
 - **Handshake deadline** - a connected peer has `TLS_HANDSHAKE_TIMEOUT` (60s, overridable with
   `tls_handshake_timeout_secs`) to complete its TLS handshake; one that does not is closed with
@@ -341,7 +341,10 @@ the HELO greeting, EHLO feature table, NOOP, VRFY, a multiline EXPN expansion, H
 with `SIZE=`, an accepted and a refused RCPT, DATA with a dot-stuffed, folded, UTF-8 message,
 RSET, a MAIL refused for its declared size, and QUIT. Curl's libcurl SMTP drives EHLO, MAIL
 with `SIZE=`, two RCPTs, a message upload and QUIT. The pcap oracle dissects both plaintext
-sessions through recording relays. The SMTPS handshake deadline has separate wire coverage.
+sessions through recording relays. Smtplib also delivers over implicit TLS while verifying
+the server's certificate and loopback address using a fixture CA. A connection with no trusted
+CA fails certificate verification. The oracle dissects SMTP application records from the
+verified test session. The SMTPS handshake deadline has separate wire coverage.
 
 ## References
 

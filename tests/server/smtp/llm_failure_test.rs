@@ -12,9 +12,16 @@
 //! or an outage would silently report mail as delivered.
 
 use crate::server::helpers::{start_netget_server, E2EResult, NetGetConfig};
+use netget::cli::management::ServerForm;
+use netget::llm::RateLimiterConfig;
+use netget::state::{AppState, ServerId};
+use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+
+use super::connection_bounds_test::new_state;
 
 async fn read_line(reader: &mut BufReader<tokio::net::tcp::OwnedReadHalf>) -> E2EResult<String> {
     let mut line = String::new();
@@ -78,6 +85,88 @@ async fn test_smtp_answers_421_when_greeting_llm_fails() -> E2EResult<()> {
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;
     server.stop().await?;
+    Ok(())
+}
+
+async fn start_with_exhausted_budget(
+    event_handlers: Option<Vec<serde_json::Value>>,
+) -> E2EResult<(AppState, ServerId, SocketAddr)> {
+    let state = new_state().await;
+    state.set_ollama_model(Some("fixture-model".into())).await;
+    state
+        .configure_rate_limiter(RateLimiterConfig {
+            token_limit: Some(0),
+            ..Default::default()
+        })
+        .await?;
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let id = ServerForm {
+        protocol: "smtp".into(),
+        host: Some("127.0.0.1".into()),
+        port: Some(0),
+        instruction: Some("Answer SMTP commands.".into()),
+        event_handlers,
+        ..Default::default()
+    }
+    .create(&state, tx)
+    .await?;
+    let addr = state
+        .get_server(id)
+        .await
+        .and_then(|server| server.local_addr)
+        .expect("SMTP server bound before create returned");
+    Ok((state, id, addr))
+}
+
+#[tokio::test]
+async fn test_smtp_answers_421_4_3_2_when_greeting_backend_is_at_capacity() -> E2EResult<()> {
+    let (state, id, addr) = start_with_exhausted_budget(None).await?;
+    let stream = TcpStream::connect(addr).await?;
+    let (read_half, _write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+    assert_eq!(
+        read_line(&mut reader).await?,
+        "421 4.3.2 Service not available, backend at capacity\r\n"
+    );
+    let mut trailing = String::new();
+    let read = tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut trailing))
+        .await
+        .map_err(|_| "the server did not close the connection after overload")??;
+    assert_eq!(read, 0, "expected EOF after overload, got: {trailing:?}");
+
+    state.remove_server(id).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_smtp_answers_451_4_3_2_when_command_backend_is_at_capacity() -> E2EResult<()> {
+    let (state, id, addr) = start_with_exhausted_budget(Some(vec![serde_json::json!({
+        "event_pattern": "smtp_command",
+        "match": {"command": "CONNECTION_ESTABLISHED"},
+        "handler": {"type": "static", "actions": [{
+            "type": "send_smtp_greeting", "hostname": "mx.test.invalid"
+        }]},
+    })]))
+    .await?;
+    let (read_half, mut write_half) = TcpStream::connect(addr).await?.into_split();
+    let mut reader = BufReader::new(read_half);
+    assert_eq!(
+        read_line(&mut reader).await?,
+        "220 mx.test.invalid ESMTP Service Ready\r\n"
+    );
+
+    write_half.write_all(b"NOOP\r\n").await?;
+    assert_eq!(
+        read_line(&mut reader).await?,
+        "451 4.3.2 Backend at capacity, try again later\r\n"
+    );
+    write_half.write_all(b"HELO peer.test.invalid\r\n").await?;
+    assert_eq!(
+        read_line(&mut reader).await?,
+        "250 mx.test.invalid greets peer.test.invalid\r\n"
+    );
+
+    state.remove_server(id).await;
     Ok(())
 }
 

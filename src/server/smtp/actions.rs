@@ -144,6 +144,22 @@ impl Protocol for SmtpProtocol {
                     default: None,
                 },
                 ParameterDefinition {
+                    name: "cert_path".to_string(),
+                    type_hint: "string".to_string(),
+                    description: "Path to the SMTPS server certificate or chain in PEM format. Requires enable_tls and key_path.".to_string(),
+                    required: false,
+                    example: json!("/path/to/cert.pem"),
+                    default: None,
+                },
+                ParameterDefinition {
+                    name: "key_path".to_string(),
+                    type_hint: "string".to_string(),
+                    description: "Path to the SMTPS server's private key in PEM format. Requires enable_tls and cert_path.".to_string(),
+                    required: false,
+                    example: json!("/path/to/key.pem"),
+                    default: None,
+                },
+                ParameterDefinition {
                     name: "tls_common_name".to_string(),
                     type_hint: "string".to_string(),
                     description: "TLS certificate Common Name (CN) (default: 'netget-smtp-server')".to_string(),
@@ -245,7 +261,9 @@ impl Protocol for SmtpProtocol {
                  MAIL with SIZE, accepted and refused RCPT, a dot-stuffed folded UTF-8 message, \
                  RSET, a MAIL refused for its size, QUIT) and curl's libcurl SMTP (EHLO, MAIL \
                  with SIZE, two RCPTs, an uploaded message, QUIT). The pcap oracle reads both \
-                 plaintext sessions. Raw-socket tests cover end-of-data, SIZE and failure replies.",
+                 plaintext sessions. smtplib also delivers over implicit TLS with certificate \
+                 verification. The pcap oracle requires SMTP inside that test's TLS session. \
+                 Raw-socket tests cover end-of-data, SIZE and failure replies.",
             )
             .privilege_requirement(PrivilegeRequirement::PrivilegedPort(25))
             .well_known_port(25)
@@ -253,7 +271,7 @@ impl Protocol for SmtpProtocol {
                 "Accepts mail without storing it. The model receives one event for the whole \
                  message (headers, body, size) at its terminating '.'. NetGet answers HELO \
                  and EHLO directly (SIZE 10485760, 8BITMIME). AUTH and STARTTLS are unsupported. \
-                 PIPELINING is unadvertised. Beta covers the tested plaintext transactions.",
+                 PIPELINING is unadvertised. Beta covers the tested SMTP and SMTPS transactions.",
             )
             .max_inbound_bytes(crate::server::smtp::MAX_LINE_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Last(
@@ -369,10 +387,15 @@ impl Server for SmtpProtocol {
         Box::pin(async move {
             use crate::server::smtp::SmtpServer;
 
-            // Check if TLS should be enabled via startup parameters
             let tls_config = if let Some(ref params) = ctx.startup_params {
-                if params.get_optional_bool("enable_tls")?.unwrap_or(false) {
-                    // Generate TLS configuration
+                let enable_tls = params.get_optional_bool("enable_tls")?.unwrap_or(false);
+                let cert_path = params.get_optional_string("cert_path")?;
+                let key_path = params.get_optional_string("key_path")?;
+                anyhow::ensure!(
+                    enable_tls || (cert_path.is_none() && key_path.is_none()),
+                    "SMTP cert_path and key_path require enable_tls"
+                );
+                if enable_tls {
                     let common_name = params.get_optional_string("tls_common_name")?;
                     let san_dns_names =
                         params.get_optional_array("tls_san_dns_names")?.map(|arr| {
@@ -390,14 +413,16 @@ impl Server for SmtpProtocol {
                     // and returning None handed a caller who explicitly asked for SMTPS a
                     // cleartext mail port that reported itself as Running.
                     Some(
-                        crate::server::tls_cert_manager::generate_custom_tls_config(
+                        crate::server::tls_cert_manager::create_tls_config(
+                            cert_path.as_deref(),
+                            key_path.as_deref(),
                             common_name,
                             san_dns_names,
                             validity_days,
                             organization,
                             organizational_unit,
                         )
-                        .context("enable_tls was requested but the SMTPS certificate could not be generated")?,
+                        .context("configure SMTPS certificate")?,
                     )
                 } else {
                     None

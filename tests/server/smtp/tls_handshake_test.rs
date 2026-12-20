@@ -19,12 +19,17 @@ use std::time::{Duration, Instant};
 
 use netget::cli::management::ServerForm;
 use netget::state::app_state::AppState;
+use netget::state::server::ConnectionStatus;
+use netget::state::ServerId;
 use rustls::pki_types::ServerName;
 use rustls::ClientConfig;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tokio_rustls::client::TlsStream;
 use tokio_rustls::TlsConnector;
+
+use super::connection_bounds_test::{new_state, MAX_CONNECTIONS};
 
 #[derive(Debug)]
 struct AnyCertificate;
@@ -66,7 +71,7 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
     }
 }
 
-async fn start(state: &AppState) -> u16 {
+async fn start(state: &AppState, handshake_timeout_secs: u64) -> (ServerId, u16) {
     let (tx, _rx) = mpsc::unbounded_channel();
     let id = ServerForm {
         protocol: "smtp".to_string(),
@@ -83,7 +88,7 @@ async fn start(state: &AppState) -> u16 {
         })]),
         startup_params: Some(serde_json::json!({
             "enable_tls": true,
-            "tls_handshake_timeout_secs": 3,
+            "tls_handshake_timeout_secs": handshake_timeout_secs,
         })),
         ..Default::default()
     }
@@ -92,29 +97,28 @@ async fn start(state: &AppState) -> u16 {
     .expect("create smtps server");
     for _ in 0..300 {
         if let Some(addr) = state.get_server(id).await.and_then(|s| s.local_addr) {
-            return addr.port();
+            return (id, addr.port());
         }
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
     panic!("SMTPS server never bound a port");
 }
 
-#[tokio::test]
-async fn an_smtps_handshake_must_complete_within_its_deadline() {
+fn connector() -> TlsConnector {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let state = AppState::new_with_options(false, "http://127.0.0.1:1".to_string());
-    state
-        .set_llm_client(netget::llm::OllamaClient::new(
-            "http://127.0.0.1:1".to_string(),
-        ))
-        .await;
-    let port = start(&state).await;
-    let connector = TlsConnector::from(Arc::new(
+    TlsConnector::from(Arc::new(
         ClientConfig::builder()
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(AnyCertificate))
             .with_no_client_auth(),
-    ));
+    ))
+}
+
+#[tokio::test]
+async fn an_smtps_handshake_must_complete_within_its_deadline() {
+    let connector = connector();
+    let state = new_state().await;
+    let (_, port) = start(&state, 3).await;
 
     // Under the bound: the ClientHello comes 1s in, and the greeting arrives inside TLS.
     let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -155,4 +159,106 @@ async fn an_smtps_handshake_must_complete_within_its_deadline() {
         waited >= Duration::from_millis(2500) && waited < Duration::from_secs(10),
         "closed after {waited:?}; tls_handshake_timeout_secs is 3"
     );
+}
+
+#[tokio::test]
+async fn smtps_closes_the_peer_over_its_connection_cap_and_returns_the_slot() {
+    use tokio::time::{sleep, timeout};
+
+    async fn admitted_peer(connector: &TlsConnector, port: u16) -> BufReader<TlsStream<TcpStream>> {
+        let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let tls = connector
+            .connect(ServerName::try_from("localhost").unwrap(), tcp)
+            .await
+            .expect("an available slot admits a TLS handshake");
+        let mut peer = BufReader::new(tls);
+        let mut greeting = String::new();
+        peer.read_line(&mut greeting).await.unwrap();
+        assert!(
+            greeting.starts_with("220 tls.test.invalid "),
+            "{greeting:?}"
+        );
+        peer
+    }
+
+    async fn assert_cap_refusal(port: u16) {
+        let mut peer = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let mut byte = [0];
+        let count = timeout(Duration::from_secs(5), peer.read(&mut byte))
+            .await
+            .expect("the cap must close the socket before its handshake deadline")
+            .expect("read the over-cap socket");
+        assert_eq!(count, 0, "an over-cap SMTPS peer must get an empty close");
+    }
+
+    let connector = connector();
+    let state = new_state().await;
+    let (server_id, port) = start(&state, 60).await;
+    let mut held = Vec::with_capacity(MAX_CONNECTIONS);
+    timeout(Duration::from_secs(30), async {
+        for _ in 0..MAX_CONNECTIONS {
+            held.push(admitted_peer(&connector, port).await);
+        }
+    })
+    .await
+    .expect("all admitted peers must finish TLS and get a greeting");
+    assert_cap_refusal(port).await;
+
+    let released = held.pop().unwrap();
+    let remote = released.get_ref().get_ref().0.local_addr().unwrap();
+    drop(released);
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let closed = state
+                .with_server(server_id, |server| {
+                    server.connections.values().any(|connection| {
+                        connection.remote_addr == remote
+                            && connection.status == ConnectionStatus::Closed
+                    })
+                })
+                .await;
+            if closed == Some(true) {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the server must observe the admitted peer's close");
+    let _replacement = timeout(Duration::from_secs(5), admitted_peer(&connector, port))
+        .await
+        .expect("a closed SMTPS connection must return its slot");
+    assert_cap_refusal(port).await;
+
+    state.remove_server(server_id).await;
+}
+
+#[tokio::test]
+async fn configured_smtps_credentials_require_tls_and_both_paths() {
+    let state = AppState::new_with_options(false, "http://127.0.0.1:1".into());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    for (startup_params, reason) in [
+        (
+            serde_json::json!({"cert_path": "unused.pem", "key_path": "unused.key"}),
+            "cert_path and key_path require enable_tls",
+        ),
+        (
+            serde_json::json!({"enable_tls": true, "cert_path": "unused.pem"}),
+            "Both cert_path and key_path must be provided together",
+        ),
+    ] {
+        let err = ServerForm {
+            protocol: "smtp".into(),
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            instruction: Some(String::new()),
+            startup_params: Some(startup_params),
+            ..Default::default()
+        }
+        .create(&state, tx.clone())
+        .await
+        .expect_err("an incomplete SMTPS configuration must fail");
+        assert!(format!("{err:#}").contains(reason), "{err:#}");
+        assert!(state.get_all_servers().await.is_empty());
+    }
 }

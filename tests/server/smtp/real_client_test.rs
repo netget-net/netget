@@ -57,6 +57,7 @@
 
 use crate::helpers::mock_builder::MockLlmBuilder;
 use crate::helpers::pcap_oracle::PcapOracle;
+use crate::helpers::pki::Ca;
 use crate::helpers::recording_relay::{self, Recording};
 use crate::helpers::{self, E2EResult, NetGetConfig};
 use std::process::Stdio;
@@ -197,6 +198,7 @@ async fn require_curl_smtp() -> E2EResult<String> {
 fn smtp_rules(
     mock: MockLlmBuilder,
     seen: Arc<Mutex<Vec<serde_json::Value>>>,
+    startup_params: serde_json::Value,
     expect: &[(&'static str, usize)],
 ) -> MockLlmBuilder {
     let count = |verb: &str| {
@@ -212,7 +214,8 @@ fn smtp_rules(
             "type": "open_server",
             "port": 0,
             "base_stack": "SMTP",
-            "instruction": "Accept mail for example.com only"
+            "instruction": "Accept mail for example.com only",
+            "startup_params": startup_params
         }]))
         .expect_calls(1)
         .and()
@@ -345,6 +348,7 @@ async fn smtplib_completes_a_mail_transaction_against_the_smtp_server() -> E2ERe
         smtp_rules(
             mock,
             rules_seen,
+            serde_json::json!({}),
             &[
                 ("greeting", 1),
                 ("NOOP", 2),
@@ -481,6 +485,7 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
         smtp_rules(
             mock,
             rules_seen,
+            serde_json::json!({}),
             &[
                 ("greeting", 1),
                 ("mail", 1),
@@ -565,6 +570,118 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
     );
 
     assert_clean_smtp_capture(&streams);
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+const SMTPS_DRIVER: &str = r#"
+import json, smtplib, ssl, sys
+
+host, port, ca, keylog = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+try:
+    with smtplib.SMTP_SSL(host, port, timeout=10,
+                          context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)):
+        raise AssertionError("SMTPS accepted an untrusted certificate")
+except ssl.SSLCertVerificationError:
+    pass
+
+context = ssl.create_default_context(cafile=ca)
+context.keylog_filename = keylog
+with smtplib.SMTP_SSL(host, port, timeout=10, context=context,
+                      local_hostname="client.example.org") as client:
+    tls_version = client.sock.version()
+    refused = client.sendmail("sender@example.org", ["alice@example.com"],
+                              b"Subject: verified SMTPS\r\n\r\nA verified delivery.\r\n")
+    print(json.dumps({"tls": tls_version, "refused": refused}))
+"#;
+
+/// The same independent client delivers mail over implicit TLS with ordinary chain and name
+/// verification against the fixture CA. The control connects with no trusted CA.
+#[tokio::test]
+async fn smtplib_delivers_over_smtps_with_a_verified_server_certificate() -> E2EResult<()> {
+    require_python_smtplib().await?;
+    let dir = tempfile::tempdir()?;
+    let ca = Ca::new(dir.path(), "NetGet SMTP Test CA");
+    let (cert_path, key_path) = ca.tls_pair("SMTP Server", true);
+    let ca_path = ca.path("ca.pem");
+    let keylog = dir.path().join("test-session.keys");
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let rules_seen = seen.clone();
+    let config = NetGetConfig::new_no_scripts("Start an SMTP server with implicit TLS.")
+        .with_mock(move |mock| {
+            smtp_rules(
+                mock,
+                rules_seen,
+                serde_json::json!({"enable_tls": true, "cert_path": cert_path, "key_path": key_path}),
+                &[
+                    ("greeting", 1),
+                    ("mail", 1),
+                    ("rcpt_ok", 1),
+                    ("data", 1),
+                    ("message", 1),
+                    ("quit", 1),
+                ],
+            )
+        });
+    let server = timeout(
+        Duration::from_secs(90),
+        helpers::start_netget_server(config),
+    )
+    .await
+    .map_err(|_| "SMTPS startup timed out")??;
+    let upstream = std::net::SocketAddr::from(([127, 0, 0, 1], server.port));
+    let (relay, streams) = recording_relay::tcp_relay(upstream).await;
+
+    let out = timeout(
+        Duration::from_secs(30),
+        Command::new("python3")
+            .args([
+                "-I",
+                "-c",
+                SMTPS_DRIVER,
+                "127.0.0.1",
+                &relay.port().to_string(),
+                &ca_path,
+            ])
+            .arg(&keylog)
+            .env_remove("SSLKEYLOGFILE")
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| "the SMTPS client did not finish within 30s")??;
+    assert!(
+        out.status.success(),
+        "smtplib SMTPS failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let result: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    assert!(
+        result["tls"].as_str().unwrap_or("").starts_with("TLS"),
+        "{result}"
+    );
+    assert_eq!(result["refused"], serde_json::json!({}));
+    let messages = seen.lock().unwrap().clone();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["headers"]["subject"], "verified SMTPS");
+    assert_eq!(messages[0]["body"], "A verified delivery.\n");
+
+    let recorded = recording_relay::recorded(&streams);
+    assert_eq!(recorded.len(), 2, "untrusted and trusted SMTPS connections");
+    recording_relay::replay(
+        PcapOracle::tcp("tls")
+            .port(465)
+            .starting_at(std::time::SystemTime::now())
+            .tls_keylog(&keylog)
+            .require_named("smtp"),
+        &recorded[1],
+    )
+    .assert_clean();
 
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;

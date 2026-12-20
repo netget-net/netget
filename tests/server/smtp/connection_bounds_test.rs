@@ -32,25 +32,25 @@
 //! `220`. Loopback only.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features smtp --test server -- smtp::connection_bounds --test-threads=100
+//!   ./cargo-isolated.sh test --test server -- smtp::connection_bounds --test-threads=100
 
 use std::time::Duration;
 
 use netget::cli::management::ServerForm;
 use netget::state::app_state::AppState;
 use netget::state::ServerId;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
 /// `src/server/smtp/mod.rs::MAX_CONNECTIONS`. Deliberately duplicated rather than imported: if
 /// the constant moves, this test should be re-read rather than silently follow it.
-const MAX_CONNECTIONS: usize = 256;
+pub(super) const MAX_CONNECTIONS: usize = 256;
 
 /// `src/server/smtp/mod.rs::CONNECTION_CAP_REFUSAL`, byte for byte.
 const CONNECTION_CAP_REFUSAL: &[u8] = b"421 4.3.2 Too many connections, try again later\r\n";
 
-async fn new_state() -> AppState {
+pub(super) async fn new_state() -> AppState {
     let state = AppState::new_with_options(false, "http://127.0.0.1:1".to_string());
     state
         .set_llm_client(netget::llm::OllamaClient::new(
@@ -181,4 +181,60 @@ async fn the_connection_past_the_cap_gets_a_421_greeting_and_the_slot_comes_back
         "the cap never freed its slot after an admitted connection ended — the permit is being \
          held past the life of the connection, which wedges the server shut"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn smtp_times_out_an_idle_peer_and_keeps_serving_an_active_peer() {
+    use tokio::time::{advance, timeout};
+
+    async fn reply(peer: &mut BufReader<TcpStream>) -> String {
+        let mut line = String::new();
+        timeout(Duration::from_secs(5), peer.read_line(&mut line))
+            .await
+            .expect("SMTP reply deadline")
+            .expect("read SMTP reply");
+        line
+    }
+
+    // Keep the Tokio clock from auto-advancing while real loopback I/O is pending.
+    // The wall-clock bound lets the Tokio I/O timeouts fire if the fixture hangs.
+    let (release_clock, hold_clock) = std::sync::mpsc::channel::<()>();
+    let clock_guard = tokio::task::spawn_blocking(move || {
+        let _ = hold_clock.recv_timeout(Duration::from_secs(20));
+    });
+
+    let state = new_state().await;
+    let (server_id, port) = start_server(&state).await;
+    let addr = ("127.0.0.1", port);
+    let mut idle = BufReader::new(TcpStream::connect(addr).await.unwrap());
+    let mut active = BufReader::new(TcpStream::connect(addr).await.unwrap());
+    for peer in [&mut idle, &mut active] {
+        assert!(reply(peer).await.starts_with("220 "));
+    }
+
+    advance(Duration::from_secs(299)).await;
+    active.write_all(b"HELO active.invalid\r\n").await.unwrap();
+    assert_eq!(
+        reply(&mut active).await,
+        "250 cap.test.invalid greets active.invalid\r\n"
+    );
+
+    advance(Duration::from_secs(2)).await;
+    assert_eq!(
+        reply(&mut idle).await,
+        "421 4.4.2 Timeout waiting for command\r\n"
+    );
+    assert!(reply(&mut idle).await.is_empty(), "expected EOF after 421");
+    active
+        .write_all(b"HELO still.active.invalid\r\n")
+        .await
+        .unwrap();
+    assert_eq!(
+        reply(&mut active).await,
+        "250 cap.test.invalid greets still.active.invalid\r\n"
+    );
+
+    state.remove_server(server_id).await;
+    drop(release_clock);
+    clock_guard.await.unwrap();
 }

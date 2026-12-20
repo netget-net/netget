@@ -265,6 +265,7 @@ pub struct PcapOracle {
     protocol: String,
     framing: Framing,
     port: u16,
+    first_frame_secs: u32,
     chunks: Vec<(Dir, Vec<u8>)>,
     /// Expert messages containing any of these substrings are demoted to
     /// informational. Use sparingly and say why at the call site.
@@ -316,6 +317,7 @@ impl PcapOracle {
     fn new(protocol: &str, framing: Framing) -> Self {
         Self {
             port: canonical_port(protocol, framing),
+            first_frame_secs: 1_700_000_000,
             protocol: protocol.to_string(),
             framing,
             chunks: Vec::new(),
@@ -342,6 +344,18 @@ impl PcapOracle {
     /// record layer alone.
     pub fn tls_keylog(mut self, path: &std::path::Path) -> Self {
         self.keylog = Some(path.to_path_buf());
+        self
+    }
+
+    /// Give the synthetic frames a real start time when the dissector checks certificate
+    /// validity dates. Tests that do not opt in keep the fixed capture timestamp.
+    pub fn starting_at(mut self, time: std::time::SystemTime) -> Self {
+        self.first_frame_secs = time
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("pcap time is after the Unix epoch")
+            .as_secs()
+            .try_into()
+            .expect("pcap time fits in a 32-bit seconds field");
         self
     }
 
@@ -968,7 +982,7 @@ impl PcapOracle {
 
         let mut dirs = Vec::with_capacity(frames.len());
         for (i, (frame, dir)) in frames.iter().enumerate() {
-            out.extend_from_slice(&(1_700_000_000u32).to_le_bytes());
+            out.extend_from_slice(&self.first_frame_secs.to_le_bytes());
             out.extend_from_slice(&((i as u32) * 1000).to_le_bytes());
             out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
             out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
