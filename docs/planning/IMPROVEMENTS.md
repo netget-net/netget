@@ -333,6 +333,22 @@ table, and historical findings to the Archive.
   captures the cost of the whole workload, including copying and processing snapshots and
   access logs. Attribute the polling slowdown to specific call sites by measuring lock
   wait, lock hold and snapshot work before choosing a refactor.
+
+  **20 December 2026, production read paths.** The ignored `observability_read_path_timings`
+  test makes 60 sequential reads per path on Apple Silicon macOS in a debug build. The state
+  has two owners and 2,000 retained events with 256-byte payloads. MCP requests pass through
+  its standard tool router with a limit of 20. The sample measures reads against a seeded
+  state. The TCP workload above measures contention with concurrent writers.
+
+  | Path | Reads/s | p50 | p99 |
+  | --- | ---: | ---: | ---: |
+  | Dashboard projection | 926 | 960 µs | 5,640 µs |
+  | MCP `list_access_logs` | 2,456 | 385 µs | 945 µs |
+  | MCP `read_access_log_page` | 1,201 | 822 µs | 932 µs |
+
+  Use the cursor for ordered draining and retention reporting. The legacy reader remains the
+  lower-cost recent-events display in this sample. The results support measuring the projection
+  and serialization costs separately before changing the `AppState` lock layout.
 - **Channels.** 60 tokio `unbounded_channel` sites (plus three `std::sync::mpsc::channel`),
   classified 1 November 2026 by who sends and whether the consumer can stall: 26 are
   operator-paced, startup-only or have their receiver dropped (MCP `start_server`'s status

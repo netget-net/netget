@@ -31,6 +31,7 @@ Install first ([below](guides/INSTALL.md)); each of these then runs with no mode
 - [Contributor instructions](../AGENTS.md) — the rules, the commands and a map; the reasoning,
   measurements and incident history behind them are the [agent notes](agents/README.md).
 - [Tests](../tests/README.md), [fuzzing](../fuzz/README.md), and [browser build](../web/README.md).
+- [Manual hardware validation](guides/HARDWARE_VALIDATION.md) for BlueZ, USB and privileged loopback capture.
 - [MCP implementation](../src/mcp_stdio/AGENTS.md), [dashboard](../src/tui/AGENTS.md), and [scripting](../src/scripting/AGENTS.md).
 - [External protocol example](../examples/external_protocol/README.md).
 

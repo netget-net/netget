@@ -21,19 +21,30 @@ where it completes a useful workflow and can inherit those same checks.
 | Container releases | Package the published Linux release archives through the tagged workflow. | Both archives pass their checksums and both digests pass version checks before manifest publication. Only the current GitHub release updates `latest`. Validate the hosted path on the next tag. |
 | npm releases | Resume partial publication from archived tarballs. | The offline registry fixture interrupts after publishing a platform package. The retry verifies the published bytes against the archive, publishes the remaining packages with the launcher last, and refuses integrity mismatches. |
 
-## Next milestones
+## Second implementation
 
-| Priority | Area and next change | Evidence to close it |
+| Area | Work | Evidence |
 | --- | --- | --- |
-| 1 | **Protocol quality.** Start with existing Beta servers whose two independent peers run locally. SMTP already exercises mail delivery with smtplib and libcurl. Complete coverage of implemented verbs and transport modes, including implicit TLS, and close each declared bound. TFTP is a follow-on after its real-transfer capture and fuzz coverage. | For each proposed Stable rating, record the two peers, the verbs they send, successful captures, a current fuzz run with the checked-in corpus, exact-bound and refusal controls, and both protocol documents. |
-| 1 | **Client interoperability.** Finish the FastCGI action-follow-up and bounds checks. Use the same evidence pattern on Experimental clients with an independent peer already in CI. | Assert the requested operation and its result from the peer side, and remove action dispatch in a control run to prove the evidence detects it. Install and require the peer in the protocol's CI lane. |
-| 2 | **Portable fixtures.** Carry a shared, versioned startup and handler vocabulary through CLI, SDKs, MCP and browser entry points. Begin with a saved static HTTP fixture that the browser can run. | The same artifact starts and serves the expected exchanges natively and in the browser. Unsupported runtime capabilities and misspelled fields fail before startup. |
-| 2 | **Reliable observability polling.** Add an opt-in ordered cursor with an explicit retention-gap signal for MCP log consumers. Use the existing event journal as the reference for cursor semantics. Measure the actual dashboard and MCP hot paths before reorganizing `AppState`. | With more events than one page and two interleaved owners, a consumer drains every retained matching entry exactly once or sees a gap. Record latency and throughput on the production read paths. |
-| 2 | **Dashboard rates.** Sample monotonic per-instance traffic counters so recent-connection eviction cannot hide new traffic. | Evict a large completed connection while a live stream sends new bytes. The dashboard shows the live stream's increment, and a new instance starts at zero. |
-| 2 | **Model-free fixtures.** Give CLI and MCP a policy that prevents model calls even when a script interpreter is unavailable. | A missing runtime produces a bounded failure with zero model calls. A static rule works under the same policy. |
-| 2 | **Capture and hardware.** Extend the existing tap to selected Beta protocols missing successful-wire evidence. Define separate BlueZ, USB and privileged network lanes with a documented prerequisite for each. | A real peer completes the fixture and an independent dissector confirms its exchange. Hardware tests report unavailable prerequisites explicitly and a rating lists which environment supplied the evidence. |
-| 3 | **Deterministic scenarios.** Extend fixtures with reusable request-and-response recordings, starting with one useful capture-to-replay workflow. Validate rule and script replay through the same scenario entry point. | Run the fixture twice with no model and compare ordered actions and peer-visible replies. A divergent replay fails with the event and action that differ. |
-| 3 | **Protocol additions.** Put feature depth ahead of catalogue growth. Candidates include HLS byte-range playback against a local media origin and configurable request headers for the SSE client. | Each addition has a use-case fixture, one independent peer, explicit unsupported operations, and a reproducible CI check. |
+| SMTP and TFTP | Exercise verified implicit TLS and SMTP command boundaries. Capture real TFTP transfers on the listener and transfer sockets, bound datagrams and keep the original final-ACK deadline. | Independent peers complete transactions. The tests check accepted and refused bounds, retry retirement, and the observed wire exchange. |
+| FastCGI client | Bound response-driven requests per action chain and keep independent operator inputs usable. | Beta for Responder sessions. Flup echoes the POST chosen by a mocked model from its GET response. Removing response-action dispatch keeps the GET and loses the POST. |
+| Portable fixtures | Load a versioned static HTTP document through CLI, MCP and WASM, with one shared validator. | The same artifact serves the fixture. Invalid fields and native-only capabilities fail before startup. |
+| Ordered observability | Page MCP access-log summaries with an owner-scoped cursor and an explicit retention gap. | Tests drain interleaved owners past page boundaries and cover retention and state reset. The [read-path timings](IMPROVEMENTS.md#23-architectural-ceilings-measured) use the dashboard projection and MCP tool router. |
+| Dashboard rates | Sample lifetime traffic even when server history evicts a connection or a client counter resets. | A larger retired connection cannot mask live traffic, and a fresh instance starts at zero. |
+| Model-free fixtures | Use `--no-model` in direct CLI runs and MCP fixtures. | With the same missing interpreter, the regular mode reaches the local mock backend and `--no-model` fails the event with zero model probes. Static requests succeed in both modes. |
+| Capture and hardware | Record an independent Gopher client and TFTP transfers. Add local BlueZ, USB and privileged loopback lanes. | Capture tests read peer-visible traffic with Wireshark. The [hardware guide](../guides/HARDWARE_VALIDATION.md) defines prerequisites and what each lane can verify. |
+| Deterministic scenarios | Record a local HTTP peer, export replay rules and compare ordered actions and replies on repeated fixture runs. | The [scenario runner](../guides/RECORD_AND_REPLAY.md) accepts rule and script fixtures and identifies the first divergence. |
+| Protocol depth | Play HLS byte ranges with FFmpeg/nginx and send additional SSE headers against independent origins. | HLS validates exact partial responses across same-origin redirects. SSE tests confirm custom and resume headers reach the origin together. |
+
+## Evidence still required
+
+- SMTP and TFTP remain Beta. SMTP needs control runs proving that each declared bound is
+  load-bearing. TFTP needs additional failure-path and bound controls, including silent or
+  unusable model answers during transfers. See the
+  [SMTP test coverage](../../tests/server/smtp/AGENTS.md) and
+  [TFTP test coverage](../../tests/server/tftp/AGENTS.md).
+- Run BlueZ advertising and USB transfers with their dedicated hardware. Record the capture
+  environment separately from the protocol's simulated packet evidence.
+- Exercise the Docker and npm workflows on an authorized tagged release.
 
 ## Review and evidence
 
