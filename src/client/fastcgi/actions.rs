@@ -202,12 +202,12 @@ impl Protocol for FastcgiClientProtocol {
     fn metadata(&self) -> crate::protocol::metadata::ProtocolMetadataV2 {
         use crate::protocol::metadata::*;
         ProtocolMetadataV2::builder()
-            .state(DevelopmentState::Experimental)
+            .state(DevelopmentState::Beta)
             .privilege_requirement(PrivilegeRequirement::None)
             .implementation("Shared FastCGI 1.0 record codec; Responder requests with KEEP_CONN over one connection (reconnecting when the application closes it), GET_VALUES, ABORT_REQUEST on timeout; CGI response parsed by Rust")
             .llm_control("Which requests to send, with which method, path, headers and body, and what to do with each response")
-            .e2e_testing("tests/client/fastcgi: flup 1.0.3 (independent WSGI FastCGI server) answers GET, POST, large and stderr-writing requests, GET_VALUES and an aborted slow request")
-            .notes("Responder role only; one request at a time. Response output 1 MiB, stderr 64 KiB.")
+            .e2e_testing("tests/client/fastcgi: independent flup 1.0.3 answers a GET and echoes the POST chosen by a model from its response, handles large and stderr-writing requests, returns an empty GET_VALUES response, and observes an aborted slow request.")
+            .notes("Beta covers FastCGI Responder sessions. One request at a time. Response output 1 MiB, stderr 64 KiB. Each initial or operator request can produce up to four levels of follow-ups.")
             .max_inbound_bytes(record::MAX_BODY_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Last(crate::protocol::metadata::SESSION_HISTORY_ENTRIES))
             .batching(crate::protocol::metadata::BatchingMode::Unsupported)

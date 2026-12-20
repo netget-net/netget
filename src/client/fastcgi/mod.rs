@@ -18,6 +18,8 @@ use tokio::sync::mpsc;
 
 pub const DEFAULT_DOCUMENT_ROOT: &str = "/var/www/html";
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Response-driven operations allowed after each initial or injected operation.
+pub const MAX_FOLLOWUP_DEPTH: usize = 4;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long an aborted request may take to send its END_REQUEST.
 const ABORT_GRACE: Duration = Duration::from_secs(5);
@@ -67,16 +69,19 @@ pub async fn connect(ctx: ConnectContext) -> Result<SocketAddr> {
         .await;
     let external =
         crate::client::command_support::register_command_channel(&ctx.state, ctx.client_id).await;
-    let (internal_tx, internal_rx) = mpsc::channel::<Value>(16);
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(16);
-    event_tx.try_send(Event::new(
-        &actions::CONNECTED_EVENT,
-        json!({"remote_addr": ctx.remote_addr}),
+    let (internal_tx, internal_rx) = mpsc::channel::<(Value, usize)>(16);
+    let (event_tx, mut event_rx) = mpsc::channel::<(Event, usize)>(16);
+    event_tx.try_send((
+        Event::new(
+            &actions::CONNECTED_EVENT,
+            json!({"remote_addr": ctx.remote_addr}),
+        ),
+        0,
     ))?;
     let events_ctx = ctx.clone();
     let dispatcher = tokio::spawn(async move {
         let protocol = FastcgiClientProtocol;
-        while let Some(event) = event_rx.recv().await {
+        while let Some((event, next_depth)) = event_rx.recv().await {
             let instruction = events_ctx
                 .state
                 .get_instruction_for_client(events_ctx.client_id)
@@ -106,10 +111,31 @@ pub async fn connect(ctx: ConnectContext) -> Result<SocketAddr> {
                             .set_memory_for_client(events_ctx.client_id, memory)
                             .await;
                     }
+                    let mut limited = false;
                     for action in result.actions {
-                        if internal_tx.send(action).await.is_err() {
-                            return;
+                        if next_depth > MAX_FOLLOWUP_DEPTH && action["type"] != "disconnect" {
+                            limited = true;
+                            continue;
                         }
+                        // The session may already be waiting to enqueue a response. Waiting
+                        // here for space would leave both tasks unable to drain their queues.
+                        match internal_tx.try_send((action, next_depth)) {
+                            Ok(()) => {}
+                            Err(mpsc::error::TrySendError::Closed(_)) => return,
+                            Err(mpsc::error::TrySendError::Full(_)) => {
+                                Log::to(&events_ctx.status_tx).warn(
+                                    "FastCGI client action queue full, remaining actions refused \
+                                     decision=followup_queue_full",
+                                );
+                                break;
+                            }
+                        }
+                    }
+                    if limited {
+                        Log::to(&events_ctx.status_tx).warn(format!(
+                            "FastCGI client reached {MAX_FOLLOWUP_DEPTH} follow-ups, \
+                             no further requests sent decision=followup_depth"
+                        ));
                     }
                 }
                 Err(e) => Log::new(Some(&events_ctx.status_tx))
@@ -163,14 +189,14 @@ async fn session(
     settings: &Settings,
     mut stream: Option<TcpStream>,
     mut external: mpsc::Receiver<ClientCommand>,
-    mut internal: mpsc::Receiver<Value>,
-    events: mpsc::Sender<Event>,
+    mut internal: mpsc::Receiver<(Value, usize)>,
+    events: mpsc::Sender<(Event, usize)>,
 ) -> Result<()> {
     let mut next_id: u16 = 1;
     loop {
-        let (action, command) = tokio::select! {
-            c = external.recv() => match c { Some(c) => (c.action.clone(), Some(c)), None => return Ok(()) },
-            a = internal.recv() => match a { Some(a) => (a, None), None => return Ok(()) },
+        let (action, command, depth) = tokio::select! {
+            c = external.recv() => match c { Some(c) => (c.action.clone(), Some(c), 0), None => return Ok(()) },
+            a = internal.recv() => match a { Some((a, depth)) => (a, None, depth), None => return Ok(()) },
         };
         match FastcgiClientProtocol.execute_action(action.clone()) {
             Ok(ClientActionResult::Disconnect) => {
@@ -252,7 +278,7 @@ async fn session(
                     &*actions::VALUES_EVENT
                 };
                 events
-                    .send(Event::new(kind, data))
+                    .send((Event::new(kind, data), depth + 1))
                     .await
                     .context("FastCGI event consumer stopped")?;
             }
