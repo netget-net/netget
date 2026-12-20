@@ -1,6 +1,6 @@
 # Gopher E2E Testing
 
-`tests/server/gopher/e2e_test.rs`. **Five tests, 10 mocked LLM calls.**
+`tests/server/gopher/e2e_test.rs`. **Six tests, 10 mocked LLM calls.**
 
 ## What the Beta rating rests on
 
@@ -12,7 +12,7 @@ third-party client: a raw socket only proves bytes arrived, whereas curl fetchin
 the URL and exiting 0 proves the framing, the CRLF endings and the **close** are
 all acceptable to an independent implementation.
 
-**Both hard-fail when curl is missing or lacks gopher support. Neither skips.**
+**The curl tests fail when curl is missing or lacks Gopher support.**
 `require_curl_with_gopher` returns `Err` — it does not print `SKIP` and return
 `Ok`. The root `AGENTS.md` lists four protocols (`kubernetes`, `oci_registry`,
 `maven`, `websocket`) held back from Beta for exactly that: a skip-when-missing
@@ -33,6 +33,12 @@ written, not assumed. Each one shapes what the tests can assert:
 | a **type-3 error item is still exit 0** — curl has no notion of a Gopher error | the error test uses a socket and asserts the exact bytes; asserting on curl's exit status would assert nothing |
 | curl **reads until EOF**, exiting 28 if the server never closes | `curl_gopher` passes `--max-time 15` and its error message says what exit 28 means, so a regression that stopped closing reads as a diagnosis rather than a stall |
 | `%09` in the URL becomes a real tab | a type-7 search *can* be spelled in a URL, but only a socket can send a query containing further tabs — which is the case the split rule is about |
+
+## Packet capture
+
+`test_gopher_capture_records_the_curl_menu_exchange` adds a model-free curl exchange against a
+static menu. Tshark reads the Gopher selector and directory item from the pcap NetGet creates
+and checks for expert warnings. A header-only pcap fails the test. Both binaries are required.
 
 ## The three socket tests, and why each needs a socket
 
@@ -78,11 +84,8 @@ Every test calls `wait_for_mocks(30)` and then `verify_mocks()`.
 ## Test Execution
 
 ```bash
-./cargo-isolated.sh test --no-default-features --features gopher \
-    --test server -- --test-threads=100 gopher
+./cargo-isolated.sh test --no-default-features --test server -- server::gopher:: --test-threads=100
 ```
-
-Runtime ~1s wall for the five tests at 100 threads.
 
 ## Privacy
 

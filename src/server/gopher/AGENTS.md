@@ -180,7 +180,7 @@ send_gopher_error.
 ## Verified
 
 With the real client, which is what the `Beta` rating rests on
-(`tests/server/gopher/e2e_test.rs`, both curl tests non-`#[ignore]`d and
+(`tests/server/gopher/e2e_test.rs`, the curl tests non-`#[ignore]`d and
 hard-failing if curl is missing or lacks gopher support):
 
 ```
@@ -210,6 +210,10 @@ Three things about `curl`'s gopher support, measured rather than assumed:
   error reply must be asserted on stdout, never on the exit status.
 
 `tests/server/gopher/` is declared in `tests/server/mod.rs` and runs.
+
+The connection uses `CapturedStream` before splitting its read and write halves. The capture
+test uses curl to retrieve a menu and tshark to read its selector and menu item from the pcap
+NetGet wrote. It runs with a static handler and an ephemeral loopback port.
 
 ## Failure behaviour
 

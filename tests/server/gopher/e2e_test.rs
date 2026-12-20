@@ -1,12 +1,12 @@
 //! End-to-end Gopher (RFC 1436) tests.
 //!
-//! Two of the five tests drive the real `curl(1)` binary, and they are what the `Beta` rating
-//! rests on: a raw socket only proves bytes arrived, whereas curl fetching the URL and exiting
+//! Real `curl(1)` tests supply the evidence behind the `Beta` rating, because
+//! a raw socket only proves bytes arrived, whereas curl fetching the URL and exiting
 //! 0 proves the framing, the CRLF endings and — critically — the **close** are acceptable to an
 //! independent implementation. curl reads a Gopher reply until EOF, so a server that does not
 //! hang up leaves it hanging until `--max-time` and exiting 28.
 //!
-//! Both curl tests **hard-fail** when curl is absent or lacks gopher support. They do not skip:
+//! The curl tests **hard-fail** when curl is absent or lacks gopher support:
 //! a skip-when-missing gate is a silent pass on any runner without the binary, which would
 //! leave this protocol's maturity rating resting on nothing.
 //!
@@ -25,7 +25,11 @@
 //!   error reply must be asserted on stdout, never on the exit status.
 //! - **`%09` in the URL becomes a real tab**, which is how a type-7 search request is spelled.
 mod gopher_e2e_test {
+    use crate::helpers::pcap_oracle;
     use crate::helpers::{start_netget_server, E2EResult, NetGetConfig};
+    use netget::capture::{CaptureOwner, CaptureSpec};
+    use netget::cli::management::ServerForm;
+    use netget::state::AppState;
     use std::process::Stdio;
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -61,7 +65,7 @@ mod gopher_e2e_test {
 
     /// Fail — never skip — unless a curl with gopher support is on PATH.
     ///
-    /// The whole point of the two curl tests is that an independent client accepts what this
+    /// The curl tests require an independent client that accepts what this
     /// server writes. A machine without curl must say so: a vacuous green is exactly how a
     /// maturity claim outlives the thing that justified it.
     async fn require_curl_with_gopher() -> E2EResult<()> {
@@ -111,6 +115,7 @@ mod gopher_e2e_test {
         let output = tokio::time::timeout(
             Duration::from_secs(30),
             tokio::process::Command::new("curl")
+                .args(["--disable", "--noproxy", "127.0.0.1"])
                 .arg("-sS")
                 // curl reads a gopher reply until EOF. If the server ever stopped closing,
                 // this bound is what turns the hang into a diagnosis instead of a stall.
@@ -139,6 +144,87 @@ mod gopher_e2e_test {
         }
 
         Ok(stdout)
+    }
+
+    #[tokio::test]
+    async fn test_gopher_capture_records_the_curl_menu_exchange() -> E2EResult<()> {
+        require_curl_with_gopher().await?;
+        pcap_oracle::require_tshark();
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("gopher.pcap");
+        let state = AppState::new_with_options(false, "http://127.0.0.1:1".into());
+        let (status_tx, _status_rx) = tokio::sync::mpsc::unbounded_channel();
+        let server_id = ServerForm {
+            protocol: "gopher".into(),
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            instruction: Some(String::new()),
+            event_handlers: Some(vec![serde_json::json!({
+                "event_pattern": "gopher_request",
+                "match": {"selector": "/capture"},
+                "handler": {"type": "static", "actions": [{
+                    "type": "send_gopher_menu",
+                    "items": [{"type": "0", "display": "Recorded document",
+                        "selector": "/about.txt", "host": "127.0.0.1", "port": 70}]
+                }]}
+            })]),
+            capture: Some(CaptureSpec::Path(path.display().to_string())),
+            ..Default::default()
+        }
+        .create(&state, status_tx)
+        .await?;
+        let port = state
+            .get_server(server_id)
+            .await
+            .and_then(|server| server.local_addr)
+            .expect("Gopher bound a socket")
+            .port();
+        let capture = state.capture.status(CaptureOwner::Server(server_id));
+        let menu = curl_gopher(port, "/1/capture").await;
+        state.remove_server(server_id).await;
+        assert!(capture.expect("capture enabled on startup").adopted);
+        assert_eq!(
+            menu?,
+            "0Recorded document\t/about.txt\t127.0.0.1\t70\r\n.\r\n"
+        );
+
+        let decode_as = format!("tcp.port=={port},gopher");
+        let packets = pcap_oracle::dissect_file(&path, Some(&decode_as))?;
+        let warnings = pcap_oracle::expert_failures(&packets);
+        assert!(warnings.is_empty(), "{warnings:#?}");
+        // The Gopher dissector identifies requests by their well-known destination port.
+        // On the fixture port, read the selector from TCP and decode the reply as a menu.
+        let fields = tokio::process::Command::new("tshark")
+            .arg("-r")
+            .arg(&path)
+            .args([
+                "-n",
+                "-d",
+                &decode_as,
+                "-T",
+                "fields",
+                "-e",
+                "tcp.payload",
+                "-e",
+                "gopher.directory.name",
+            ])
+            .output()
+            .await?;
+        assert!(
+            fields.status.success(),
+            "tshark: {}",
+            String::from_utf8_lossy(&fields.stderr)
+        );
+        let fields = String::from_utf8_lossy(&fields.stdout);
+        assert!(
+            fields.contains(&hex::encode(b"/capture\r\n")),
+            "captured selector: {fields:?}"
+        );
+        assert!(
+            fields.contains("Recorded document"),
+            "captured menu: {fields:?}"
+        );
+        Ok(())
     }
 
     /// The real `curl` must fetch a menu, and get the exact bytes RFC 1436 describes.

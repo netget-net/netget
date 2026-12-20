@@ -216,6 +216,7 @@ async fn handle_gopher_connection(
     protocol: Arc<actions::GopherProtocol>,
     connection_id: ConnectionId,
 ) {
+    let socket = crate::capture::tcp::CapturedStream::server(&app_state, server_id, socket);
     let (reader, write_half) = tokio::io::split(socket);
     let write_half = Arc::new(Mutex::new(write_half));
 
