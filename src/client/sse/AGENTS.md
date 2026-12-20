@@ -1,6 +1,7 @@
 # SSE client (server-sent events)
 
-An EventSource in Rust: `GET` with `Accept: text/event-stream`, `Cache-Control: no-cache` and
+An EventSource in Rust: `GET` with `Accept: text/event-stream`, `Accept-Encoding: identity`,
+`Cache-Control: no-cache` and
 `Last-Event-ID` (from the `last_event_id` startup parameter, then the stream's own), held open
 over hand-rolled HTTP/1.1 (Content-Length, chunked and close-delimited bodies). The body is fed
 to `server::sse::wire::Parser`, the WHATWG event-stream interpretation (CR, LF and CRLF line
@@ -26,7 +27,10 @@ framing (an overlong line, a bad size, a missing CRLF, a line deadline) ends the
 `sse_stream_ended {reason: error, error}` and is not reconnected by itself; a transport error
 (a reset) is treated as a close and reconnects like one.
 
-Not implemented: https, redirects, custom request headers or credentials.
+`request_headers` adds string-valued HTTP headers on the first request and on every retry.
+The encoded addition is capped at 8 KiB. Names are case-insensitive and unique. Connection
+management, framing, built-in SSE headers and credential-bearing headers are reserved. The
+supported transport is direct plaintext HTTP.
 
 ## Batching
 

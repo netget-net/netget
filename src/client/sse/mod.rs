@@ -12,8 +12,10 @@ use crate::state::client_handles::{ClientCommand, ClientSendOutcome};
 use crate::state::{AccessLogOwner, ClientStatus};
 pub use actions::SseClientProtocol;
 use anyhow::{anyhow, bail, ensure, Context, Result};
+use http::header::{HeaderName, HeaderValue};
 use serde_json::{json, Value};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::fmt::Write as _;
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, ReadHalf};
@@ -36,12 +38,15 @@ pub const IO_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_CHUNK_LINE_BYTES: usize = 1024;
 /// Model-requested reconnects in a row (no event in between) before the chain is stopped.
 pub const MAX_FOLLOWUP_DEPTH: usize = 8;
+/// Maximum encoded size of caller-supplied request headers.
+pub const MAX_REQUEST_HEADERS_BYTES: usize = 8 * 1024;
 
 struct Target {
     url: String,
     host: String,
     port: u16,
     path: String,
+    request_headers: String,
 }
 
 fn target(remote: &str) -> Result<Target> {
@@ -70,12 +75,65 @@ fn target(remote: &str) -> Result<Target> {
         host,
         port,
         path,
+        request_headers: String::new(),
     })
 }
 
+fn request_headers(headers: Option<&serde_json::Map<String, Value>>) -> Result<String> {
+    let mut rendered = String::new();
+    let mut names = HashSet::new();
+    for (name, value) in headers.into_iter().flatten() {
+        let header =
+            HeaderName::from_bytes(name.as_bytes()).context("invalid SSE request header name")?;
+        let name = header.as_str();
+        ensure!(
+            !matches!(
+                name,
+                "host"
+                    | "accept"
+                    | "accept-encoding"
+                    | "cache-control"
+                    | "user-agent"
+                    | "last-event-id"
+                    | "connection"
+                    | "proxy-connection"
+                    | "keep-alive"
+                    | "transfer-encoding"
+                    | "content-length"
+                    | "te"
+                    | "trailer"
+                    | "upgrade"
+                    | "expect"
+            ) && !crate::utils::redact::is_shown_redacted(name, value),
+            "SSE request header {name:?} is reserved or credential-bearing"
+        );
+        ensure!(
+            names.insert(header.clone()),
+            "duplicate SSE request header {name:?}"
+        );
+        let value = value
+            .as_str()
+            .with_context(|| format!("SSE request header {name:?} requires a string"))?;
+        ensure!(
+            name.len().saturating_add(value.len()).saturating_add(4)
+                <= MAX_REQUEST_HEADERS_BYTES - rendered.len(),
+            "SSE request headers exceed {MAX_REQUEST_HEADERS_BYTES} bytes"
+        );
+        HeaderValue::from_str(value)
+            .with_context(|| format!("invalid value for SSE request header {name:?}"))?;
+        write!(rendered, "{name}: {value}\r\n")?;
+    }
+    Ok(rendered)
+}
+
 pub async fn connect(ctx: ConnectContext) -> Result<SocketAddr> {
-    let target = target(&ctx.remote_addr)?;
+    let mut target = target(&ctx.remote_addr)?;
     let p = ctx.startup_params.as_ref();
+    target.request_headers = request_headers(
+        p.map(|p| p.get_optional_object("request_headers"))
+            .transpose()?
+            .flatten(),
+    )?;
     let last_event_id = p
         .map(|p| p.get_optional_string("last_event_id"))
         .transpose()?
@@ -521,7 +579,7 @@ async fn session(
         let (reader, mut writer) = tokio::io::split(socket);
         let mut reader = BufReader::new(reader);
         let mut request = format!(
-            "GET {} HTTP/1.1\r\nHost: {}:{}\r\nAccept: text/event-stream\r\nCache-Control: no-cache\r\nUser-Agent: NetGet/{}\r\n",
+            "GET {} HTTP/1.1\r\nHost: {}:{}\r\nAccept: text/event-stream\r\nAccept-Encoding: identity\r\nCache-Control: no-cache\r\nUser-Agent: NetGet/{}\r\n",
             target.path,
             target.host,
             target.port,
@@ -530,6 +588,7 @@ async fn session(
         if !parser.last_event_id.is_empty() {
             request.push_str(&format!("Last-Event-ID: {}\r\n", parser.last_event_id));
         }
+        request.push_str(&target.request_headers);
         request.push_str("\r\n");
         writer.write_all(request.as_bytes()).await?;
         let resp = match read_head(&mut reader).await {

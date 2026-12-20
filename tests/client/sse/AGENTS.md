@@ -6,7 +6,7 @@
 - sse-starlette under uvicorn sends two events (one with two data lines) with a 300 ms retry
   hint and closes; NetGet reports the close with `reconnecting_in_ms: 300`, reconnects with
   `Last-Event-ID: 2` (the server's log shows it), reads the resumed event and disconnects on
-  `bye`.
+  `bye`. The server log also proves the supplied `X-Fixture-Version` reached both requests.
 - aiohttp-sse does the same with its own encoder; a 404 is reported as `refused` and not
   retried (the server's log shows no further request).
 

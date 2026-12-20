@@ -184,6 +184,14 @@ impl Protocol for SseClientProtocol {
     fn get_startup_parameters(&self) -> Vec<ParameterDefinition> {
         vec![
             ParameterDefinition {
+                name: "request_headers".into(),
+                type_hint: "object".into(),
+                description: "Additional HTTP request headers with string values, sent on each reconnect. Protocol-managed headers and credentials are refused.".into(),
+                required: false,
+                example: json!({"Accept-Language": "en"}),
+                default: None,
+            },
+            ParameterDefinition {
                 name: "last_event_id".into(),
                 type_hint: "string".into(),
                 description: "Last-Event-ID to send on the first connection, to resume a stream"
@@ -211,7 +219,7 @@ impl Protocol for SseClientProtocol {
             .implementation("Hand-rolled HTTP/1.1 GET over Tokio TCP (Content-Length, chunked and close-delimited bodies), the WHATWG event-stream parser shared with the SSE server, and EventSource's reconnects: the server's retry hint, Last-Event-ID, no reconnect after a 204 or any other refusal")
             .llm_control("What to make of each event, and whether to reconnect or stop")
             .e2e_testing("tests/client/sse: sse-starlette (Starlette under uvicorn) and aiohttp-sse streams, each closing mid-stream so the reconnect's Last-Event-ID is checked on the server")
-            .notes("http:// only (no TLS), no redirects, no request headers beyond Accept, Cache-Control and Last-Event-ID. Lines are capped at 64 KiB and an event's data at 1 MiB. A handler chain stops after 8 follow-ups.")
+            .notes("http:// only, with up to 8 KiB of extra non-credential request headers on every connection. Lines are capped at 64 KiB and an event's data at 1 MiB. A handler chain stops after 8 follow-ups.")
             .max_inbound_bytes(crate::server::sse::wire::MAX_EVENT_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Last(crate::protocol::metadata::SESSION_HISTORY_ENTRIES))
             // Stream events that arrive while the model answers are read and parsed during the

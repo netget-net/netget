@@ -25,7 +25,8 @@ import uvicorn
 log = open(sys.argv[2], 'a')
 async def stream(request):
     last = request.headers.get('last-event-id', '')
-    log.write(json.dumps({'last_event_id': last}) + '\n'); log.flush()
+    replay = request.headers.get('x-fixture-version')
+    log.write(json.dumps({'last_event_id': last, 'fixture_version': replay}) + '\n'); log.flush()
     async def gen():
         if not last:
             yield ServerSentEvent(data='first', id='1', event='tick', retry=300)
@@ -44,7 +45,8 @@ from aiohttp_sse import sse_response
 log = open(sys.argv[2], 'a')
 async def stream(request):
     last = request.headers.get('Last-Event-ID', '')
-    log.write(json.dumps({'last_event_id': last}) + '\n'); log.flush()
+    replay = request.headers.get('x-fixture-version')
+    log.write(json.dumps({'last_event_id': last, 'fixture_version': replay}) + '\n'); log.flush()
     async with sse_response(request) as resp:
         if not last:
             await resp.send('one', id='10', event='tick', retry=300)
@@ -100,6 +102,7 @@ async fn client(state: &AppState, url: String) -> ClientId {
         protocol: "sse".into(),
         remote_addr: Some(url),
         instruction: Some("Read the stream".into()),
+        startup_params: Some(json!({"request_headers": {"X-Fixture-Version": "replay-v1"}})),
         event_handlers: Some(vec![
             json!({"event_pattern":"*","handler":{"type":"script","language":"python","code":CHAIN}}),
         ]),
@@ -152,17 +155,16 @@ fn received(events: &[(String, Value)]) -> Vec<Value> {
         .collect()
 }
 
-fn server_log(path: &std::path::Path) -> Vec<String> {
+fn server_log(path: &std::path::Path) -> Vec<Value> {
     std::fs::read_to_string(path)
         .unwrap_or_default()
         .lines()
-        .map(|l| {
-            serde_json::from_str::<Value>(l).unwrap()["last_event_id"]
-                .as_str()
-                .unwrap()
-                .to_string()
-        })
+        .map(|line| serde_json::from_str(line).unwrap())
         .collect()
+}
+
+fn expected_requests(resumed_after: &str) -> [Value; 2] {
+    ["", resumed_after].map(|id| json!({"last_event_id": id, "fixture_version": "replay-v1"}))
 }
 
 #[tokio::test]
@@ -204,8 +206,8 @@ async fn netget_reads_sse_starlette_and_resumes_with_last_event_id() {
     assert_eq!(connected[1]["last_event_id"], "2");
     assert_eq!(
         server_log(&log),
-        ["", "2"],
-        "what the server saw as Last-Event-ID"
+        expected_requests("2"),
+        "custom and resume headers received by the independent server"
     );
 }
 
@@ -226,7 +228,7 @@ async fn netget_reads_aiohttp_sse_and_stops_on_a_refusal() {
         ],
         "{all:?}"
     );
-    assert_eq!(server_log(&log), ["", "10"]);
+    assert_eq!(server_log(&log), expected_requests("10"));
 
     // A 404 is a refusal: reported once, and no reconnect follows.
     let other = client(&state, format!("http://127.0.0.1:{port}/missing")).await;

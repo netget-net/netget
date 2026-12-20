@@ -4,19 +4,85 @@
 //! end the stream with `sse_stream_ended {reason: error}` naming the bound, well before its
 //! 30 s I/O deadline, and not reconnect. No LLM calls: static handlers disconnect on the end.
 use netget::cli::management::ClientForm;
-use netget::client::sse::{MAX_CHUNK_LINE_BYTES, MAX_HEAD_BYTES};
+use netget::client::sse::{MAX_CHUNK_LINE_BYTES, MAX_HEAD_BYTES, MAX_REQUEST_HEADERS_BYTES};
 use netget::state::app_state::AppState;
 use netget::state::{AccessLogOwner, ClientId, ClientStatus};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
 /// Well inside `IO_TIMEOUT` (30 s): a bound that only fired at the deadline fails this.
 const WITHIN: Duration = Duration::from_secs(15);
+
+#[tokio::test]
+async fn request_headers_allow_the_bound_and_refuse_invalid_config_before_dialing() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = AppState::new();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let form = |headers| ClientForm {
+        protocol: "sse".into(),
+        remote_addr: Some(format!("http://{addr}/events")),
+        startup_params: Some(json!({"request_headers": headers})),
+        event_handlers: Some(vec![json!({"event_pattern": "*", "handler": {
+            "type": "static", "actions": []
+        }})]),
+        ..Default::default()
+    };
+    let len = MAX_REQUEST_HEADERS_BYTES - "x-fixture: \r\n".len();
+    for (headers, expected) in [
+        (json!({"X-Fixture": "a".repeat(len + 1)}), "exceed"),
+        (json!({"Last-Event-ID": "42"}), "reserved"),
+        (json!({"Accept-Encoding": "gzip"}), "reserved"),
+        (json!({"X-Fixture": 42}), "requires a string"),
+        (
+            json!({"X-Fixture": "first", "x-fixture": "second"}),
+            "duplicate",
+        ),
+    ] {
+        let error = form(headers)
+            .create(&state, netget::llm::OllamaClient::disabled(), tx.clone())
+            .await
+            .expect_err("invalid startup header");
+        assert!(format!("{error:#}").contains(expected), "{error:#}");
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), listener.accept())
+            .await
+            .is_err()
+    );
+
+    let value = "a".repeat(len);
+    let client = form(json!({"X-Fixture": value}))
+        .create(&state, netget::llm::OllamaClient::disabled(), tx)
+        .await
+        .unwrap();
+    let (socket, _) = tokio::time::timeout(WITHIN, listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let mut reader = BufReader::new(socket);
+    let request = tokio::time::timeout(WITHIN, async {
+        let mut request = String::new();
+        loop {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).await.unwrap() > 0);
+            if line == "\r\n" {
+                return request;
+            }
+            request.push_str(&line);
+        }
+    })
+    .await
+    .unwrap();
+    assert!(request.contains("Accept-Encoding: identity\r\n"));
+    assert!(request.contains(&format!("x-fixture: {value}\r\n")));
+    state.remove_client(client).await;
+}
 
 /// A server that answers every connection with `head` and then `filler` bytes of `byte`, never
 /// a newline, and holds the socket open. Returns its address and how many connections it took.
