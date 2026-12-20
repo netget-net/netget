@@ -38,6 +38,7 @@ Install first ([below](guides/INSTALL.md)); each of these then runs with no mode
 
 These are working records; verify individual claims against current source and tests.
 
+- [Engineering and protocol stability roadmap](planning/ROADMAP.md).
 - [Improvement backlog](planning/IMPROVEMENTS.md).
 - [Protocol roadmap](planning/PROTOCOL_ROADMAP.md) and [quality plan](planning/PROTOCOL_QUALITY.md).
 - [Protocol expansion candidates](planning/PROTOCOL_EXPANSION_CANDIDATES.md).
