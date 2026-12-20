@@ -7,11 +7,16 @@
 //! - **GStreamer**'s `hlssink2`: a live stream whose playlist keeps three segments and slides
 //!   while NetGet plays it (H.264 + MP3), so the reload path has to keep up without a gap.
 //!
-//! Both are served by Python's `http.server`. ffmpeg and gst-launch-1.0 (with the `bad` and
-//! `ugly` plugin sets) are required; the tests fail rather than skip without them. No LLM
-//! calls: a python chain is the model.
+//! Python's `http.server` serves the ordinary VOD and live fixtures. Unprivileged nginx serves
+//! an additional ffmpeg single-file VOD and records each Range header and response. Required
+//! tools fail at startup when absent. One loopback mock model call selects VOD playback.
+use crate::helpers::mock_builder::MockLlmBuilder;
+use crate::helpers::mock_ollama::MockOllamaServer;
+use crate::helpers::real_server::{InstallHint, RealServer};
+use crate::helpers::E2EResult;
 use netget::cli::management::ClientForm;
-use netget::state::app_state::AppState;
+use netget::client::hls::{describe, parse_playlist, MAX_SEGMENT_BYTES};
+use netget::state::app_state::{answered_by, AppState};
 use netget::state::client_handles::ClientSendOutcome;
 use netget::state::{AccessLogOwner, ClientId};
 use serde_json::{json, Value};
@@ -118,6 +123,412 @@ fn names(v: &Value) -> Vec<&str> {
         .iter()
         .map(|c| c.as_str().unwrap())
         .collect()
+}
+
+#[test]
+fn playlist_byte_range_uses_the_end_of_the_previous_range_on_the_same_resource() {
+    let playlist = parse_playlist(
+        "#EXTM3U\n#EXTINF:1,\n#EXT-X-BYTERANGE:40@100\nshared.ts\n\
+         #EXTINF:1,\n#EXT-X-BYTERANGE:15\nshared.ts\n#EXTINF:1,\nwhole.ts\n",
+    )
+    .expect("explicit and implicit ranges");
+    let reported = describe(&playlist);
+    assert_eq!(
+        reported["segments"][0]["byte_range"],
+        json!({"offset": 100, "length": 40})
+    );
+    assert_eq!(
+        reported["segments"][1]["byte_range"],
+        json!({"offset": 140, "length": 15})
+    );
+    assert!(reported["segments"][2].get("byte_range").is_none());
+
+    for broken in [
+        "#EXTINF:1,\n#EXT-X-BYTERANGE:15\nshared.ts\n",
+        "#EXTINF:1,\nshared.ts\n#EXTINF:1,\n#EXT-X-BYTERANGE:15\nshared.ts\n",
+        "#EXTINF:1,\n#EXT-X-BYTERANGE:40@100\nshared.ts\n#EXTINF:1,\n#EXT-X-BYTERANGE:15\nother.ts\n",
+    ] {
+        assert!(parse_playlist(&format!("#EXTM3U\n{broken}")).is_err(), "{broken}");
+    }
+}
+
+#[test]
+fn playlist_byte_range_bounds_are_checked_before_fetching() {
+    let segment = |range: &str| format!("#EXTM3U\n#EXTINF:1,\n#EXT-X-BYTERANGE:{range}\na.ts\n");
+    let max = MAX_SEGMENT_BYTES as u64;
+    let start = u64::MAX - max;
+    let at_limit = parse_playlist(&segment(&format!("{max}@{start}"))).expect("exact limit");
+    assert_eq!(
+        describe(&at_limit)["segments"][0]["byte_range"],
+        json!({"offset": start, "length": max})
+    );
+    for invalid in [
+        "0@0".to_string(),
+        format!("{}@0", max + 1),
+        format!("{max}@{}", start + 1),
+        "1@-1".to_string(),
+    ] {
+        assert!(parse_playlist(&segment(&invalid)).is_err(), "{invalid}");
+    }
+    for invalid in [
+        "#EXT-X-BYTERANGE:1@0\n#EXT-X-BYTERANGE:1@2\n#EXTINF:1,\na.ts\n",
+        "#EXTINF:1,\n#EXT-X-BYTERANGE:1@0\n#EXT-X-ENDLIST\n",
+        "#EXT-X-BYTERANGE:1@0\n#EXT-X-STREAM-INF:BANDWIDTH=64\nvariant.m3u8\n",
+        "#EXT-X-BYTERANGE:1@0\na.ts\n#EXTINF:1,\nb.ts\n",
+    ] {
+        assert!(
+            parse_playlist(&format!("#EXTM3U\n{invalid}")).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn content_range_accepts_case_and_zero_padding_and_checks_coordinates() -> E2EResult<()> {
+    use axum::http::{header::CONTENT_RANGE, StatusCode};
+    use axum::{routing::get, Router};
+
+    let playlist = "#EXTM3U\n#EXTINF:1,\n#EXT-X-BYTERANGE:3@2\nvalid.ts\n\
+                    #EXTINF:1,\n#EXT-X-BYTERANGE:3@2\nmismatch.ts\n#EXT-X-ENDLIST\n";
+    let app = Router::new()
+        .route("/index.m3u8", get(move || async move { playlist }))
+        .route(
+            "/valid.ts",
+            get(|| async {
+                (
+                    StatusCode::PARTIAL_CONTENT,
+                    [(CONTENT_RANGE, "ByTeS 002-004/010")],
+                    "abc",
+                )
+            }),
+        )
+        .route(
+            "/mismatch.ts",
+            get(|| async {
+                (
+                    StatusCode::PARTIAL_CONTENT,
+                    [(CONTENT_RANGE, "ByTeS 003-005/010")],
+                    "def",
+                )
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let remote = listener.local_addr()?;
+    let _peer = netget::utils::task_guard::AbortOnDrop(tokio::spawn(async move {
+        axum::serve(listener, app)
+            .await
+            .expect("HTTP range fixture");
+    }));
+    let state = AppState::new_with_options(false, "http://127.0.0.1:1".into());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let id = ClientForm {
+        protocol: "hls".into(),
+        remote_addr: Some(format!("http://{remote}/index.m3u8")),
+        instruction: Some(String::new()),
+        event_handlers: Some(vec![
+            json!({"event_pattern": "hls_ready", "handler": {"type": "static", "actions": [{"type": "hls_play"}]}}),
+            json!({"event_pattern": "*", "handler": {"type": "static", "actions": []}}),
+        ]),
+        ..Default::default()
+    }
+    .create(&state, netget::llm::OllamaClient::new("http://127.0.0.1:1"), tx)
+    .await?;
+
+    let played = wait_event(&state, id, "hls_played", 15).await;
+    state.remove_client(id).await;
+    assert_eq!(played["segments"], 1, "{played}");
+    assert_eq!(played["bytes"], 3, "{played}");
+    let failures = played["failed"].as_array().expect("segment failures");
+    assert_eq!(failures.len(), 1, "{played}");
+    assert_eq!(failures[0]["uri"], "mismatch.ts", "{played}");
+    assert!(failures[0]["error"]
+        .as_str()
+        .is_some_and(|error| error.contains("does not match the requested byte range")));
+    Ok(())
+}
+
+async fn range_server(media: &Path, max_ranges: u8) -> E2EResult<RealServer> {
+    let conf = r#"worker_processes 1;
+daemon off;
+pid "{dir}/nginx.pid";
+error_log stderr notice;
+events { worker_connections 64; }
+http {
+    log_format netget '$request_uri|$http_range|$status|$body_bytes_sent|$sent_http_content_range';
+    access_log "{dir}/access.log" netget;
+    client_body_temp_path "{dir}/tmp_body";
+    proxy_temp_path "{dir}/tmp_proxy";
+    fastcgi_temp_path "{dir}/tmp_fastcgi";
+    uwsgi_temp_path "{dir}/tmp_uwsgi";
+    scgi_temp_path "{dir}/tmp_scgi";
+    server {
+        listen 127.0.0.1:{port};
+        root "{dir}";
+        max_ranges {ranges};
+        absolute_redirect off;
+        location = /index.m3u8 { return 302 /media/index.m3u8; }
+        location = /play.m3u8 { return 302 /master/index.m3u8; }
+        location = /master/variant.m3u8 { return 302 /media/index.m3u8; }
+    }
+}
+"#
+    .replace("{ranges}", &max_ranges.to_string());
+    let server = RealServer::builder(
+        "nginx",
+        InstallHint {
+            brew: "nginx",
+            apt: "nginx",
+        },
+    )
+    .config_file("nginx.conf", &conf)
+    .args(["-p", "{dir}", "-c", "{dir}/nginx.conf"])
+    .ready_when_log_matches("start worker processes")
+    .start()
+    .await?;
+    let master_dir = server.dir().join("master");
+    std::fs::create_dir(&master_dir)?;
+    std::fs::write(
+        master_dir.join("index.m3u8"),
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\nvariant.m3u8\n",
+    )?;
+    let media_dir = server.dir().join("media");
+    std::fs::create_dir(&media_dir)?;
+    for file in ["index.m3u8", "single.ts"] {
+        std::fs::copy(media.join(file), media_dir.join(file))?;
+    }
+    Ok(server)
+}
+
+async fn range_requests(server: &RealServer, count: usize) -> Vec<String> {
+    let log = server.dir().join("access.log");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let rows: Vec<_> = std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .filter(|line| line.starts_with("/media/single.ts|"))
+                .map(str::to_owned)
+                .collect();
+            if rows.len() >= count {
+                return rows;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("nginx did not report {count} requests: {}", server.log()))
+}
+
+#[tokio::test]
+async fn netget_plays_ffmpeg_byte_ranges_against_nginx() -> E2EResult<()> {
+    require(
+        "ffmpeg",
+        "-version",
+        "apt install ffmpeg / brew install ffmpeg",
+    );
+    let media = tempfile::tempdir()?;
+    let output = tokio::time::timeout(
+        Duration::from_secs(30),
+        tokio::process::Command::new("ffmpeg")
+            .current_dir(media.path())
+            .args([
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=blue:size=64x64:rate=4",
+            ])
+            .args([
+                "-t",
+                "4",
+                "-c:v",
+                "libx264",
+                "-threads",
+                "1",
+                "-g",
+                "4",
+                "-keyint_min",
+                "4",
+                "-sc_threshold",
+                "0",
+            ])
+            .args([
+                "-f",
+                "hls",
+                "-hls_time",
+                "1",
+                "-hls_playlist_type",
+                "vod",
+                "-hls_flags",
+                "single_file",
+                "-hls_segment_filename",
+                "single.ts",
+                "index.m3u8",
+            ])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await??;
+    assert!(
+        output.status.success(),
+        "ffmpeg: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // Derive expected offsets from ffmpeg's output independently of NetGet's parser.
+    let playlist = std::fs::read_to_string(media.path().join("index.m3u8"))?;
+    let ranges: Vec<(u64, u64)> = playlist
+        .lines()
+        .filter_map(|line| line.strip_prefix("#EXT-X-BYTERANGE:"))
+        .map(|range| {
+            let (length, offset) = range.split_once('@').expect("ffmpeg range with offset");
+            (offset.parse().unwrap(), length.parse().unwrap())
+        })
+        .collect();
+    assert_eq!(ranges.len(), 4, "{playlist}");
+    let file_size = std::fs::metadata(media.path().join("single.ts"))?.len();
+    let bytes: u64 = ranges.iter().map(|(_, length)| length).sum();
+    assert_eq!(
+        bytes, file_size,
+        "the playlist accounts for the complete file"
+    );
+    assert!(ranges.iter().all(|(_, length)| *length < file_size));
+
+    for max_ranges in [1, 0] {
+        let server = range_server(media.path(), max_ranges).await?;
+        let mut handlers = vec![
+            json!({"event_pattern": "hls_ready", "handler": {"type": "static", "actions": [{"type": "hls_get_playlist"}]}}),
+            json!({"event_pattern": "hls_played", "handler": {"type": "static", "actions": []}}),
+        ];
+        let mock = if max_ranges == 1 {
+            Some(
+                MockOllamaServer::start(
+                    MockLlmBuilder::new()
+                        .on_event("hls_playlist")
+                        .and_event_data_contains("kind", "media")
+                        .respond_with_actions_from_event(|event| {
+                            let count = event["segment_count"]
+                                .as_u64()
+                                .expect("the model sees the playlist's segment count");
+                            json!([{
+                                "type": "hls_play",
+                                "uri": format!("/play.m3u8?segments={count}"),
+                                "max_segments": count
+                            }])
+                        })
+                        .expect_calls(1)
+                        .and()
+                        .build(),
+                )
+                .await?,
+            )
+        } else {
+            handlers.extend([
+                json!({"event_pattern": "hls_playlist", "handler": {"type": "static", "actions": [{"type": "hls_play", "uri": "/play.m3u8"}]}}),
+                json!({"event_pattern": "*", "handler": {"type": "static", "actions": []}}),
+            ]);
+            None
+        };
+        let llm_url = mock
+            .as_ref()
+            .map_or_else(|| "http://127.0.0.1:1".into(), MockOllamaServer::base_url);
+        let state = AppState::new_with_options(false, llm_url.clone());
+        if mock.is_some() {
+            state.set_ollama_model(Some("fixture-model".into())).await;
+        }
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let id = ClientForm {
+            protocol: "hls".into(),
+            remote_addr: Some(format!("http://{}/index.m3u8", server.addr())),
+            instruction: Some("Play as many byte ranges as the media playlist reports.".into()),
+            event_handlers: Some(handlers),
+            ..Default::default()
+        }
+        .create(&state, netget::llm::OllamaClient::new(&llm_url), tx)
+        .await?;
+
+        let playlist = wait_event(&state, id, "hls_playlist", 30).await;
+        assert_eq!(playlist["status"], 200, "{playlist}");
+        for (segment, (offset, length)) in
+            playlist["segments"].as_array().unwrap().iter().zip(&ranges)
+        {
+            assert_eq!(
+                segment["byte_range"],
+                json!({"offset": offset, "length": length})
+            );
+        }
+        let played = wait_event(&state, id, "hls_played", 30).await;
+        state.remove_client(id).await;
+        assert_eq!(
+            played["media_playlist"],
+            format!("http://{}/media/index.m3u8", server.addr()),
+            "{played}"
+        );
+        let observed = range_requests(&server, ranges.len()).await;
+        assert_eq!(observed.len(), ranges.len(), "{observed:#?}");
+
+        if let Some(mock) = mock {
+            let owner = AccessLogOwner::Client(id.as_u32());
+            let log = state.list_access_logs_for(Some(owner), None).await;
+            let decision = log
+                .iter()
+                .find(|entry| entry.event_type == "hls_playlist")
+                .expect("playlist decision was logged");
+            let play_uri = format!("/play.m3u8?segments={}", ranges.len());
+            assert_eq!(decision.answered_by.as_deref(), Some(answered_by::MODEL));
+            assert_eq!(
+                decision.response,
+                vec![json!({
+                    "type": "hls_play", "uri": play_uri, "max_segments": ranges.len()
+                })]
+            );
+            let nginx_log = std::fs::read_to_string(server.dir().join("access.log"))?;
+            assert!(
+                nginx_log
+                    .lines()
+                    .any(|row| row.starts_with(&format!("{play_uri}|-|302|"))),
+                "nginx never saw the playlist selected by the model: {nginx_log}"
+            );
+            mock.wait_for_expectations(30).await;
+            mock.verify_calls().await?;
+            assert_eq!(
+                mock.call_count().await,
+                1,
+                "only the playlist goes to the model"
+            );
+
+            assert_eq!(played["segments"], ranges.len(), "{played}");
+            assert_eq!(played["bytes"], bytes, "{played}");
+            assert_eq!(played["containers"], json!(["mpegts"]), "{played}");
+            assert_eq!(played["codecs"], json!(["h264"]), "{played}");
+            assert_eq!(played["failed"], json!([]), "{played}");
+            for (row, &(offset, length)) in observed.iter().zip(&ranges) {
+                let end = offset + length - 1;
+                assert_eq!(row, &format!("/media/single.ts|bytes={offset}-{end}|206|{length}|bytes {offset}-{end}/{file_size}"));
+            }
+        } else {
+            assert_eq!(played["segments"], 0, "{played}");
+            assert_eq!(played["bytes"], 0, "{played}");
+            let failures = played["failed"].as_array().expect("segment failures");
+            assert_eq!(failures.len(), ranges.len(), "{played}");
+            for ((row, &(offset, length)), failure) in observed.iter().zip(&ranges).zip(failures) {
+                let end = offset + length - 1;
+                assert!(
+                    row.starts_with(&format!("/media/single.ts|bytes={offset}-{end}|200|")),
+                    "{row}"
+                );
+                assert!(
+                    failure["error"].as_str().is_some_and(
+                        |error| error.contains("HTTP 200") && error.contains("expected 206")
+                    ),
+                    "{failure}"
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 #[tokio::test]

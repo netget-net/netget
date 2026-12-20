@@ -525,6 +525,15 @@ enum ResponseInner {
 }
 
 impl FetchResponse {
+    /// The final request URL for a backend that follows redirects.
+    pub fn final_url(&self) -> Option<&str> {
+        match &self.inner {
+            #[cfg(not(target_arch = "wasm32"))]
+            ResponseInner::Reqwest(response, _) => Some(response.url().as_str()),
+            ResponseInner::Transport { .. } => None,
+        }
+    }
+
     pub fn status(&self) -> StatusCode {
         match &self.inner {
             #[cfg(not(target_arch = "wasm32"))]

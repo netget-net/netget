@@ -52,6 +52,31 @@ pub struct Segment {
     pub uri: String,
     pub duration: f64,
     pub title: String,
+    pub byte_range: Option<ByteRange>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct ByteRange {
+    pub offset: u64,
+    pub length: u64,
+}
+
+impl ByteRange {
+    fn new(offset: u64, length: u64) -> Result<Self> {
+        ensure!(
+            length > 0 && length <= MAX_SEGMENT_BYTES as u64,
+            "segment byte range is outside 1..={MAX_SEGMENT_BYTES} bytes"
+        );
+        ensure!(
+            offset.checked_add(length).is_some(),
+            "segment byte range overflows"
+        );
+        Ok(Self { offset, length })
+    }
+
+    fn end(self) -> u64 {
+        self.offset + self.length
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +123,10 @@ pub fn attributes(list: &str) -> BTreeMap<String, String> {
 
 /// Parse a playlist; URIs are left as written (resolve them with [`resolve`]).
 pub fn parse_playlist(text: &str) -> Result<Playlist> {
+    parse_playlist_at(text, None)
+}
+
+fn parse_playlist_at(text: &str, base: Option<&str>) -> Result<Playlist> {
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
     ensure!(
         lines.next().map(|l| l.trim_start_matches('\u{feff}')) == Some("#EXTM3U"),
@@ -110,10 +139,11 @@ pub fn parse_playlist(text: &str) -> Result<Playlist> {
     let mut media_sequence = 0u64;
     let mut playlist_type = None;
     let mut endlist = false;
-    let mut segments = Vec::new();
+    let mut segments: Vec<Segment> = Vec::new();
     let mut encryption = None;
     let mut map = None;
     let mut pending_inf: Option<(f64, String)> = None;
+    let mut pending_range = None;
     for (n, line) in lines.enumerate() {
         ensure!(
             n < MAX_PLAYLIST_LINES,
@@ -133,6 +163,29 @@ pub fn parse_playlist(text: &str) -> Result<Playlist> {
                     encryption = (method != "NONE" && !method.is_empty()).then_some(method);
                 }
                 "EXT-X-MAP" => map = attributes(value).remove("URI"),
+                "EXT-X-BYTERANGE" => {
+                    ensure!(
+                        pending_range.is_none(),
+                        "a segment has multiple byte ranges"
+                    );
+                    let (length, offset) = match value.split_once('@') {
+                        Some((length, offset)) => (
+                            length,
+                            Some(
+                                offset
+                                    .parse::<u64>()
+                                    .context("invalid segment byte offset")?,
+                            ),
+                        ),
+                        None => (value, None),
+                    };
+                    pending_range = Some((
+                        length
+                            .parse::<u64>()
+                            .context("invalid segment byte length")?,
+                        offset,
+                    ));
+                }
                 "EXTINF" => {
                     let (d, t) = value.split_once(',').unwrap_or((value, ""));
                     let d: f64 = d.trim().parse().context("EXTINF without a duration")?;
@@ -144,6 +197,10 @@ pub fn parse_playlist(text: &str) -> Result<Playlist> {
             continue;
         }
         if let Some(attrs) = pending_variant.take() {
+            ensure!(
+                pending_range.is_none(),
+                "a variant URI cannot have a segment byte range"
+            );
             variants.push(Variant {
                 index: variants.len(),
                 uri: line.to_string(),
@@ -151,14 +208,50 @@ pub fn parse_playlist(text: &str) -> Result<Playlist> {
                 attributes: attrs,
             });
         } else if let Some((duration, title)) = pending_inf.take() {
+            let byte_range = match pending_range.take() {
+                Some((length, offset)) => {
+                    let offset = match offset {
+                        Some(offset) => offset,
+                        None => {
+                            let previous = segments.last().context(
+                                "a byte range without an offset needs a preceding range",
+                            )?;
+                            let range = previous.byte_range.context(
+                                "a byte range without an offset needs a preceding range",
+                            )?;
+                            let same_resource = match base {
+                                Some(base) => resolve(base, &previous.uri)? == resolve(base, line)?,
+                                None => previous.uri == line,
+                            };
+                            ensure!(
+                                same_resource,
+                                "an implicit byte offset needs the same media resource"
+                            );
+                            range.end()
+                        }
+                    };
+                    Some(ByteRange::new(offset, length)?)
+                }
+                None => None,
+            };
             segments.push(Segment {
                 sequence: media_sequence + segments.len() as u64,
                 uri: line.to_string(),
                 duration,
                 title,
+                byte_range,
             });
+        } else {
+            ensure!(
+                pending_range.is_none(),
+                "a media URI with a byte range needs EXTINF"
+            );
         }
     }
+    ensure!(
+        pending_range.is_none(),
+        "segment byte range is missing its media URI"
+    );
     if !variants.is_empty() {
         ensure!(
             segments.is_empty(),
@@ -208,9 +301,13 @@ pub fn describe(playlist: &Playlist) -> Value {
             "media_sequence": media_sequence,
             "playlist_type": playlist_type,
             "endlist": endlist,
-            "segments": segments.iter().take(MAX_LISTED_SEGMENTS).map(|s| json!({
-                "sequence": s.sequence, "uri": s.uri, "duration": s.duration, "title": s.title,
-            })).collect::<Vec<_>>(),
+            "segments": segments.iter().take(MAX_LISTED_SEGMENTS).map(|s| {
+                let mut entry = json!({"sequence": s.sequence, "uri": s.uri, "duration": s.duration, "title": s.title});
+                if let Some(range) = s.byte_range {
+                    entry["byte_range"] = json!(range);
+                }
+                entry
+            }).collect::<Vec<_>>(),
             "segment_count": segments.len(),
             "total_duration": (segments.iter().map(|s| s.duration).sum::<f64>() * 1000.0).round() / 1000.0,
             "encryption": encryption,
@@ -445,13 +542,73 @@ impl Http {
         Ok((status, body.to_vec()))
     }
 
-    async fn playlist(&self, url: &str) -> Result<(u16, Option<Playlist>)> {
-        let (status, body) = self.get(url, MAX_PLAYLIST_BYTES).await?;
-        if status != 200 {
-            return Ok((status, None));
-        }
-        let text = String::from_utf8(body).context("the playlist is not UTF-8")?;
-        Ok((status, Some(parse_playlist(&text)?)))
+    async fn playlist(&self, url: &str) -> Result<(u16, String, Option<Playlist>)> {
+        let response = self
+            .fetch
+            .clone()
+            .with_max_body(MAX_PLAYLIST_BYTES)
+            .get(url)
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        let final_url = response.final_url().unwrap_or(url).to_owned();
+        let body = response.bytes().await?;
+        let playlist = if status == 200 {
+            let text = std::str::from_utf8(&body).context("the playlist is not UTF-8")?;
+            Some(parse_playlist_at(text, Some(&final_url))?)
+        } else {
+            None
+        };
+        Ok((status, final_url, playlist))
+    }
+
+    async fn get_range(&self, url: &str, range: ByteRange) -> Result<(u16, Vec<u8>)> {
+        let last = range.end() - 1;
+        let response = self
+            .fetch
+            .clone()
+            .with_max_body(range.length as usize)
+            .get(url)
+            .header("Range", format!("bytes={}-{}", range.offset, last))
+            .header("Accept-Encoding", "identity")
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        ensure!(
+            status == 206,
+            "HTTP {status} for segment byte range; expected 206"
+        );
+        let decimal = |value: &str| {
+            value
+                .parse::<u64>()
+                .ok()
+                .filter(|_| value.bytes().all(|byte| byte.is_ascii_digit()))
+        };
+        let (positions, total) = response
+            .headers()
+            .get("Content-Range")
+            .and_then(|header| header.to_str().ok())
+            .and_then(|value| value.split_once(' '))
+            .filter(|(unit, _)| unit.eq_ignore_ascii_case("bytes"))
+            .and_then(|(_, value)| value.split_once('/'))
+            .context("invalid segment Content-Range")?;
+        let (first, end) = positions
+            .split_once('-')
+            .context("segment Content-Range does not match the requested byte range")?;
+        ensure!(
+            decimal(first) == Some(range.offset) && decimal(end) == Some(last),
+            "segment Content-Range does not match the requested byte range"
+        );
+        ensure!(
+            total == "*" || decimal(total).is_some_and(|total| total > last),
+            "invalid segment Content-Range length"
+        );
+        let body = response.bytes().await?;
+        ensure!(
+            body.len() as u64 == range.length,
+            "segment length does not match the requested byte range"
+        );
+        Ok((status, body.to_vec()))
     }
 }
 
@@ -682,12 +839,12 @@ async fn perform(s: &mut Session, data: &Value) -> Event {
             };
             let mut ev = json!({"url": target});
             match s.http.playlist(&target).await {
-                Ok((status, playlist)) => {
+                Ok((status, final_url, playlist)) => {
                     ev["status"] = json!(status);
                     match playlist {
                         Some(p) => {
                             if matches!(p, Playlist::Media { .. }) {
-                                s.media_base = target.clone();
+                                s.media_base = final_url;
                             }
                             merge(&mut ev, describe(&p));
                         }
@@ -700,7 +857,7 @@ async fn perform(s: &mut Session, data: &Value) -> Event {
         }
         actions::GET_SEGMENT => {
             let ev = match resolve(&s.media_base, uri_or(data, "")) {
-                Ok(target) => segment_event(&s.http, &target).await.0,
+                Ok(target) => segment_event(&s.http, &target, None).await.0,
                 Err(e) => json!({"url": uri_or(data, ""), "error": e.to_string()}),
             };
             Event::new(&actions::SEGMENT_EVENT, ev)
@@ -718,12 +875,20 @@ fn merge(into: &mut Value, from: Value) {
     }
 }
 
-async fn segment_event(http: &Http, url: &str) -> (Value, Option<(usize, SegmentReport)>) {
+async fn segment_event(
+    http: &Http,
+    url: &str,
+    range: Option<ByteRange>,
+) -> (Value, Option<(usize, SegmentReport)>) {
     let mut ev = json!({"url": url});
-    match http.get(url, MAX_SEGMENT_BYTES).await {
+    let response = match range {
+        Some(range) => http.get_range(url, range).await,
+        None => http.get(url, MAX_SEGMENT_BYTES).await,
+    };
+    match response {
         Ok((status, body)) => {
             ev["status"] = json!(status);
-            if status == 200 {
+            if status == 200 || (range.is_some() && status == 206) {
                 let report = analyse_segment(&body);
                 ev["bytes"] = json!(body.len());
                 merge(&mut ev, report.to_json());
@@ -773,9 +938,9 @@ async fn play_run(
 ) -> Result<()> {
     let first_url = resolve(&s.url, start)?;
     out["url"] = json!(first_url);
-    let (status, playlist) = s.http.playlist(&first_url).await?;
+    let (status, mut media_url, playlist) = s.http.playlist(&first_url).await?;
     let mut playlist = playlist.with_context(|| format!("{first_url}: HTTP {status}"))?;
-    let mut media_url = first_url.clone();
+    let mut media_request = first_url;
     if let Playlist::Master { variants, .. } = &playlist {
         ensure!(
             !variants.is_empty(),
@@ -801,19 +966,20 @@ async fn play_run(
         .context("no such variant")?
         .clone();
         out["variant"] = variant_json(&chosen);
-        media_url = resolve(&first_url, &chosen.uri)?;
-        let (status, media) = s.http.playlist(&media_url).await?;
-        playlist = media.with_context(|| format!("{media_url}: HTTP {status}"))?;
+        media_request = resolve(&media_url, &chosen.uri)?;
+        let (status, final_url, media) = s.http.playlist(&media_request).await?;
+        playlist = media.with_context(|| format!("{media_request}: HTTP {status}"))?;
+        media_url = final_url;
         ensure!(
             matches!(playlist, Playlist::Media { .. }),
             "the variant's playlist is another master playlist"
         );
     }
-    out["media_playlist"] = json!(media_url);
-    s.media_base = media_url.clone();
     let mut next_seq: Option<u64> = None;
     let mut idle = 0usize;
     loop {
+        out["media_playlist"] = json!(media_url);
+        s.media_base.clone_from(&media_url);
         let Playlist::Media {
             target_duration,
             segments,
@@ -849,7 +1015,7 @@ async fn play_run(
                     continue;
                 }
             };
-            let (ev, report) = segment_event(&s.http, &url).await;
+            let (ev, report) = segment_event(&s.http, &url, seg.byte_range).await;
             match report {
                 Some((bytes, r)) => {
                     run.segments += 1;
@@ -878,7 +1044,8 @@ async fn play_run(
         let wait = if fetched_any { wait } else { wait / 2.0 };
         tokio::time::sleep(Duration::from_secs_f64(wait)).await;
         run.reloads += 1;
-        let (status, again) = s.http.playlist(&media_url).await?;
-        playlist = again.with_context(|| format!("{media_url}: HTTP {status} on reload"))?;
+        let (status, final_url, again) = s.http.playlist(&media_request).await?;
+        playlist = again.with_context(|| format!("{media_request}: HTTP {status} on reload"))?;
+        media_url = final_url;
     }
 }

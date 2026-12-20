@@ -8113,7 +8113,7 @@ jobs:
 
   hls-client:
     if: (inputs.suite != 'p2p-news') && (inputs.only == '' || inputs.only == 'hls-client')
-    name: HLS client against ffmpeg and GStreamer hlssink2
+    name: HLS client against ffmpeg, nginx and GStreamer hlssink2
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -8122,10 +8122,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: protocol-pairs-${{ github.job }}
-      - name: Install ffmpeg and GStreamer
+      - name: Install ffmpeg, nginx and GStreamer
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ffmpeg gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ffmpeg nginx gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
       - name: Both roles with mandatory independent peers, bounds and fail-closed paths
         run: |
           set -euo pipefail
