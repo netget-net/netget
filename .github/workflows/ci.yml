@@ -1641,8 +1641,10 @@ jobs:
         run: |
           cargo test --locked --no-default-features --features "$AUDIT_CPU_FEATURES" \
             --test terminal_snapshot child_lifecycle -- --test-threads=32
-      - name: Browser parsing and package launcher fixtures
-        run: node --test web/test/composer_model_test.mjs web/test/telnet_test.mjs tests/npm_launcher_test.cjs tests/npm_download_test.cjs
+      - name: Browser parsing and npm package fixtures
+        run: >-
+          node --test web/test/composer_model_test.mjs web/test/telnet_test.mjs
+          tests/npm_launcher_test.cjs tests/npm_download_test.cjs tests/npm_publish_test.mjs
 
   orphaned-tests:
     name: Orphaned test check

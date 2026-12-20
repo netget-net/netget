@@ -23,6 +23,11 @@ binary and runs `--version` from the image digest. The final job joins both dige
 publication across refs. Manual dispatch can package a release (`-f release=vX.Y.Z`) or build
 from source (`-f tag=<tag>`, default `latest`).
 
+The npm pack job archives the tarballs for the launcher and its platform packages. A retry
+of the publish job downloads that artifact by ID and checks the registry's integrity for
+each exact package version. Matching versions count as published. A mismatch fails before
+any writes, and the launcher is the last package published.
+
 **Local verification is the evidence for routine work.** Before pushing Rust changes, run
 `cargo fmt --check`, relevant regressions and the affected server/client suites with their
 required independent peers installed. A missing peer or zero matching tests is missing

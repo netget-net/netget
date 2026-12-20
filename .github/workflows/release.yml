@@ -265,20 +265,19 @@ jobs:
       contents: read
       packages: write
 
-  npm-publish:
-    name: Publish npm packages
+  npm-pack:
+    name: Pack npm release tarballs
     needs: github-release
-    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write # npm provenance
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          registry-url: https://registry.npmjs.org
+      - name: Check npm publication with an offline registry fixture
+        run: node --test tests/npm_publish_test.mjs
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -311,11 +310,44 @@ jobs:
           done
       - name: Generate packages
         run: node scripts/npm/prepare-packages.mjs "${GITHUB_REF_NAME#v}" --binaries binaries
+      - name: Pack the release tarballs
+        run: node scripts/npm/release-packages.mjs pack "${GITHUB_REF_NAME#v}" dist/npm npm-tarballs
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: npm-tarballs-${{ github.run_attempt }}
+          path: npm-tarballs/*.tgz
+          if-no-files-found: error
+          compression-level: 0
+
+  npm-publish:
+    name: Publish npm packages
+    needs: npm-pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+      - name: Require the pack job's artifact ID
+        env:
+          NPM_ARTIFACT_ID: ${{ needs.npm-pack.outputs.artifact-id }}
+        run: |
+          if ! [[ "$NPM_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "The pack job did not supply an npm tarball artifact ID" >&2
+            exit 1
+          fi
+      # A retry of this job reads the same successful pack job's immutable tarballs.
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.npm-pack.outputs.artifact-id }}
+          path: npm-tarballs
+          merge-multiple: true
       - name: Publish (platform packages first, main last)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          for dir in dist/npm/netget-*; do
-            (cd "$dir" && npm publish --provenance --access public)
-          done
-          (cd dist/npm/netget && npm publish --provenance --access public)
+        run: node scripts/npm/release-packages.mjs publish "${GITHUB_REF_NAME#v}" npm-tarballs
