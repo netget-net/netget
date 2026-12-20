@@ -75,6 +75,42 @@ protocol's own fail-closed reply (an HTTP 5xx, a Redis error reply), so the repl
 - **An unreachable or slow upstream is an outage, not an answer.** The peer gets the protocol's
   fail-closed reply, the log says `decision=fail_closed_upstream`, and nothing is recorded.
 
+## Verify an ordered HTTP scenario
+
+The Python fixture SDK can drive a localhost recording proxy and verify its exported rules.
+From the repository root, give it a JSON array of requests, for example
+`[{"path":"/health"},{"path":"/missing"}]`. Start your HTTP service on `127.0.0.1:8000`,
+then run:
+
+```bash
+PYTHONPATH=sdk/python python3 -m netget_fixture.http_scenario record \
+  --upstream http://127.0.0.1:8000 --requests requests.json --output tmp/http-scenario
+```
+
+Each request opens a fresh connection. Supply `method` to override GET, `headers` as an
+object, and `body` as UTF-8 text. The scenario records the status, UTF-8 response body,
+and values of Content-Type and Location. Set `response_headers` to select other headers.
+The runner also keeps the action from the HTTP event's access-log entry. It accepts up to
+64 requests, 256 KiB per body, and 32 MiB per saved file. Use test traffic without credentials.
+
+After recording, NetGet exports `rules.netget` with fail-closed behavior for unrecorded
+requests. The SDK starts two fresh replays with `--no-model` and checks the action and
+reply for every request. Once both agree, it writes `scenario.json` and `rules.netget`
+into the output directory. The results can be checked again after the upstream stops:
+
+```bash
+PYTHONPATH=sdk/python python3 -m netget_fixture.http_scenario verify \
+  tmp/http-scenario/scenario.json tmp/http-scenario/rules.netget
+```
+
+Give the same verifier a trusted HTTP script fixture, including one saved by
+`--synthesize-script`, to check its behavior against the recording. Versioned fixtures
+keep their original bind options. Use port 0 to let the OS pick an available port. Take
+[the portable HTTP scenario](../../tests/fixtures/portable-http-scenario.json) and
+[its portable fixture](../../tests/fixtures/portable-http.netget) as a small standalone
+example. A divergence exits with a nonzero status and identifies the first differing
+step, event, and action or reply field.
+
 ## Turn an instruction into a script
 
 Start a server with an instruction, send it the traffic it should handle, then ask for a script:

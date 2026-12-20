@@ -161,6 +161,17 @@ class NetGet:
             shutil.rmtree(self._dir, ignore_errors=True)
             self._dir = None
 
+    def wait(self, timeout=None):
+        """Wait for the running fixture to finish successfully on its own."""
+        if self._process is None:
+            raise RuntimeError("fixture is not running")
+        try:
+            status = self._process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            raise NetGetError(f"netget did not exit within {timeout}s", self.stderr()) from error
+        if status != 0:
+            raise NetGetError(f"netget exited with status {status}", self.stderr())
+
     def __enter__(self):
         return self.start()
 

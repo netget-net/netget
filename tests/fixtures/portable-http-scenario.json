@@ -1,0 +1,37 @@
+{
+  "scenario_version": 1,
+  "steps": [
+    {
+      "request": { "path": "/health", "response_headers": ["content-type", "x-netget-fixture"] },
+      "actions": [
+        {
+          "type": "send_http_response",
+          "status": 200,
+          "headers": { "Content-Type": "text/plain", "X-NetGet-Fixture": "portable" },
+          "body": "fixture ready"
+        }
+      ],
+      "reply": {
+        "status": 200,
+        "headers": { "content-type": ["text/plain"], "x-netget-fixture": ["portable"] },
+        "body": "fixture ready"
+      }
+    },
+    {
+      "request": { "path": "/missing", "response_headers": ["content-type", "x-netget-fixture"] },
+      "actions": [
+        {
+          "type": "send_http_response",
+          "status": 404,
+          "headers": { "Content-Type": "text/plain" },
+          "body": "fixture route missing"
+        }
+      ],
+      "reply": {
+        "status": 404,
+        "headers": { "content-type": ["text/plain"], "x-netget-fixture": [] },
+        "body": "fixture route missing"
+      }
+    }
+  ]
+}
