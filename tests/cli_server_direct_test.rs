@@ -35,6 +35,15 @@ fn temp_dir(name: &str) -> PathBuf {
 
 #[test]
 fn a_server_whose_handlers_answer_everything_needs_no_model() {
+    check_static_server(false);
+}
+
+#[test]
+fn a_direct_server_accepts_the_no_model_policy() {
+    check_static_server(true);
+}
+
+fn check_static_server(no_model: bool) {
     let dir = temp_dir("static");
     let ready = dir.join("ready.json");
     let handlers = serde_json::json!([{
@@ -44,7 +53,11 @@ fn a_server_whose_handlers_answer_everything_needs_no_model() {
         ]}
     }])
     .to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_netget"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_netget"));
+    if no_model {
+        command.arg("--no-model");
+    }
+    let mut child = command
         .args([
             "--server",
             "http",

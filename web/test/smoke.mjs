@@ -384,6 +384,46 @@ function httpRequest(port, { method = 'GET', path = '/', headers = {}, body } = 
     });
 }
 
+async function checkPortableFixture() {
+    const text = readFileSync(new URL('../../tests/fixtures/portable-http.netget', import.meta.url), 'utf8');
+    const fixture = JSON.parse(text);
+    const beforePorts = [...netget.listening_ports()].sort((a, b) => a - b);
+    const beforeRequests = requests.length;
+    async function load(document) {
+        let result = null;
+        netget.load_fixture(document, (json) => { result = JSON.parse(json); });
+        await waitFor(() => result !== null, 'portable fixture to answer');
+        return result;
+    }
+    for (const [change, error] of [
+        [(doc) => { doc.fixture_version = 2; }, 'Unsupported fixture_version'],
+        [(doc) => { doc.actions[0].prto = 0; }, "Unsupported field 'prto'"],
+        [(doc) => { doc.actions[0].startup_params = { tls_enabled: true }; }, "Unsupported fixture startup parameter 'tls_enabled'"],
+        [(doc) => { doc.actions[0].startup_params = { tls_enabeld: true }; }, "unknown startup parameter 'tls_enabeld'"],
+        [(doc) => { doc.actions[0].event_handlers[0].handler.type = 'script'; }, 'Unsupported fixture handler type'],
+    ]) {
+        const invalid = structuredClone(fixture);
+        change(invalid);
+        const result = await load(JSON.stringify(invalid));
+        if (!result.error?.includes(error)) fail(`expected ${error}: ${JSON.stringify(result)}`);
+        same([...netget.listening_ports()].sort((a, b) => a - b), beforePorts, 'invalid fixture must not bind a listener');
+    }
+
+    const started = await load(text);
+    if (!(started.id > 0 && started.port > 0 && started.address === `127.0.0.1:${started.port}`)) {
+        fail('portable fixture did not return its bound address: ' + JSON.stringify(started));
+    }
+    const health = await httpRequest(started.port, { path: '/health' });
+    if (health.status !== 200 || health.headers['x-netget-fixture'] !== 'portable' || health.body !== 'fixture ready') {
+        fail('portable fixture GET /health: ' + JSON.stringify(health));
+    }
+    const missing = await httpRequest(started.port, { path: '/missing' });
+    if (missing.status !== 404 || missing.body !== 'fixture route missing') {
+        fail('portable fixture GET /missing: ' + JSON.stringify(missing));
+    }
+    same(requests.length, beforeRequests, 'portable fixture must not call the model');
+}
+
 // One HTTP/2 exchange (prior-knowledge h2c) through node:http2 over the virtual loopback.
 function http2Request(port, path) {
     return new Promise((resolve, reject) => {
@@ -849,6 +889,7 @@ try {
     webClients.openidconnect += '; paired through credential form, discovery completed and token received';
 
     Object.assign(hyper, await checkRemainingHttpServers({ startServer, httpRequest, checkDate, fail }));
+    await checkPortableFixture();
 
     if (panics.length) fail('the wasm instance panicked:\n' + panics.join('\n'));
 
@@ -858,6 +899,7 @@ try {
     console.log('    http client: [ + http client ] connected client #' + viaButton.id + ' to :' + HTTP_PORT + '; client #' + httpClient.id + ' read ' + first.status_code + ' ' + JSON.stringify(first.body) + ' and, via [ send ], ' + detail.split('-> ')[1] + '; https refused');
     for (const [name, line] of Object.entries(hyper)) console.log(`    ${name} (node client): ${line}`);
     for (const [name, line] of Object.entries(webClients)) console.log(`    ${name} client: ${line}`);
+    console.log('    portable fixture: loaded the native .netget file, served /health and /missing, rejected invalid options before starting');
     console.log('    Date headers checked:', dates.length, '| latest:', dates[dates.length - 1]);
     console.log('    requests:', requests.length, '| tcp received:', JSON.stringify(received.join('')), '| udp received:', JSON.stringify(datagrams), '| closed:', closed);
     process.exit(0);

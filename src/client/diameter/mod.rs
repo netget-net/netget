@@ -125,7 +125,7 @@ impl DiameterClient {
         ctx.state
             .with_client_mut(ctx.client_id, |client| {
                 let now = crate::utils::clock::Instant::now();
-                client.connection = Some(crate::state::client::ClientConnectionState {
+                client.replace_connection(crate::state::client::ClientConnectionState {
                     id: ctx.client_id,
                     remote_addr: ctx.remote_addr.clone(),
                     connected_addr: Some(connected_addr),

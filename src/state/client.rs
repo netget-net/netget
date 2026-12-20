@@ -154,8 +154,10 @@ pub struct ClientInstance {
     pub memory: String,
     /// Client connection status
     pub status: ClientStatus,
-    /// Connection state (if connected)
+    /// Connection state. Use [`Self::replace_connection`] when recording a new connection.
     pub connection: Option<ClientConnectionState>,
+    /// Received and sent bytes carried over from earlier connections.
+    pub retired_connection_bytes: (u64, u64),
     /// When the client was created
     pub created_at: Instant,
     /// When the client status last changed
@@ -238,6 +240,7 @@ impl ClientInstance {
             memory: String::new(),
             status: ClientStatus::Connecting,
             connection: None,
+            retired_connection_bytes: (0, 0),
             created_at: now,
             status_changed_at: now,
             startup_params: None,
@@ -256,6 +259,32 @@ impl ClientInstance {
             restart_check: true,
             restart_opening: None,
         }
+    }
+
+    /// Record a new connection, preserving the previous connection's byte counts.
+    pub fn replace_connection(&mut self, connection: ClientConnectionState) {
+        if let Some(previous) = self.connection.replace(connection) {
+            self.retired_connection_bytes.0 = self
+                .retired_connection_bytes
+                .0
+                .saturating_add(previous.bytes_received);
+            self.retired_connection_bytes.1 = self
+                .retired_connection_bytes
+                .1
+                .saturating_add(previous.bytes_sent);
+        }
+    }
+
+    /// Lifetime received and sent bytes for throughput sampling.
+    pub fn traffic_totals(&self) -> (u64, u64) {
+        let (rx, tx) = self
+            .connection
+            .as_ref()
+            .map_or((0, 0), |conn| (conn.bytes_received, conn.bytes_sent));
+        (
+            self.retired_connection_bytes.0.saturating_add(rx),
+            self.retired_connection_bytes.1.saturating_add(tx),
+        )
     }
 
     /// Fold a status transition into [`Self::connection_history`]: a

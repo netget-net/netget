@@ -41,6 +41,10 @@ fixture helpers built on it are `crates/netget-fixture` (Rust, depends only on `
 `sdk/python/netget_fixture` (stdlib, plus a pytest plugin); `tests/fixture_helpers_test.rs`
 runs both against this tree's binary and needs `python3` with pytest. Neither is published.
 
+`--no-model` disables model discovery and inference for explicit CLI fixtures and MCP.
+Static, script and manual handlers can still answer. If a missing interpreter causes an
+event to fall through to the model, the protocol's normal failure response reaches the peer.
+
 ## Observability flags and the connect hint
 
 `--access-log-file <PATH>` (with `--access-log-max-bytes`, `--access-log-keep`) and

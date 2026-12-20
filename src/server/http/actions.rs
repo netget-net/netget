@@ -189,6 +189,10 @@ print(json.dumps({"actions": actions}))"#;
 
 // Implement Server trait (server-specific functionality)
 impl Server for HttpProtocol {
+    fn portable_fixture_startup_parameters(&self) -> Option<&'static [&'static str]> {
+        Some(&[])
+    }
+
     /// `tls_enabled` serves HTTPS with a self-signed certificate and no ALPN (so HTTP/1.1).
     fn connect_hint(
         &self,

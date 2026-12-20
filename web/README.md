@@ -70,6 +70,9 @@ Two things the script handles that are easy to lose an hour to:
   Ollama/OpenAI wire carries it.
 - `start_server(json, cb)` — `cli::management::ServerForm`, the same path the dashboard's
   own form and MCP use.
+- `load_fixture(json, cb)` — loads a portable `.netget` document using the same validation
+  as native `--load`. The callback gets `{id, address, port}` after the server binds, or
+  `{error}`. The address is on the page's virtual loopback.
 - `start_client(json, cb)` — `cli::management::ClientForm`, as the dashboard's form and MCP
   `start_client`: `{"protocol":"http","remote_addr":"127.0.0.1:8090","instruction":"..."}`;
   `cb` gets `{id}` or `{error}`. `connect_client_to_server(serverId, cb)` is the dashboard's
@@ -88,6 +91,23 @@ Two things the script handles that are easy to lose an hour to:
   the virtual network; `udp_open(onDatagram) -> id`, `udp_send(id, port, bytes)`,
   `udp_close(id)` — a UDP one. `listening_ports()`, `bound_udp_ports()` and `servers(cb)`
   describe what is there.
+
+### Portable static HTTP fixture
+
+Read [portable-http.netget](../tests/fixtures/portable-http.netget) as text and pass it to
+`load_fixture`. The same file runs natively with
+`netget --load tests/fixtures/portable-http.netget --ready-file ready.json`.
+Over MCP, call the `load_fixture` tool with the parsed document as its `fixture` argument.
+The tool returns `id`, `address`, and `port` in its structured result. All three entry points
+run the same validation, choose a loopback port, and answer `GET /health` and `GET /missing`
+from static handlers.
+
+`fixture_version: 1` opts into validation before startup. It accepts one `open_server` action
+for a protocol that supports portable fixtures (currently HTTP), a loopback bind, and static
+response handlers. Use `port: 0` or omit the port for an assigned port. Each event needs an
+unconditional handler so unmatched requests can be served without a model. TLS and protocol
+startup overrides, scripts, upstream handlers, capture, and unknown fields return errors.
+Existing `start_server` calls and unversioned `.netget` files use their existing settings.
 
 `site/js/demo.js` is the page, and the demo on it is Telnet only: three machines. On a wide
 screen the Telnet client and the model sit side by side, the same height (the Telnet terminal

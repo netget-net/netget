@@ -70,6 +70,7 @@ fn populated() -> RailSnapshot {
         capture: None,
         connect_hint: Some("curl http://127.0.0.1:8080/".into()),
         metrics: Default::default(),
+        traffic_totals: (1_234, 45_678),
         id: ServerId::new(1),
         protocol: "HTTP".into(),
         port: 8080,
@@ -111,6 +112,7 @@ fn populated() -> RailSnapshot {
         capture: None,
         connect_hint: None,
         metrics: Default::default(),
+        traffic_totals: (0, 0),
         id: ServerId::new(2),
         protocol: "DNS".into(),
         port: 53,
@@ -142,6 +144,7 @@ fn populated() -> RailSnapshot {
         startup_params: None,
         routing: None,
         connection: None,
+        traffic_totals: (0, 0),
         history: Vec::new(),
         requests: Vec::new(),
         task_count: 0,
@@ -427,6 +430,7 @@ fn a_populated_dashboard_shows_every_instance_with_its_buttons_and_sections() {
     app.absorb_snapshot(populated());
     app.sample_metrics();
     app.snapshot.servers[0].conns[0].bytes_sent += 5_000;
+    app.snapshot.servers[0].traffic_totals.1 += 5_000;
     app.sample_metrics();
     app.focus = Focus::Cards;
 
@@ -488,6 +492,140 @@ fn a_populated_dashboard_shows_every_instance_with_its_buttons_and_sections() {
         lines.last().unwrap()
     );
     assert!(lines.iter().all(|l| l.chars().count() <= 120));
+}
+
+#[tokio::test]
+async fn server_rate_counts_new_traffic_when_a_large_connection_leaves_history() {
+    use netget::server::connection::ConnectionId;
+    use netget::state::server::{
+        ConnectionState, ConnectionStatus, ProtocolConnectionInfo, ServerInstance,
+        RECENT_CONNECTION_CAPACITY,
+    };
+    use netget::state::AppState;
+    use netget::tui::projection::build_snapshot;
+    use netget::utils::clock::Instant;
+
+    fn connection(id: u32, bytes_sent: u64) -> ConnectionState {
+        let now = Instant::now();
+        ConnectionState {
+            id: ConnectionId::new(id),
+            remote_addr: "127.0.0.1:45000".parse().unwrap(),
+            local_addr: "127.0.0.1:8080".parse().unwrap(),
+            bytes_received: 0,
+            bytes_sent,
+            packets_sent: 0,
+            packets_received: 0,
+            last_activity: now,
+            status: ConnectionStatus::Active,
+            status_changed_at: now,
+            protocol_info: ProtocolConnectionInfo::empty(),
+        }
+    }
+
+    let state = AppState::new();
+    let server = || ServerInstance::new(ServerId::new(0), 8080, "TCP".into(), String::new());
+    let id = state.add_server(server()).await;
+    let cap = RECENT_CONNECTION_CAPACITY as u32;
+    for index in 0..cap {
+        let bytes = if index == 0 { 1_000_000 } else { 0 };
+        state
+            .add_connection_to_server(id, connection(index, bytes))
+            .await;
+        state
+            .remove_connection_from_server(id, ConnectionId::new(index))
+            .await;
+    }
+    let live = ConnectionId::new(cap + 1);
+    state
+        .add_connection_to_server(id, connection(cap + 1, 0))
+        .await;
+    let mut app = app();
+    app.absorb_snapshot(build_snapshot(&state).await);
+    app.sample_metrics();
+
+    state.add_connection_to_server(id, connection(cap, 0)).await;
+    state
+        .remove_connection_from_server(id, ConnectionId::new(cap))
+        .await;
+    state
+        .update_connection_stats(id, live, Some(123), Some(456), None, None)
+        .await;
+    app.absorb_snapshot(build_snapshot(&state).await);
+    app.sample_metrics();
+    assert!(app.snapshot.servers[0].recent.iter().all(|row| row.id != 0));
+    assert_eq!(app.cards.metrics[&UiKey::Server(id)].rate(), (123, 456));
+
+    state.remove_server(id).await;
+    let fresh = state.add_server(server()).await;
+    app.absorb_snapshot(build_snapshot(&state).await);
+    app.sample_metrics();
+    assert_eq!(app.snapshot.servers[0].traffic_totals, (0, 0));
+    assert_eq!(app.cards.metrics[&UiKey::Server(fresh)].rate(), (0, 0));
+}
+
+#[tokio::test]
+async fn client_rate_counts_new_traffic_after_a_connection_replacement() {
+    use netget::state::{AppState, ClientConnectionState, ClientInstance, ProtocolConnectionInfo};
+    use netget::tui::projection::build_snapshot;
+    use netget::utils::clock::Instant;
+
+    let state = AppState::new();
+    let remote = "127.0.0.1:8080";
+    let client = ClientInstance::new(
+        ClientId::new(0),
+        remote.into(),
+        "Diameter".into(),
+        String::new(),
+    );
+    let id = state.add_client(client).await;
+    let now = Instant::now();
+    let connection = |bytes_received, bytes_sent| ClientConnectionState {
+        id,
+        remote_addr: remote.into(),
+        connected_addr: None,
+        local_addr: None,
+        bytes_sent,
+        bytes_received,
+        packets_sent: 1,
+        packets_received: 1,
+        last_activity: now,
+        status: ClientStatus::Connected,
+        status_changed_at: now,
+        protocol_info: ProtocolConnectionInfo::empty(),
+    };
+    state
+        .with_client_mut(id, |client| {
+            client.replace_connection(connection(600, 400));
+        })
+        .await
+        .unwrap();
+    let mut app = app();
+    app.absorb_snapshot(build_snapshot(&state).await);
+    app.sample_metrics();
+
+    // The Diameter client includes its capability exchange when it installs the new row.
+    state
+        .with_client_mut(id, |client| {
+            client.replace_connection(connection(700, 400));
+        })
+        .await
+        .unwrap();
+    app.absorb_snapshot(build_snapshot(&state).await);
+    app.sample_metrics();
+    assert_eq!(app.snapshot.clients[0].traffic_totals, (1300, 800));
+    assert_eq!(app.cards.metrics[&UiKey::Client(id)].rate(), (700, 400));
+
+    state
+        .with_client_mut(id, |client| {
+            let connection = client.connection.as_mut().unwrap();
+            connection.bytes_received += 123;
+            connection.bytes_sent += 456;
+        })
+        .await
+        .unwrap();
+    app.absorb_snapshot(build_snapshot(&state).await);
+    app.sample_metrics();
+    assert_eq!(app.cards.metrics[&UiKey::Client(id)].rate(), (123, 456));
 }
 
 /// A running server's card says how to reach it with a real client (its protocol's connect

@@ -253,7 +253,7 @@ impl OtlpClient {
         let now = crate::utils::clock::Instant::now();
         ctx.state
             .with_client_mut(ctx.client_id, |client| {
-                client.connection = Some(crate::state::ClientConnectionState {
+                client.replace_connection(crate::state::ClientConnectionState {
                     id: ctx.client_id,
                     remote_addr: ctx.remote_addr.clone(),
                     connected_addr: Some(remote),

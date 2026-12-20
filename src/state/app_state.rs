@@ -437,6 +437,14 @@ pub const INJECTED_ACTION_EVENT: &str = "injected_action";
 /// Maximum number of access-log entries retained in memory (ring buffer).
 const ACCESS_LOG_CAPACITY: usize = 1000;
 
+#[cfg(any(feature = "mcp-stdio", feature = "mcp-http"))]
+pub(crate) struct AccessLogPage {
+    pub(crate) entries: Vec<Arc<AccessLogEntry>>,
+    pub(crate) cursor: String,
+    pub(crate) has_more: bool,
+    pub(crate) gap: Option<&'static str>,
+}
+
 /// One instance's accumulated feedback, taken out of its buffer for processing.
 ///
 /// Exactly one of `server_id` / `client_id` is set.
@@ -512,6 +520,9 @@ struct AccessLogRing {
     entries: std::collections::VecDeque<Arc<AccessLogEntry>>,
     /// Entries ever recorded; the next id is this plus one.
     recorded: u64,
+    /// Distinguishes cursors from independently created log rings.
+    #[cfg(any(feature = "mcp-stdio", feature = "mcp-http"))]
+    epoch: std::sync::OnceLock<u64>,
     /// Per-instance totals of what the log recorded (see [`AccessActivity`]); unlike the ring,
     /// never evicted while the instance lives.
     activity: HashMap<AccessLogOwner, AccessActivity>,
@@ -1867,6 +1878,18 @@ impl AppState {
         self.inner.read().await.ollama_model.clone()
     }
 
+    pub(crate) async fn configured_model_for_request(&self) -> anyhow::Result<Option<String>> {
+        let inner = self.inner.read().await;
+        if inner
+            .llm_client
+            .as_ref()
+            .is_some_and(crate::llm::OllamaClient::is_disabled)
+        {
+            anyhow::bail!("Model access is disabled");
+        }
+        Ok(inner.ollama_model.clone())
+    }
+
     /// Set the Ollama model name
     pub async fn set_ollama_model(&self, model: Option<String>) {
         self.inner.write().await.ollama_model = model;
@@ -2303,12 +2326,16 @@ impl AppState {
     ) {
         let added = {
             let mut inner = self.inner.write().await;
-            // Counters reported under this id before it was registered belong to nothing.
-            lock_unpoisoned(&self.conn_stats).remove(&(server_id, connection.id));
+            let pending = lock_unpoisoned(&self.conn_stats).remove(&(server_id, connection.id));
             match inner.servers.get_mut(&server_id) {
                 Some(server) => {
-                    // A protocol that re-registers a peer it already lists is not a new one.
-                    let new = !server.connections.contains_key(&connection.id);
+                    let existing = server.get_connection_mut(connection.id);
+                    let new = existing.is_none();
+                    // Counters from an existing row belong to the lifetime total. Updates
+                    // reported before any row was registered have no connection to count.
+                    if let (Some(existing), Some(pending)) = (existing, pending) {
+                        pending.apply_to(existing);
+                    }
                     server.add_connection(connection);
                     new
                 }
@@ -3064,7 +3091,8 @@ impl AppState {
     where
         F: FnOnce(&mut ClientInstance) -> R,
     {
-        self.inner.write().await.clients.get_mut(&client_id).map(f)
+        let mut inner = self.inner.write().await;
+        inner.clients.get_mut(&client_id).map(f)
     }
 
     /// Update event handler configuration for a client
@@ -4250,6 +4278,66 @@ impl AppState {
             .take(limit)
             .cloned()
             .collect()
+    }
+
+    /// Read forward from one owner-scoped cursor, advancing past nonmatching entries as well.
+    /// A new cursor starts at the oldest retained entry. Catching up advances to the tail
+    /// observed under the same lock as selection, so an intervening append cannot be skipped.
+    #[cfg(any(feature = "mcp-stdio", feature = "mcp-http"))]
+    pub(crate) fn access_log_page(
+        &self,
+        owner: Option<AccessLogOwner>,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<AccessLogPage, &'static str> {
+        let scope = match owner {
+            Some(AccessLogOwner::Server(id)) => format!("server-{id}"),
+            Some(AccessLogOwner::Client(id)) => format!("client-{id}"),
+            None => "all".to_string(),
+        };
+        let offset = cursor
+            .map(|cursor| {
+                let (epoch, rest) = cursor.split_once(':').ok_or("Invalid access-log cursor.")?;
+                let (cursor_scope, id) =
+                    rest.split_once(':').ok_or("Invalid access-log cursor.")?;
+                if cursor_scope != scope {
+                    return Err("Access-log cursor belongs to a different owner filter.");
+                }
+                let epoch =
+                    u64::from_str_radix(epoch, 16).map_err(|_| "Invalid access-log cursor.")?;
+                let id = id
+                    .parse::<u64>()
+                    .map_err(|_| "Invalid access-log cursor.")?;
+                Ok((epoch, id))
+            })
+            .transpose()?;
+
+        let log = lock_unpoisoned(&self.access_log);
+        let epoch = *log.epoch.get_or_init(rand::random);
+        let tail = log.recorded;
+        let floor = log.entries.front().map_or(tail, |entry| entry.id - 1);
+        let (start, gap) = match offset {
+            None => (floor, None),
+            Some((previous_epoch, _)) if previous_epoch != epoch => (floor, Some("reset")),
+            Some((_, id)) if id > tail => return Err("Access-log cursor is ahead of the log."),
+            Some((_, id)) if id < floor => (floor, Some("retention")),
+            Some((_, id)) => (id, None),
+        };
+
+        let mut matching = log
+            .entries
+            .iter()
+            .skip_while(|entry| entry.id <= start)
+            .filter(|entry| owner.is_none() || entry.owner() == owner);
+        let entries = matching.by_ref().take(limit).cloned().collect();
+        let next = matching.next();
+        let position = next.map_or(tail, |entry| entry.id - 1);
+        Ok(AccessLogPage {
+            entries,
+            cursor: format!("{epoch:016x}:{scope}:{position}"),
+            has_more: next.is_some(),
+            gap,
+        })
     }
 
     /// What one instance's access log has recorded over its life (zeroes if nothing yet).

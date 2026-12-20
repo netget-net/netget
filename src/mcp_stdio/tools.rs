@@ -178,6 +178,13 @@ fn default_all() -> Option<String> {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LoadFixtureParams {
+    /// Parsed portable .netget document, with fixture_version and actions.
+    pub fixture: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct StartServerParams {
     /// Protocol name. Use list_protocols tool to see all available protocols.
     pub protocol: String,
@@ -296,7 +303,7 @@ pub struct StartServerParams {
     /// the working directory); a string names the file (relative paths are in the capture
     /// directory); `false` stops. Applied in place on update_server, without dropping
     /// connections. server_status reports the file, packet counts and drops. Only some
-    /// protocols feed it (tcp, telnet, http, redis, dns, udp); for the rest server_status
+    /// protocols feed it (tcp, telnet, http, redis, dns, udp, gopher, tftp); for the rest server_status
     /// says `adopted: false` and the file stays empty.
     #[serde(default)]
     pub capture: Option<serde_json::Value>,
@@ -481,6 +488,23 @@ pub struct ListAccessLogsParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadAccessLogPageParams {
+    /// Continuation from a prior page with the same owner filter. Omit to start at the oldest retained entry.
+    #[serde(default)]
+    pub cursor: Option<String>,
+    /// Maximum entries per page, 1–100 (default 20).
+    #[serde(default, deserialize_with = "deserialize_option_u32_flexible")]
+    pub limit: Option<u32>,
+    /// Only entries for this client. Give at most one of client_id and server_id.
+    #[serde(default, deserialize_with = "deserialize_option_u32_flexible")]
+    pub client_id: Option<u32>,
+    /// Only entries for this server.
+    #[serde(default, deserialize_with = "deserialize_option_u32_flexible")]
+    pub server_id: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct GetMetricsParams {
     /// Only this client's counters. Give at most one of client_id / server_id.
     #[serde(default, deserialize_with = "deserialize_option_u32_flexible")]
@@ -605,7 +629,7 @@ pub struct UpdateServerParams {
     /// the working directory); a string names the file (relative paths are in the capture
     /// directory); `false` stops. Applied in place on update_server, without dropping
     /// connections. server_status reports the file, packet counts and drops. Only some
-    /// protocols feed it (tcp, telnet, http, redis, dns, udp); for the rest server_status
+    /// protocols feed it (tcp, telnet, http, redis, dns, udp, gopher, tftp); for the rest server_status
     /// says `adopted: false` and the file stays empty.
     #[serde(default)]
     pub capture: Option<serde_json::Value>,
@@ -1253,15 +1277,21 @@ impl NetGetMcpService {
         // Validate it against the endpoint before anything uses it. A configured model the
         // endpoint does not have used to be stored as-is and reported by `get_status` as the
         // model, while every request failed against it in milliseconds.
-        let resolved =
-            crate::llm::model_selection::resolve_configured_model(&llm_client, configured_model)
-                .await;
-        if let Some(notice) = &resolved.notice {
-            crate::logging::emit::Log::to(&status_tx).warn(format!("Model: {}", notice));
-        }
-        app_state.set_model_notice(resolved.notice);
-        if let Some(model) = resolved.model {
-            app_state.set_ollama_model(Some(model)).await;
+        if llm_client.is_disabled() {
+            app_state.set_llm_client(llm_client.clone()).await;
+        } else {
+            let resolved = crate::llm::model_selection::resolve_configured_model(
+                &llm_client,
+                configured_model,
+            )
+            .await;
+            if let Some(notice) = &resolved.notice {
+                crate::logging::emit::Log::to(&status_tx).warn(format!("Model: {}", notice));
+            }
+            app_state.set_model_notice(resolved.notice);
+            if let Some(model) = resolved.model {
+                app_state.set_ollama_model(Some(model)).await;
+            }
         }
 
         // Reap stopped servers, closed connections and finished conversations.
@@ -1611,6 +1641,42 @@ impl NetGetMcpService {
         Ok(CallToolResult::success(vec![Content::text(result)]))
     }
 
+    #[tool(
+        description = "Start a portable static fixture from its JSON document. Uses the same validation as --load and the browser. Returns the server id, address, and port."
+    )]
+    async fn load_fixture(
+        &self,
+        Parameters(params): Parameters<LoadFixtureParams>,
+    ) -> Result<CallToolResult, McpError> {
+        let state = &self.state.app_state;
+        let started: anyhow::Result<_> = async {
+            let document = serde_json::Value::Object(params.fixture);
+            let form = crate::cli::portable_fixture::server_form(&document)?;
+            state.set_llm_client(self.state.llm_client.clone()).await;
+            let id = form
+                .create_from_action(state, self.state._status_tx.clone())
+                .await?;
+            let address = state
+                .with_server(id, |server| server.local_addr)
+                .await
+                .flatten();
+            let Some(address) = address else {
+                state.remove_server(id).await;
+                anyhow::bail!("Portable fixture did not publish its listening address");
+            };
+            Ok(serde_json::json!({
+                "id": id.as_u32(),
+                "address": address.to_string(),
+                "port": address.port(),
+            }))
+        }
+        .await;
+        Ok(match started {
+            Ok(value) => CallToolResult::structured(value),
+            Err(error) => CallToolResult::error(vec![Content::text(error_text(&error))]),
+        })
+    }
+
     #[tool(description = "Stop a running server by its ID")]
     async fn stop_server(
         &self,
@@ -1783,13 +1849,18 @@ impl NetGetMcpService {
         let model = self.state.app_state.get_ollama_model().await;
         let client = &self.state.llm_client;
         let endpoint = crate::llm::model_selection::describe_endpoint(client);
+        let model_label = if client.is_disabled() {
+            "(disabled by --no-model)"
+        } else {
+            model
+                .as_deref()
+                .unwrap_or("(none yet: auto-selected at the first request)")
+        };
 
         let mut result = format!(
             "## NetGet Status\n\n\
              - **Model**: {}\n",
-            model
-                .as_deref()
-                .unwrap_or("(none yet: auto-selected at the first request)"),
+            model_label,
         );
         // Whether the endpoint actually has it — asked now, not assumed.
         if let Some(model) = &model {
@@ -1852,7 +1923,7 @@ impl NetGetMcpService {
     }
 
     #[tool(
-        description = "Change the LLM model every server and client uses. Always accepted: when the endpoint lists its models and this one is not among them, the model is still set and the reply carries a warning naming the endpoint and listing the installed models (requests fail until the endpoint serves it)."
+        description = "Change the LLM model every server and client uses. Refused in --no-model mode. If the endpoint lists models and this one is absent, the setting is accepted and the reply lists the installed models."
     )]
     async fn set_model(
         &self,
@@ -1866,6 +1937,11 @@ impl NetGetMcpService {
             )]));
         }
         let client = &self.state.llm_client;
+        if client.is_disabled() {
+            return Ok(CallToolResult::error(vec![Content::text(
+                "Model access is disabled by --no-model.",
+            )]));
+        }
         let endpoint = crate::llm::model_selection::describe_endpoint(client);
         let warning = match check_model(client, &model).await {
             ModelAvailability::Installed | ModelAvailability::NotApplicable => None,
@@ -2198,6 +2274,66 @@ impl NetGetMcpService {
         out.push_str("\nUse `get_access_log` with an id for the full request and response.");
 
         Ok(CallToolResult::success(vec![Content::text(out)]))
+    }
+
+    #[tool(
+        description = "Read access-log entry metadata in ascending ID order for reliable polling. Give client_id or server_id to filter by owner. Omit cursor to start at the oldest retained entry. Reuse each returned cursor with the same filter, including after an empty page. has_more means another matching entry was already retained when this page was read. A non-null gap means retention or a different NetGet log interrupted continuity. Use get_access_log for an entry's full request and response."
+    )]
+    async fn read_access_log_page(
+        &self,
+        Parameters(params): Parameters<ReadAccessLogPageParams>,
+    ) -> Result<CallToolResult, McpError> {
+        use crate::state::app_state::AccessLogOwner;
+
+        let limit = params.limit.unwrap_or(20);
+        if !(1..=100).contains(&limit) {
+            return Ok(CallToolResult::error(vec![Content::text(
+                "limit must be between 1 and 100.",
+            )]));
+        }
+        let owner = match (params.client_id, params.server_id) {
+            (Some(_), Some(_)) => {
+                return Ok(CallToolResult::error(vec![Content::text(
+                    "Give client_id or server_id, not both.",
+                )]));
+            }
+            (Some(id), None) => Some(AccessLogOwner::Client(id)),
+            (None, Some(id)) => Some(AccessLogOwner::Server(id)),
+            (None, None) => None,
+        };
+        let page = match self.state.app_state.access_log_page(
+            owner,
+            params.cursor.as_deref(),
+            limit as usize,
+        ) {
+            Ok(page) => page,
+            Err(error) => return Ok(CallToolResult::error(vec![Content::text(error)])),
+        };
+        let entries: Vec<_> = page
+            .entries
+            .iter()
+            .map(|entry| {
+                serde_json::json!({
+                    "id": entry.id,
+                    "unix_ms": entry.unix_ms,
+                    "server_id": entry.server_id,
+                    "client_id": entry.client_id,
+                    "protocol": entry.protocol,
+                    "connection_id": entry.connection_id,
+                    "event_type": entry.event_type,
+                    "answered_by": entry.answered_by,
+                })
+            })
+            .collect();
+        let value = serde_json::json!({
+            "entries": entries,
+            "cursor": page.cursor,
+            "has_more": page.has_more,
+            "gap": page.gap,
+        });
+        let mut result = CallToolResult::success(vec![Content::text(value.to_string())]);
+        result.structured_content = Some(value);
+        Ok(result)
     }
 
     #[tool(

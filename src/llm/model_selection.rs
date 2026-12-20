@@ -469,7 +469,7 @@ pub async fn resolve_configured_model(
 /// went to a model it never named. This records the choice in `state` the first time it is
 /// made, with a notice saying how it was made.
 pub async fn ensure_state_model(state: &crate::state::AppState) -> Result<String> {
-    if let Some(model) = state.get_ollama_model().await {
+    if let Some(model) = state.configured_model_for_request().await? {
         return Ok(model);
     }
     let endpoint = state.get_ollama_url().await;

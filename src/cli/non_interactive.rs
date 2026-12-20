@@ -304,6 +304,9 @@ pub async fn run_non_interactive(
     args: &super::Args,
     settings: Settings,
 ) -> Result<()> {
+    if args.no_model {
+        anyhow::bail!("--no-model requires explicit startup actions or --server/--client");
+    }
     info!("Starting NetGet in non-interactive mode");
     debug!("Prompt: {}", prompt);
     let limits = RunLimits::from_args(args);

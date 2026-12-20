@@ -417,6 +417,49 @@ impl NetGet {
         });
     }
 
+    /// Load a versioned portable fixture from JSON, as the native CLI's `--load` does.
+    /// The callback receives `{id, address, port}` once it is listening, or `{error}`.
+    pub fn load_fixture(&self, json: &str, callback: Function) {
+        let form = (|| {
+            anyhow::ensure!(
+                json.len() <= netget::utils::save_load::MAX_SESSION_BYTES,
+                "Portable fixture exceeds the JSON size limit"
+            );
+            let document = serde_json::from_str(json)?;
+            netget::cli::portable_fixture::server_form(&document)
+        })();
+        let form = match form {
+            Ok(form) => form,
+            Err(error) => {
+                reply_json(
+                    &callback,
+                    serde_json::json!({ "error": format!("{error:#}") }),
+                );
+                return;
+            }
+        };
+        let Some(status_tx) = self.status_tx_or_report(&callback) else {
+            return;
+        };
+        let state = self.inner.state.clone();
+        spawn_local(async move {
+            let started = async {
+                let id = form.create_from_action(&state, status_tx).await?;
+                let address = state.with_server(id, |server| server.local_addr).await.flatten();
+                let Some(address) = address else {
+                    state.remove_server(id).await;
+                    anyhow::bail!("Portable fixture did not publish its listening address");
+                };
+                Ok(serde_json::json!({ "id": id.as_u32(), "address": address.to_string(), "port": address.port() }))
+            }
+            .await;
+            let response = started.unwrap_or_else(
+                |error: anyhow::Error| serde_json::json!({ "error": format!("{error:#}") }),
+            );
+            reply_json(&callback, response);
+        });
+    }
+
     /// Connect a client to one of NetGet's own servers exactly as the dashboard's
     /// `[ + <proto> client ]` button does (`tui::actions::client_form_for_server` and the form's
     /// own apply, so the client gets the dashboard's default routing). `callback` receives

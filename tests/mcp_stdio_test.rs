@@ -91,6 +91,7 @@ async fn initialize_and_list_tools() {
     for expected in [
         "list_protocols",
         "start_server",
+        "load_fixture",
         "stop_server",
         "get_status",
         "list_access_logs",
@@ -104,6 +105,69 @@ async fn initialize_and_list_tools() {
         );
     }
 
+    client.cancel().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn portable_fixture_loads_over_mcp_and_refuses_unknown_options() {
+    let client = connect_args(&["netget", "--mcp", "--no-model"]).await;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/portable-http.netget")).unwrap();
+    let mut invalid = fixture.clone();
+    invalid["actions"][0]["portt"] = serde_json::json!(0);
+    let empty = call(&client, "list_servers", serde_json::json!({})).await;
+    let refused = call(
+        &client,
+        "load_fixture",
+        serde_json::json!({"fixture": invalid}),
+    )
+    .await;
+    assert_eq!(refused.is_error, Some(true));
+    assert!(text_of(&refused).contains("portt"), "{}", text_of(&refused));
+    let unchanged = call(&client, "list_servers", serde_json::json!({})).await;
+    assert_eq!(text_of(&unchanged), text_of(&empty));
+
+    let started = call(
+        &client,
+        "load_fixture",
+        serde_json::json!({"fixture": fixture}),
+    )
+    .await;
+    assert_ne!(started.is_error, Some(true), "{}", text_of(&started));
+    let result = started.structured_content.expect("fixture address");
+    let address: std::net::SocketAddr = result["address"].as_str().unwrap().parse().unwrap();
+    assert!(address.ip().is_loopback());
+    assert_eq!(result["port"].as_u64(), Some(u64::from(address.port())));
+    for (path, status, body) in [
+        ("/health", "200", "fixture ready"),
+        ("/missing", "404", "fixture route missing"),
+    ] {
+        let mut peer = TcpStream::connect(address).await.expect("fixture listener");
+        peer.write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .await
+        .unwrap();
+        let mut reply = String::new();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            peer.read_to_string(&mut reply),
+        )
+        .await
+        .expect("fixture response before deadline")
+        .unwrap();
+        let (head, received) = reply.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with(&format!("HTTP/1.1 {status} ")), "{reply}");
+        assert_eq!(received, body);
+    }
+    let stopped = call(
+        &client,
+        "stop_server",
+        serde_json::json!({"server_id": result["id"]}),
+    )
+    .await;
+    assert_ne!(stopped.is_error, Some(true), "{}", text_of(&stopped));
     client.cancel().await.expect("shutdown");
 }
 

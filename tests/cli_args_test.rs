@@ -105,6 +105,81 @@ async fn load_flag_reports_missing_file() {
     );
 }
 
+#[test]
+fn portable_fixture_options_are_checked_by_the_native_loader() {
+    use serde_json::{json, Value};
+
+    let fixtures = [
+        ("/fixture_version", json!(2), "Unsupported fixture_version"),
+        (
+            "/actions/0/host",
+            json!("0.0.0.0"),
+            "Unsupported fixture host",
+        ),
+        (
+            "/actions/0/startup_params",
+            json!({"tls_enabled": true}),
+            "Unsupported fixture startup parameter 'tls_enabled'",
+        ),
+        (
+            "/actions/0/startup_params",
+            json!({"tls_enabeld": true}),
+            "unknown startup parameter 'tls_enabeld'",
+        ),
+        (
+            "/actions/0/event_handlers/0/handler/type",
+            json!("script"),
+            "Unsupported fixture handler type",
+        ),
+        (
+            "/actions/0/event_handlers/0/match",
+            json!({"methdo": "GET"}),
+            "Unknown fixture event match field 'methdo'",
+        ),
+        (
+            "/actions/0/event_handlers/0/match",
+            json!({"path.extra": null}),
+            "Unknown fixture event match field 'path.extra'",
+        ),
+        (
+            "/actions/0/event_handlers/0/handler/actions/0",
+            json!({"type": "send_http_response", "status": 200, "boddy": "ignored"}),
+            "Unsupported field 'boddy'",
+        ),
+    ];
+    let dir = tempfile::tempdir().expect("fixture directory");
+    let path = dir.path().join("bad.netget");
+    let args = Args::try_parse_from(["netget", "--load", path.to_str().unwrap()]).unwrap();
+    for (pointer, value, expected) in fixtures {
+        let mut document: Value =
+            serde_json::from_str(include_str!("fixtures/portable-http.netget")).unwrap();
+        let (container, field) = pointer.rsplit_once('/').unwrap();
+        let target = document.pointer_mut(container).unwrap();
+        if let Ok(index) = field.parse::<usize>() {
+            target.as_array_mut().unwrap()[index] = value;
+        } else {
+            target[field] = value;
+        }
+        std::fs::write(&path, document.to_string()).unwrap();
+        let error = args
+            .get_actions_json()
+            .expect_err("fixture preflight must fail before startup");
+        assert!(
+            format!("{error:#}").contains(expected),
+            "{pointer}: {error:#}"
+        );
+    }
+
+    let mut document: Value =
+        serde_json::from_str(include_str!("fixtures/portable-http.netget")).unwrap();
+    document["actions"][0]["event_handlers"][0]["match"]["headers.accept"] = json!("text/plain");
+    std::fs::write(&path, document.to_string()).unwrap();
+    assert!(
+        args.get_actions_json().is_ok(),
+        "accept nested header matches"
+    );
+}
+
 /// A prompt piped on stdin must reach the non-interactive path.
 ///
 /// `cli::run()` asks for actions JSON and then for a prompt; when both read

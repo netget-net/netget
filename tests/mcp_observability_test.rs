@@ -6,6 +6,7 @@
 //! - `client_status` / `server_status` — the event handlers, counters and recent events,
 //!   and no synthesized instruction shown as though the operator had written it;
 //! - `list_access_logs { client_id | server_id, since_id }` — one instance's events;
+//! - `read_access_log_page` — ordered cursors, retention gaps and restart detection;
 //! - `list_local_listeners` — the host's listening sockets, NetGet's own servers named.
 //!
 //! Run with:
@@ -31,7 +32,11 @@ type Client = rmcp::service::RunningService<RoleClient, ()>;
 
 async fn connect() -> (Client, AppState) {
     let args = Args::parse_from(["netget"]);
-    let service = NetGetMcpService::new(&args, Settings::default())
+    connect_with_args(&args).await
+}
+
+async fn connect_with_args(args: &Args) -> (Client, AppState) {
+    let service = NetGetMcpService::new(args, Settings::default())
         .await
         .expect("service creation");
     let app_state = service.app_state();
@@ -47,6 +52,88 @@ async fn connect() -> (Client, AppState) {
     )
 }
 
+#[tokio::test]
+async fn no_model_keeps_static_http_and_blocks_missing_interpreter_fallback() {
+    use crate::helpers::{mock_builder::MockLlmBuilder, mock_ollama::MockOllamaServer};
+    use serde_json::json;
+
+    for disabled in [true, false] {
+        let mock = MockLlmBuilder::new()
+            .on_event("http_request")
+            .respond_with_actions(json!([
+                {"type": "send_http_response", "status": 200, "body": "model fallback"}
+            ]))
+            .expect_calls(usize::from(!disabled))
+            .and()
+            .build();
+        let mock = MockOllamaServer::start(mock).await.unwrap();
+        mock.set_installed_models(&["model-for-control"]);
+        let url = mock.base_url();
+        let mut args = vec![
+            "netget",
+            "--ollama-url",
+            &url,
+            "--model",
+            "model-for-control",
+        ];
+        if disabled {
+            args.push("--no-model");
+        }
+        let (client, state) = connect_with_args(&Args::parse_from(args)).await;
+        state.set_scripting_env(Default::default()).await;
+        if disabled {
+            let status = call(&client, "get_status", json!({})).await;
+            assert!(text_of(&status).contains("disabled by --no-model"));
+            let change = call(&client, "set_model", json!({"model": "other"})).await;
+            assert_eq!(change.is_error, Some(true));
+        }
+
+        let started = call(
+            &client,
+            "start_server",
+            json!({
+                "protocol": "http", "port": 0, "instruction": "Answer the HTTP request.",
+                "event_handlers": [
+                    {"event_pattern": "http_request", "match": {"path": "/static"}, "handler": {
+                        "type": "static", "actions": [
+                            {"type": "send_http_response", "status": 200, "body": "static answer"}
+                        ]
+                    }},
+                    {"event_pattern": "*", "handler": {
+                        "type": "script", "language": "go", "code": "package main\nfunc main() {}"
+                    }}
+                ]
+            }),
+        )
+        .await;
+        let started = text_of(&started);
+        let port = number_after(&started, "listening on 127.0.0.1:");
+        let peer = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let request = |path| peer.get(format!("http://127.0.0.1:{port}/{path}"));
+        let response = request("static").send().await.unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(response.text().await.unwrap(), "static answer");
+
+        let response = request("missing-runtime").send().await.unwrap();
+        if disabled {
+            assert_eq!(response.status().as_u16(), 500);
+            assert_eq!(mock.tags_request_count(), 0);
+            assert_eq!(mock.call_count().await, 0);
+        } else {
+            assert_eq!(response.status().as_u16(), 200);
+            assert_eq!(response.text().await.unwrap(), "model fallback");
+            assert!(mock.tags_request_count() > 0);
+            mock.wait_for_expectations(30).await;
+        }
+        mock.verify_calls().await.unwrap();
+        client.cancel().await.expect("shutdown");
+    }
+}
+
 async fn call(client: &Client, name: &'static str, args: serde_json::Value) -> CallToolResult {
     let mut params = CallToolRequestParams::new(name);
     params.arguments = args.as_object().cloned();
@@ -59,6 +146,70 @@ fn text_of(result: &CallToolResult) -> String {
         .iter()
         .filter_map(|c| c.as_text().map(|t| t.text.as_str()))
         .collect()
+}
+
+/// Reproducible timing for the production dashboard projection and MCP tool dispatch.
+/// `--ignored --nocapture` reports results without making wall-clock timing a gate.
+#[tokio::test]
+#[ignore = "operator benchmark"]
+async fn observability_read_path_timings() {
+    use netget::state::server::{ServerId, ServerInstance};
+    use serde_json::json;
+    use std::time::Instant;
+
+    let (client, state) = connect().await;
+    let mut owners = Vec::new();
+    for _ in 0..2 {
+        let id = state
+            .add_server(ServerInstance::new(
+                ServerId::new(0),
+                0,
+                "TCP".into(),
+                String::new(),
+            ))
+            .await;
+        owners.push(AccessLogOwner::Server(id.as_u32()));
+    }
+    let request = json!({"data": "a".repeat(256)});
+    for index in 0..2000 {
+        state
+            .record_access_log(
+                owners[index % 2],
+                "TCP",
+                None,
+                "tcp_data_received",
+                request.clone(),
+                vec![],
+            )
+            .await;
+    }
+
+    for path in [
+        "dashboard projection",
+        "list_access_logs",
+        "read_access_log_page",
+    ] {
+        let mut samples = Vec::new();
+        let start = Instant::now();
+        for _ in 0..60 {
+            let sample = Instant::now();
+            if path == "dashboard projection" {
+                let snapshot = netget::tui::projection::build_snapshot(&state).await;
+                assert_eq!(std::hint::black_box(snapshot).servers.len(), 2);
+            } else {
+                let result = call(&client, path, json!({"limit": 20})).await;
+                assert_ne!(std::hint::black_box(result).is_error, Some(true));
+            }
+            samples.push(sample.elapsed().as_micros());
+        }
+        let rate = samples.len() as f64 / start.elapsed().as_secs_f64();
+        samples.sort_unstable();
+        println!(
+            "{path}: {:.0} reads/s, p50={} µs, p99={} µs",
+            rate, samples[29], samples[59]
+        );
+    }
+    client.cancel().await.expect("shutdown");
 }
 
 fn number_after(text: &str, marker: &str) -> u64 {
@@ -349,6 +500,156 @@ async fn wait_for_events(state: &AppState, owner: AccessLogOwner, at_least: u64)
         "{owner:?} never reached {at_least} events; log: {:#?}",
         state.list_access_logs(None).await
     );
+}
+
+async fn record_log_entry(state: &AppState, owner: AccessLogOwner) -> u64 {
+    state
+        .record_access_log_only(
+            owner,
+            "TCP",
+            Some(3),
+            "tcp_data_received",
+            serde_json::json!({"data": "request body"}),
+            Vec::new(),
+        )
+        .await
+}
+
+async fn read_log_page(mcp: &Client, args: serde_json::Value) -> serde_json::Value {
+    let result = call(mcp, "read_access_log_page", args).await;
+    assert_ne!(result.is_error, Some(true), "{}", text_of(&result));
+    result.structured_content.expect("structured page")
+}
+
+fn page_ids(page: &serde_json::Value) -> Vec<u64> {
+    page["entries"]
+        .as_array()
+        .expect("page entries")
+        .iter()
+        .map(|entry| entry["id"].as_u64().expect("entry id"))
+        .collect()
+}
+
+#[tokio::test]
+async fn access_log_pages_drain_a_filtered_log_without_skips_or_duplicates() {
+    use serde_json::json;
+
+    let (mcp, state) = connect().await;
+    let server = AccessLogOwner::Server(7);
+    let unrelated = AccessLogOwner::Client(7);
+    let empty = read_log_page(&mcp, json!({"server_id": 7})).await;
+    assert!(page_ids(&empty).is_empty());
+    assert_eq!(empty["has_more"], false);
+    assert_eq!(empty["gap"], serde_json::Value::Null);
+
+    let mut expected = Vec::new();
+    for _ in 0..5 {
+        record_log_entry(&state, unrelated).await;
+        expected.push(record_log_entry(&state, server).await);
+    }
+    let first = read_log_page(
+        &mcp,
+        json!({"server_id": 7, "limit": 2, "cursor": empty["cursor"]}),
+    )
+    .await;
+    assert_eq!(page_ids(&first), expected[..2]);
+    assert_eq!(first["has_more"], true);
+    assert_eq!(first["gap"], serde_json::Value::Null);
+    assert_eq!(first["entries"][0]["server_id"], 7);
+    assert_eq!(first["entries"][0]["connection_id"], 3);
+    assert_eq!(first["entries"][0]["event_type"], "tcp_data_received");
+
+    // Appends between pages stay visible. The last page is exactly full and a nonmatching
+    // row sits after it, so neither alone should make has_more true.
+    expected.push(record_log_entry(&state, server).await);
+    record_log_entry(&state, unrelated).await;
+    let mut page = first;
+    let mut seen = page_ids(&page);
+    for has_more in [true, false] {
+        page = read_log_page(
+            &mcp,
+            json!({"server_id": 7, "limit": 2, "cursor": page["cursor"]}),
+        )
+        .await;
+        assert_eq!(page["has_more"], has_more);
+        assert_eq!(page["gap"], serde_json::Value::Null);
+        seen.extend(page_ids(&page));
+    }
+    assert_eq!(seen, expected);
+
+    record_log_entry(&state, unrelated).await;
+    let caught_up = read_log_page(&mcp, json!({"server_id": 7, "cursor": page["cursor"]})).await;
+    assert!(page_ids(&caught_up).is_empty());
+    assert_eq!(caught_up["has_more"], false);
+    assert_ne!(caught_up["cursor"], page["cursor"]);
+    let newest = record_log_entry(&state, server).await;
+    let next = read_log_page(&mcp, json!({"server_id": 7, "cursor": caught_up["cursor"]})).await;
+    assert_eq!(page_ids(&next), [newest]);
+    assert_eq!(next["gap"], serde_json::Value::Null);
+
+    let wrong_owner = call(
+        &mcp,
+        "read_access_log_page",
+        json!({"client_id": 7, "cursor": next["cursor"]}),
+    )
+    .await;
+    assert_eq!(wrong_owner.is_error, Some(true));
+    assert!(text_of(&wrong_owner).contains("different owner"));
+    mcp.cancel().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn access_log_pages_report_retention_gaps_and_resume_in_a_new_log() {
+    use serde_json::json;
+
+    let (mcp, state) = connect().await;
+    let owner = AccessLogOwner::Server(7);
+    let empty = read_log_page(&mcp, json!({})).await;
+    for _ in 0..5 {
+        record_log_entry(&state, owner).await;
+    }
+    let checkpoint = read_log_page(&mcp, json!({"cursor": empty["cursor"]})).await;
+    for _ in 0..1_000 {
+        record_log_entry(&state, owner).await;
+    }
+    let retained = state.list_access_logs(None).await;
+    let oldest = retained.last().expect("retained entries").id;
+    assert!(oldest > 1, "the fixture must evict some entries");
+
+    let gap = read_log_page(&mcp, json!({"limit": 1, "cursor": empty["cursor"]})).await;
+    assert_eq!(gap["gap"], "retention");
+    assert_eq!(gap["has_more"], true);
+    assert_eq!(page_ids(&gap), [oldest]);
+    // Evicting an entry the caller already passed does not itself create a gap.
+    let at_floor = read_log_page(&mcp, json!({"limit": 1, "cursor": checkpoint["cursor"]})).await;
+    assert_eq!(at_floor["gap"], serde_json::Value::Null);
+    assert_eq!(page_ids(&at_floor), [oldest]);
+    let next = read_log_page(&mcp, json!({"limit": 1, "cursor": gap["cursor"]})).await;
+    assert_eq!(next["gap"], serde_json::Value::Null);
+    assert_eq!(page_ids(&next), [oldest + 1]);
+    let first = read_log_page(&mcp, json!({"limit": 100})).await;
+    assert_eq!(first["gap"], serde_json::Value::Null);
+    assert_eq!(page_ids(&first), (oldest..oldest + 100).collect::<Vec<_>>());
+    for invalid in [
+        json!({"limit": 0}),
+        json!({"limit": 101}),
+        json!({"cursor": "bad"}),
+        json!({"client_id": 7, "server_id": 7}),
+    ] {
+        assert_eq!(
+            call(&mcp, "read_access_log_page", invalid).await.is_error,
+            Some(true)
+        );
+    }
+    mcp.cancel().await.expect("shutdown");
+
+    let (restarted, new_state) = connect().await;
+    let new_id = record_log_entry(&new_state, owner).await;
+    let reset = read_log_page(&restarted, json!({"cursor": next["cursor"]})).await;
+    assert_eq!(reset["gap"], "reset");
+    assert_eq!(reset["has_more"], false);
+    assert_eq!(page_ids(&reset), [new_id]);
+    restarted.cancel().await.expect("shutdown");
 }
 
 #[tokio::test]

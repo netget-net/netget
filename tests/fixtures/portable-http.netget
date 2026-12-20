@@ -1,0 +1,41 @@
+{
+  "fixture_version": 1,
+  "actions": [
+    {
+      "type": "open_server",
+      "protocol": "HTTP",
+      "port": 0,
+      "event_handlers": [
+        {
+          "event_pattern": "http_request",
+          "match": { "method": "GET", "path": "/health" },
+          "handler": {
+            "type": "static",
+            "actions": [
+              {
+                "type": "send_http_response",
+                "status": 200,
+                "headers": { "Content-Type": "text/plain", "X-NetGet-Fixture": "portable" },
+                "body": "fixture ready"
+              }
+            ]
+          }
+        },
+        {
+          "event_pattern": "http_request",
+          "handler": {
+            "type": "static",
+            "actions": [
+              {
+                "type": "send_http_response",
+                "status": 404,
+                "headers": { "Content-Type": "text/plain" },
+                "body": "fixture route missing"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -314,6 +314,8 @@ pub struct ServerInstance {
     /// Recently closed connections, newest first, capped at
     /// [`RECENT_CONNECTION_CAPACITY`].
     pub recent_connections: VecDeque<ClosedConnectionSummary>,
+    /// Received and sent bytes from connection states this instance has retired.
+    pub retired_connection_bytes: (u64, u64),
     /// When each live connection was added, for
     /// [`ClosedConnectionSummary::opened_unix_ms`]. `ConnectionState` itself
     /// is built as a struct literal in ~117 protocol call sites, so the
@@ -419,6 +421,7 @@ impl ServerInstance {
             feedback_buffer: Vec::new(),
             last_feedback_processed: None,
             recent_connections: VecDeque::new(),
+            retired_connection_bytes: (0, 0),
             connection_opened_at: HashMap::new(),
             history_entries: 0,
             batching: false,
@@ -524,7 +527,13 @@ impl ServerInstance {
     /// Add a connection to this server
     pub fn add_connection(&mut self, state: ConnectionState) {
         self.connection_opened_at.insert(state.id, Instant::now());
-        self.connections.insert(state.id, state);
+        let (rx, tx) = (state.bytes_received, state.bytes_sent);
+        if let Some(old) = self.connections.insert(state.id, state) {
+            self.retire_bytes(
+                old.bytes_received.saturating_sub(rx),
+                old.bytes_sent.saturating_sub(tx),
+            );
+        }
     }
 
     /// Remove a connection from this server, remembering it in
@@ -534,9 +543,27 @@ impl ServerInstance {
         self.exchange_history.remove(&id);
         self.connection_memory.remove(&id);
         if let Some(state) = &removed {
+            self.retire_bytes(state.bytes_received, state.bytes_sent);
             self.record_closed_connection(state);
         }
         removed
+    }
+
+    fn retire_bytes(&mut self, received: u64, sent: u64) {
+        self.retired_connection_bytes.0 = self.retired_connection_bytes.0.saturating_add(received);
+        self.retired_connection_bytes.1 = self.retired_connection_bytes.1.saturating_add(sent);
+    }
+
+    /// Lifetime received and sent bytes for throughput sampling.
+    pub fn traffic_totals(&self) -> (u64, u64) {
+        self.connections
+            .values()
+            .fold(self.retired_connection_bytes, |(rx, tx), conn| {
+                (
+                    rx.saturating_add(conn.bytes_received),
+                    tx.saturating_add(conn.bytes_sent),
+                )
+            })
     }
 
     /// Push a closed-connection summary, newest first, trimming to capacity.

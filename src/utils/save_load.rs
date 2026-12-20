@@ -326,6 +326,9 @@ pub async fn load_actions(filename: &str) -> Result<Vec<Value>> {
     let parsed: Value = serde_json::from_str(&content)
         .context(format!("Failed to parse JSON from file: {}", filename))?;
 
+    if let Some(actions) = crate::cli::portable_fixture::actions_for_load(&parsed)? {
+        return Ok(actions);
+    }
     // Extract actions array
     let actions = parsed
         .get("actions")
@@ -336,10 +339,14 @@ pub async fn load_actions(filename: &str) -> Result<Vec<Value>> {
     Ok(actions)
 }
 
-/// Check if a string is a valid actions JSON in {"actions": [...]} format
+/// Recognize actions JSON as input to the loader instead of a model prompt.
 pub fn is_actions_json(input: &str) -> bool {
     // Try to parse as JSON object
     if let Ok(value) = serde_json::from_str::<Value>(input) {
+        // A versioned fixture belongs to the loader even when its contents are invalid.
+        if crate::cli::portable_fixture::is_document(&value) {
+            return true;
+        }
         // Check for {"actions": [...]} format
         if let Some(actions) = value.get("actions").and_then(|v| v.as_array()) {
             // Check if all elements have a "type" field

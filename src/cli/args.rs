@@ -105,6 +105,9 @@ fn load_actions_file(path: &str) -> Result<Vec<serde_json::Value>> {
     let parsed: serde_json::Value = serde_json::from_str(&content)
         .with_context(|| format!("Failed to parse JSON from {}", resolved.display()))?;
 
+    if let Some(actions) = super::portable_fixture::actions_for_load(&parsed)? {
+        return Ok(actions);
+    }
     let actions = parsed
         .get("actions")
         .and_then(|v| v.as_array())
@@ -413,7 +416,7 @@ pub struct Args {
         long = "capture",
         value_name = "DIR",
         help = "Record every instance's traffic to pcap files in DIR",
-        long_help = "Record every server and client this process starts to a pcap file in DIR (created if missing), named netget-<server|client>-<id>-<protocol>.pcap — open it with `wireshark -r` / `tshark -r`. NetGet owns the sockets, so no capture privilege is needed; the IP/TCP/UDP headers are synthesised from each connection's addresses. Only some protocols feed it (servers: tcp, telnet, http, redis, dns, udp; clients: tcp). DIR is also where `capture: true` and a relative `capture` path on one instance go."
+        long_help = "Record every server and client this process starts to a pcap file in DIR (created if missing), named netget-<server|client>-<id>-<protocol>.pcap — open it with `wireshark -r` / `tshark -r`. NetGet owns the sockets, so no capture privilege is needed; the IP/TCP/UDP headers are synthesised from each connection's addresses. Only some protocols feed it (servers: tcp, telnet, http, redis, dns, udp, gopher, tftp; clients: tcp). DIR is also where `capture: true` and a relative `capture` path on one instance go."
     )]
     pub capture: Option<std::path::PathBuf>,
 
@@ -503,6 +506,15 @@ pub struct Args {
         value_name = "MODEL"
     )]
     pub model: Option<String>,
+
+    /// Run fixtures with no model lookups or inference.
+    #[clap(
+        long,
+        help_heading = "Model",
+        conflicts_with_all = ["llm_agent", "agent_connect"],
+        long_help = "Disable all model access for --load, --server, --client or MCP. Static and script handlers can still answer. Events that require a model fail through the protocol's usual failure path."
+    )]
+    pub no_model: bool,
 
     /// Log level (off, error, warn, info, debug, trace)
     #[clap(
@@ -1015,6 +1027,9 @@ impl Args {
             if save_load::is_actions_json(&joined) {
                 // Parse {"actions": [...]} format and extract the array
                 let parsed: serde_json::Value = serde_json::from_str(&joined)?;
+                if let Some(actions) = super::portable_fixture::actions_for_load(&parsed)? {
+                    return Ok(Some(actions));
+                }
                 let actions = parsed["actions"]
                     .as_array()
                     .ok_or_else(|| anyhow::anyhow!("Invalid actions format"))?
@@ -1037,6 +1052,9 @@ impl Args {
             if !piped.is_empty() && save_load::is_actions_json(piped) {
                 // Parse {"actions": [...]} format and extract the array
                 let parsed: serde_json::Value = serde_json::from_str(piped)?;
+                if let Some(actions) = super::portable_fixture::actions_for_load(&parsed)? {
+                    return Ok(Some(actions));
+                }
                 let actions = parsed["actions"]
                     .as_array()
                     .ok_or_else(|| anyhow::anyhow!("Invalid actions format"))?

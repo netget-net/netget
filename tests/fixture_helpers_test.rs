@@ -101,6 +101,35 @@ fn rust_helper_starts_inline_actions_and_returns_bound_addresses() {
     );
 }
 
+#[test]
+fn portable_fixture_serves_the_saved_http_exchange_natively() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/portable-http.netget");
+    let netget = builder()
+        .config_file(path)
+        .start()
+        .expect("load portable fixture");
+    let addr = netget.addr("HTTP");
+    assert!(addr.ip().is_loopback());
+    assert_ne!(addr.port(), 0);
+
+    let health = http_get(addr, "/health");
+    assert!(health.starts_with("HTTP/1.1 200"), "{health}");
+    assert!(
+        health
+            .to_ascii_lowercase()
+            .contains("x-netget-fixture: portable"),
+        "{health}"
+    );
+    assert!(health.ends_with("\r\n\r\nfixture ready"), "{health}");
+
+    let missing = http_get(addr, "/missing");
+    assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
+    assert!(
+        missing.ends_with("\r\n\r\nfixture route missing"),
+        "{missing}"
+    );
+}
+
 /// A `.netget` file on disk, given by a relative path, is resolved against the caller's
 /// directory, not NetGet's private one. Dropping the helper stops the process and removes
 /// its working directory.

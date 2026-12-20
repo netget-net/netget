@@ -329,15 +329,7 @@ impl DashboardApp {
     /// tick, so a sample is bytes per second.
     pub fn sample_metrics(&mut self) {
         for server in &self.snapshot.servers {
-            let (mut rx, mut tx) = (0u64, 0u64);
-            for c in &server.conns {
-                rx += c.bytes_received;
-                tx += c.bytes_sent;
-            }
-            for c in &server.recent {
-                rx += c.bytes_received;
-                tx += c.bytes_sent;
-            }
+            let (rx, tx) = server.traffic_totals;
             self.cards
                 .metrics
                 .entry(UiKey::Server(server.id))
@@ -345,11 +337,7 @@ impl DashboardApp {
                 .sample(rx, tx);
         }
         for client in &self.snapshot.clients {
-            let (rx, tx) = client
-                .connection
-                .as_ref()
-                .map(|c| (c.bytes_received, c.bytes_sent))
-                .unwrap_or((0, 0));
+            let (rx, tx) = client.traffic_totals;
             self.cards
                 .metrics
                 .entry(UiKey::Client(client.id))

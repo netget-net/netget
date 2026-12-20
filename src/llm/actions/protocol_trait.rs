@@ -392,6 +392,12 @@ impl ActionResult {
 /// 1. Server spawning - how to start the protocol server
 /// 2. Action executor - parses and executes protocol actions
 pub trait Server: Protocol {
+    /// Opt in to portable static fixtures and name the startup parameters safe to use on
+    /// both native and virtual listeners. An empty list allows the protocol's defaults.
+    fn portable_fixture_startup_parameters(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+
     /// Spawn a server instance for this protocol
     ///
     /// This is called when a server needs to be started. The implementation

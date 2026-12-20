@@ -12,6 +12,7 @@ pub mod model_select;
 mod non_interactive;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod observability;
+pub mod portable_fixture;
 pub mod server_startup;
 #[cfg(not(target_arch = "wasm32"))]
 mod setup;
@@ -59,7 +60,9 @@ pub fn create_llm_client(args: &Args) -> Result<OllamaClient> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn create_llm_client_inner(args: &Args) -> Result<OllamaClient> {
-    if let Some(ref openai_url) = args.openai_url {
+    if args.no_model {
+        Ok(OllamaClient::disabled())
+    } else if let Some(ref openai_url) = args.openai_url {
         let api_key = args.resolve_api_key().ok_or_else(|| {
             anyhow::anyhow!(
                 "API key required for OpenAI-compatible endpoint.\n   Set NETGET_API_KEY (or OPENAI_API_KEY); --api-key also works but exposes the key in the process table."
@@ -213,6 +216,8 @@ pub async fn run() -> Result<()> {
     } else if let Some(prompt) = prompt {
         // Non-interactive mode - we have a prompt
         non_interactive::run_non_interactive(prompt, &args, settings).await
+    } else if args.no_model {
+        anyhow::bail!("--no-model requires --load, --server, --client, --mcp or --mcp-http");
     } else if args.ready_file.is_some() {
         anyhow::bail!(
             "--ready-file applies to a non-interactive run (--load, --server, --client or a \
@@ -667,7 +672,9 @@ async fn run_server_direct(protocol: &str, args: &Args) -> Result<()> {
     // --client — it starts without one being reachable, and takes the configured model as
     // given in case a rule hands an event to it.
     let configured_model = args.model.clone().or_else(|| settings.model.clone());
-    if !needs_model {
+    if args.no_model {
+        non_interactive::emit_status_line("[SERVER] Model access is disabled.", to_stderr);
+    } else if !needs_model {
         non_interactive::emit_status_line(
             "[SERVER] Every event is answered by --server-handlers; no model is needed.",
             to_stderr,

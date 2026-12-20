@@ -91,6 +91,7 @@ OllamaClient (3 backends)
 |------|-------------|---------|
 | `list_protocols` | List available server/client protocols (both halves carry maturity + description); `query` / `layer` / `limit` narrow it — see "Finding a protocol" | `ServerRegistry`, `ClientRegistry`, `mcp_stdio::protocol_search` |
 | `start_server` | Start protocol server | `server_startup::start_server_from_action()` |
+| `load_fixture` | Start a portable static fixture from an inline JSON document | `portable_fixture::server_form()`, `ServerForm::create_from_action()` |
 | `stop_server` | Stop server by ID (aborts its tasks + cancels its scheduled tasks) | `AppState::remove_server()` |
 | `list_servers` | List running servers | `AppState::get_all_servers()` |
 | `server_status` | Detailed server status, including the command that reaches it (its connect hint), each connection's id, whether it accepts `send_to_peer`, and its connection memory (what the model keeps about that one peer); its event handlers, activity counters, `### Metrics` and last 5 events | `AppState::get_server()`, `mcp_stdio::activity` |
@@ -112,6 +113,7 @@ OllamaClient (3 backends)
 | `update_client` | Update a running client in place by id (supply only changed fields) — see below | `cli::management::update_client()` |
 | `get_metrics` | NetGet's own counters for every instance or one (`server_id` / `client_id`), as Prometheus text — the same text `--metrics-port` serves; see "Metrics" below | `state::metrics::snapshot()` + `render_prometheus()` |
 | `list_access_logs` | Recent request/response entries (newest first); `client_id` / `server_id` for one instance, `since_id` for only newer entries | `AppState::list_access_logs_for()` |
+| `read_access_log_page` | Structured access-log metadata, oldest first, with an owner-scoped continuation cursor and a gap signal | `AppState::access_log_page()` |
 | `get_access_log` | Full request + response for one entry by id | `AppState::get_access_log()` |
 | `list_local_listeners` | The host's listening TCP / bound UDP sockets with pid and process, this NetGet's servers named (native only) | `mcp_stdio::local_listeners` (`listeners` crate) |
 | `export_rules` | Turn an instance's model-authored answers into `event_handlers`; optionally apply them and/or write a `.netget` file — see below | `llm::rule_export::export_rules()` |
@@ -652,6 +654,21 @@ every protocol without per-protocol wiring.
   `client_id` / `server_id` narrow to one instance (both at once is refused); `since_id` returns
   only entries with a larger id, for polling what happened since the last look.
 - `get_access_log { id }` — full request and response JSON for one entry, with `answered_by`.
+
+For cursor-based polling, call `read_access_log_page { cursor?, limit?, client_id?, server_id? }`.
+Each result has `entries`, `cursor`, `has_more` and `gap` in structured content and JSON text.
+Entries contain IDs, timestamps, owners, protocols, connection IDs, event types, and answer
+sources. Use `get_access_log` for request and response payloads while they are retained.
+
+- Omit `cursor` to start at the oldest retained entry. The default page size is 20 and the
+  accepted range is 1–100. Entries are oldest first.
+- Pass the returned cursor with the same owner filter to continue. `has_more` means the log
+  had another matching entry when the page was read. Keep the cursor after an empty page or
+  a page with `has_more: false` for the next poll.
+- `gap: "retention"` means the global ring evicted entries past the cursor. With an owner
+  filter those entries may include matching traffic. `gap: "reset"` means the cursor came
+  from another log instance. Both cases resume at the oldest retained entry. A fresh cursorless
+  read starts at the retained history with `gap: null`.
 
 **Clients record too, and entries carry an owner.** `AccessLogEntry` has
 `server_id: Option<u32>` and `client_id: Option<u32>`, exactly one set, both

@@ -145,6 +145,10 @@ the list badge, the inspector overview, the feed, and the status bar.
 | `wrap.rs` | word wrapping in terminal cells, one row per piece — the stream, card errors, the empty state, form help |
 | `wireshark.rs` | protocol → dissector/capture-filter table; leads with `wireshark -r <file>` when NetGet is writing the instance's own pcap (`ServerRow::capture` / `ClientRow::capture`, from `src/capture/`) and otherwise says how to turn that on |
 
+Rate samples use lifetime connection byte counts. Server connections contribute after recent
+history evicts them, and client traffic contributes after a redial resets its counters. The peer
+list and per-peer gauges read the connection rows in the snapshot.
+
 The rule that keeps keyboard and mouse from drifting: an action is an `InstanceAction`, run
 by `actions::run`, whatever produced it — a letter, a menu entry, Enter on an item, a click.
 

@@ -16,6 +16,8 @@ use tracing::{debug, error, info, trace, warn};
 /// Internal backend implementation for LLM communication
 #[derive(Clone)]
 enum LlmBackend {
+    /// Deterministic fixture mode has no transport to dispatch to.
+    Disabled,
     /// Ollama HTTP API via ollama-rs.
     ///
     /// The second field is the HTTP client used for the two endpoints `ollama-rs` does not
@@ -1226,6 +1228,29 @@ pub struct OllamaClient {
 }
 
 impl OllamaClient {
+    fn from_backend(backend: LlmBackend) -> Self {
+        Self {
+            backend,
+            status_tx: None,
+            mock_config_file: None,
+            app_state: None,
+            breaker: std::sync::Arc::new(CircuitBreaker::default()),
+            request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            max_tokens: DEFAULT_MAX_TOKENS,
+            sampling: SamplingOptions::default(),
+            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
+        }
+    }
+
+    /// Disable model access for a deterministic run.
+    pub fn disabled() -> Self {
+        Self::from_backend(LlmBackend::Disabled)
+    }
+
+    pub fn is_disabled(&self) -> bool {
+        matches!(self.backend, LlmBackend::Disabled)
+    }
+
     /// Create a new Ollama client
     #[cfg(not(target_arch = "wasm32"))]
     pub fn new(base_url: impl Into<String>) -> Self {
@@ -1260,17 +1285,7 @@ impl OllamaClient {
             .build()
             .expect("Failed to build Ollama HTTP client");
         let ollama = Ollama::new_with_client(host, port, http.clone());
-        Self {
-            backend: LlmBackend::Ollama(ollama, http),
-            status_tx: None,
-            mock_config_file: None,
-            app_state: None,
-            breaker: std::sync::Arc::new(CircuitBreaker::default()),
-            request_timeout: DEFAULT_REQUEST_TIMEOUT,
-            max_tokens: DEFAULT_MAX_TOKENS,
-            sampling: SamplingOptions::default(),
-            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
-        }
+        Self::from_backend(LlmBackend::Ollama(ollama, http))
     }
 
     /// Create a default client pointing to localhost
@@ -1284,17 +1299,7 @@ impl OllamaClient {
     pub fn default() -> Self {
         let http = client_for_endpoint("http://127.0.0.1:11434");
         let ollama = Ollama::new_with_client("http://127.0.0.1", 11434, http.clone());
-        Self {
-            backend: LlmBackend::Ollama(ollama, http),
-            status_tx: None,
-            mock_config_file: None,
-            app_state: None,
-            breaker: std::sync::Arc::new(CircuitBreaker::default()),
-            request_timeout: DEFAULT_REQUEST_TIMEOUT,
-            max_tokens: DEFAULT_MAX_TOKENS,
-            sampling: SamplingOptions::default(),
-            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
-        }
+        Self::from_backend(LlmBackend::Ollama(ollama, http))
     }
 
     /// Create a new client for an OpenAI-compatible API endpoint
@@ -1302,21 +1307,11 @@ impl OllamaClient {
     pub fn new_openai(base_url: impl Into<String>, api_key: impl Into<String>) -> Self {
         let base_url = base_url.into().trim_end_matches('/').to_string();
         let client = openai_http_client(DEFAULT_REQUEST_TIMEOUT, &base_url);
-        Self {
-            backend: LlmBackend::OpenAI {
-                client,
-                base_url,
-                api_key: api_key.into(),
-            },
-            status_tx: None,
-            mock_config_file: None,
-            app_state: None,
-            breaker: std::sync::Arc::new(CircuitBreaker::default()),
-            request_timeout: DEFAULT_REQUEST_TIMEOUT,
-            max_tokens: DEFAULT_MAX_TOKENS,
-            sampling: SamplingOptions::default(),
-            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
-        }
+        Self::from_backend(LlmBackend::OpenAI {
+            client,
+            base_url,
+            api_key: api_key.into(),
+        })
     }
 
     /// Create a client that queues LLM requests for the calling MCP agent to answer.
@@ -1325,17 +1320,7 @@ impl OllamaClient {
         queue: std::sync::Arc<crate::llm::agent_queue::LlmRequestQueue>,
         timeout: std::time::Duration,
     ) -> Self {
-        Self {
-            backend: LlmBackend::Queue { queue, timeout },
-            status_tx: None,
-            mock_config_file: None,
-            app_state: None,
-            breaker: std::sync::Arc::new(CircuitBreaker::default()),
-            request_timeout: DEFAULT_REQUEST_TIMEOUT,
-            max_tokens: DEFAULT_MAX_TOKENS,
-            sampling: SamplingOptions::default(),
-            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
-        }
+        Self::from_backend(LlmBackend::Queue { queue, timeout })
     }
 
     /// Create a client whose every request is answered by whoever drains `bridge` — the
@@ -1344,22 +1329,13 @@ impl OllamaClient {
         bridge: std::sync::Arc<crate::llm::bridge::LlmBridge>,
         timeout: std::time::Duration,
     ) -> Self {
-        Self {
-            backend: LlmBackend::Bridge { bridge, timeout },
-            status_tx: None,
-            mock_config_file: None,
-            app_state: None,
-            breaker: std::sync::Arc::new(CircuitBreaker::default()),
-            request_timeout: DEFAULT_REQUEST_TIMEOUT,
-            max_tokens: DEFAULT_MAX_TOKENS,
-            sampling: SamplingOptions::default(),
-            answer_schema: crate::llm::answer_schema::DEFAULT_ENABLED,
-        }
+        Self::from_backend(LlmBackend::Bridge { bridge, timeout })
     }
 
-    /// Returns the backend type as a string ("ollama", "openai", "agent" or "bridge")
+    /// Returns the backend type as a string.
     pub fn backend_type(&self) -> &str {
         match &self.backend {
+            LlmBackend::Disabled => "disabled",
             #[cfg(not(target_arch = "wasm32"))]
             LlmBackend::Ollama(..) => "ollama",
             #[cfg(not(target_arch = "wasm32"))]
@@ -1372,6 +1348,7 @@ impl OllamaClient {
     /// Returns the base URL of the current backend
     pub fn backend_url(&self) -> String {
         match &self.backend {
+            LlmBackend::Disabled => String::new(),
             #[cfg(not(target_arch = "wasm32"))]
             // The whole URL — scheme, host and port. `Ollama::uri()` is the host alone, which
             // cannot be queried and names the wrong thing when two Ollamas share a host.
@@ -1686,7 +1663,7 @@ impl OllamaClient {
             #[cfg(not(target_arch = "wasm32"))]
             LlmBackend::Ollama(..) | LlmBackend::OpenAI { .. } => true,
             // A queued or bridged request waits on an agent or a person, not a transport.
-            LlmBackend::Queue { .. } | LlmBackend::Bridge { .. } => false,
+            LlmBackend::Disabled | LlmBackend::Queue { .. } | LlmBackend::Bridge { .. } => false,
         }
     }
 
@@ -1938,6 +1915,7 @@ impl OllamaClient {
 
         // Dispatch to the appropriate backend
         let (response_text, token_usage) = match &self.backend {
+            LlmBackend::Disabled => anyhow::bail!("Model access is disabled"),
             #[cfg(not(target_arch = "wasm32"))]
             LlmBackend::Ollama(ollama, http_client) => {
                 // Streamed `/api/generate`: `stream: true` returns NDJSON deltas we
@@ -2290,6 +2268,7 @@ impl OllamaClient {
         ));
 
         let chat_response = match &self.backend {
+            LlmBackend::Disabled => anyhow::bail!("Model access is disabled"),
             #[cfg(not(target_arch = "wasm32"))]
             LlmBackend::Ollama(ollama, http_client) => {
                 self.chat_with_tools_ollama(ollama, http_client, request, private_payloads)
@@ -2856,6 +2835,7 @@ impl OllamaClient {
     /// List available models from the backend
     pub async fn list_models(&self) -> Result<Vec<String>> {
         match &self.backend {
+            LlmBackend::Disabled => anyhow::bail!("Model access is disabled"),
             LlmBackend::Bridge { bridge, .. } => Ok(bridge.models()),
             #[cfg(not(target_arch = "wasm32"))]
             LlmBackend::Ollama(ollama, _) => {

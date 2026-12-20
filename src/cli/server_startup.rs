@@ -763,6 +763,7 @@ pub async fn start_server_from_action(
         feedback_buffer: Vec::new(),
         last_feedback_processed: None,
         recent_connections: Default::default(),
+        retired_connection_bytes: (0, 0),
         connection_opened_at: Default::default(),
         history_entries,
         batching,

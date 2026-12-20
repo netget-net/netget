@@ -339,6 +339,7 @@ pub async fn start_client_from_action(
         memory: String::new(),
         status: ClientStatus::Connecting,
         connection: None,
+        retired_connection_bytes: (0, 0),
         created_at: crate::utils::clock::Instant::now(),
         status_changed_at: crate::utils::clock::Instant::now(),
         startup_params: startup_params.clone(),

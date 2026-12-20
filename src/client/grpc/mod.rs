@@ -245,7 +245,7 @@ impl GrpcClient {
         let now = crate::utils::clock::Instant::now();
         app_state
             .with_client_mut(client_id, |client| {
-                client.connection = Some(crate::state::ClientConnectionState {
+                client.replace_connection(crate::state::ClientConnectionState {
                     id: client_id,
                     remote_addr: remote_addr.clone(),
                     connected_addr: Some(remote),

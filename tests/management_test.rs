@@ -351,6 +351,7 @@ async fn update_client_hot_changes_instruction() {
         memory: String::new(),
         status: ClientStatus::Connected,
         connection: None,
+        retired_connection_bytes: (0, 0),
         created_at: std::time::Instant::now(),
         status_changed_at: std::time::Instant::now(),
         startup_params: None,

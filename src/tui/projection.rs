@@ -40,6 +40,8 @@ pub struct ServerRow {
     pub routing: Option<crate::scripting::EventHandlerConfig>,
     pub conns: Vec<ConnRow>,
     pub recent: Vec<ClosedConnectionSummary>,
+    /// Lifetime received and sent bytes used for throughput sampling.
+    pub traffic_totals: (u64, u64),
     pub requests: Vec<AccessLogEntry>,
     pub task_count: usize,
     /// Seconds since the instance was created.
@@ -77,6 +79,8 @@ pub struct ClientRow {
     pub startup_params: Option<serde_json::Value>,
     pub routing: Option<crate::scripting::EventHandlerConfig>,
     pub connection: Option<ConnRow>,
+    /// Lifetime received and sent bytes used for throughput sampling.
+    pub traffic_totals: (u64, u64),
     pub history: Vec<ClientConnectionAttempt>,
     pub requests: Vec<AccessLogEntry>,
     pub task_count: usize,
@@ -250,6 +254,7 @@ pub async fn build_snapshot(state: &AppState) -> RailSnapshot {
             startup_params: server.startup_params.clone(),
             routing: server.event_handler_config.clone(),
             recent: server.recent_connections.iter().cloned().collect(),
+            traffic_totals: server.traffic_totals(),
             requests: server_requests
                 .remove(&server.id.as_u32())
                 .unwrap_or_default(),
@@ -312,6 +317,7 @@ pub async fn build_snapshot(state: &AppState) -> RailSnapshot {
                 can_message: false,
                 memory_len: 0,
             }),
+            traffic_totals: client.traffic_totals(),
             history: client.connection_history.iter().cloned().collect(),
             requests: client_requests
                 .remove(&client.id.as_u32())
