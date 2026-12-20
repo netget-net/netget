@@ -556,6 +556,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "tftp_request"
+path = "fuzz_targets/tftp_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "smtp_session"
 path = "fuzz_targets/smtp_session.rs"
 test = false

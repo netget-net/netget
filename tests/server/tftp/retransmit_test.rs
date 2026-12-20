@@ -13,13 +13,17 @@
 //!   the TID gets ERROR 5** without disturbing the transfer.
 //! * **A repeated upload block gets its ACK again and does not reach the model**: the data-block
 //!   rule expects exactly as many calls as there are distinct blocks.
+//! * **Lost final ACKs are recoverable during dally.** A repeat gets the same ACK and the
+//!   peer can start a new transfer after the original dally window.
+//! * **Silence ends both transfer directions.** Each sends the outstanding packet six
+//!   times, then admits a fresh request from that same peer.
 //! * **A netascii download is encoded**: its lines end CR LF on the wire.
 
 use crate::server::helpers::{start_netget_server, E2EResult, NetGetConfig};
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::net::UdpSocket;
-use tokio::time::timeout;
+use tokio::time::{timeout, Instant};
 
 fn request(opcode: u16, filename: &str) -> Vec<u8> {
     request_in(opcode, filename, "octet")
@@ -60,12 +64,10 @@ async fn recv(socket: &UdpSocket, secs: u64) -> E2EResult<(SocketAddr, u16, u16,
     Ok((from, opcode, field, packet[4..].to_vec()))
 }
 
-/// Nothing arrives within `secs`.
-async fn quiet(socket: &UdpSocket, secs: u64) -> bool {
+/// Nothing arrives within the observation window.
+async fn quiet(socket: &UdpSocket, window: Duration) -> bool {
     let mut buf = vec![0u8; 600];
-    timeout(Duration::from_secs(secs), socket.recv_from(&mut buf))
-        .await
-        .is_err()
+    timeout(window, socket.recv_from(&mut buf)).await.is_err()
 }
 
 #[tokio::test]
@@ -94,14 +96,14 @@ async fn tftp_transfers_survive_repeats_losses_and_strangers() -> E2EResult<()> 
                 .respond_with_actions(serde_json::json!([
                     {"type": "send_tftp_ack", "block_number": 0}
                 ]))
-                .expect_calls(1)
+                .expect_calls(2)
                 .and()
                 .on_event("tftp_data_block")
                 .respond_with_actions_from_event(|event| {
                     serde_json::json!([{"type": "send_tftp_ack",
                             "block_number": event["block_number"].as_u64().unwrap_or(0)}])
                 })
-                .expect_calls(2)
+                .expect_calls(3)
                 .and()
         });
     let server = start_netget_server(config).await?;
@@ -145,7 +147,7 @@ async fn tftp_transfers_survive_repeats_losses_and_strangers() -> E2EResult<()> 
     whole.extend_from_slice(&second);
     assert_eq!(String::from_utf8_lossy(&whole), file);
     assert!(
-        quiet(&client, 3).await,
+        quiet(&client, Duration::from_secs(3)).await,
         "a stale ACK must not be answered with a retransmission, and nothing follows ACK 2"
     );
 
@@ -165,9 +167,43 @@ async fn tftp_transfers_survive_repeats_losses_and_strangers() -> E2EResult<()> 
         (4, 1),
         "the repeated block gets its ACK again"
     );
-    uploader.send_to(&data(2, b"end\n"), utid).await?;
-    let (_, opcode, block, _) = recv(&uploader, 30).await?;
-    assert_eq!((opcode, block), (4, 2));
+    let final_block = data(2, b"end\n");
+    uploader.send_to(&final_block, utid).await?;
+    let final_ack = recv(&uploader, 30).await?;
+    assert_eq!(final_ack, (utid, 4, 2, Vec::new()));
+    let first_ack_at = Instant::now();
+
+    // A client that missed the final ACK repeats the final DATA during the two-second dally.
+    assert!(
+        quiet(&uploader, Duration::from_millis(1250)).await,
+        "the server must wait for repeated DATA before resending the final ACK"
+    );
+    let repeated_at = Instant::now();
+    uploader.send_to(&final_block, utid).await?;
+    let repeated_ack = recv(&uploader, 10).await?;
+    assert_eq!(repeated_ack, final_ack);
+
+    // This interval covers the original dally deadline and stays inside a restarted one.
+    let probe_at = first_ack_at + Duration::from_millis(2550);
+    assert!(
+        quiet(
+            &uploader,
+            probe_at.saturating_duration_since(Instant::now())
+        )
+        .await,
+        "dally must stay quiet after the repeated ACK"
+    );
+    assert!(
+        repeated_at.elapsed() < Duration::from_secs(2),
+        "the next WRQ must probe before a restarted dally would expire"
+    );
+    uploader
+        .send_to(&request(2, "after-dally.txt"), main)
+        .await?;
+    let (new_tid, opcode, block, _) = recv(&uploader, 10).await?;
+    assert_eq!((opcode, block), (4, 0), "WRQ after the original dally");
+    uploader.send_to(&data(1, b"next file\n"), new_tid).await?;
+    assert_eq!(recv(&uploader, 10).await?, (new_tid, 4, 1, Vec::new()));
 
     // netascii: the same file again, encoded on the wire (RFC 1350 §5). Neither real client in
     // real_client_test.rs tells the difference for text with no CR in it, so it is checked
@@ -194,6 +230,92 @@ async fn tftp_transfers_survive_repeats_losses_and_strangers() -> E2EResult<()> 
         String::from_utf8_lossy(&encoded),
         "a netascii file goes out with CR LF line endings"
     );
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn tftp_silent_download_and_upload_retire_after_six_sends() -> E2EResult<()> {
+    let file = "retry fixture";
+    let config = NetGetConfig::new_no_scripts("listen on port {AVAILABLE_PORT} via tftp")
+        .with_mock(move |mock| {
+            mock.on_instruction_containing("via tftp")
+                .respond_with_actions(serde_json::json!([{
+                    "type": "open_server", "port": 0, "base_stack": "TFTP",
+                    "instruction": "serve files"
+                }]))
+                .expect_calls(1)
+                .and()
+                .on_event("tftp_read_request")
+                .respond_with_actions(serde_json::json!([
+                    {"type": "send_tftp_file", "content": file}
+                ]))
+                .expect_calls(2)
+                .and()
+                .on_event("tftp_write_request")
+                .respond_with_actions(serde_json::json!([
+                    {"type": "send_tftp_ack", "block_number": 0}
+                ]))
+                .expect_calls(2)
+                .and()
+                .on_event("tftp_data_block")
+                .respond_with_actions(serde_json::json!([
+                    {"type": "send_tftp_ack", "block_number": 1}
+                ]))
+                .expect_calls(2)
+                .and()
+        });
+    let server = start_netget_server(config).await?;
+    let listener: SocketAddr = format!("127.0.0.1:{}", server.port).parse()?;
+    let reader = UdpSocket::bind("127.0.0.1:0").await?;
+    let writer = UdpSocket::bind("127.0.0.1:0").await?;
+    let read_request = request(1, "retry-download.txt");
+    let write_request = request(2, "retry-upload.txt");
+    reader.send_to(&read_request, listener).await?;
+    writer.send_to(&write_request, listener).await?;
+    let (download, (write_tid, opcode, block, rest)) =
+        tokio::try_join!(recv(&reader, 30), recv(&writer, 30))?;
+    let read_tid = download.0;
+    assert_eq!(download, (read_tid, 3, 1, file.as_bytes().to_vec()));
+    assert_eq!((opcode, block, rest), (4, 0, Vec::new()));
+
+    writer.send_to(&data(1, &[b'w'; 512]), write_tid).await?;
+    let upload_ack = recv(&writer, 30).await?;
+    assert_eq!(upload_ack, (write_tid, 4, 1, Vec::new()));
+
+    // Stop acknowledging the download and sending upload blocks. The original
+    // packet and five retransmissions must be identical in each direction.
+    for send in 2..=6 {
+        let (download_retry, upload_retry) =
+            tokio::try_join!(recv(&reader, 10), recv(&writer, 10))?;
+        assert_eq!(download_retry, download, "download send {send}");
+        assert_eq!(upload_retry, upload_ack, "upload ACK send {send}");
+    }
+    let (download_quiet, upload_quiet) = tokio::join!(
+        quiet(&reader, Duration::from_secs(4)),
+        quiet(&writer, Duration::from_secs(4))
+    );
+    assert!(download_quiet, "download must stop after six sends");
+    assert!(upload_quiet, "upload must stop after six ACKs");
+
+    // The same peers can retry the original requests once the transfers retire.
+    reader.send_to(&read_request, listener).await?;
+    writer.send_to(&write_request, listener).await?;
+    let (
+        (read_tid, read_opcode, read_block, read_body),
+        (write_tid, write_opcode, write_block, rest),
+    ) = tokio::try_join!(recv(&reader, 10), recv(&writer, 10))?;
+    assert_eq!(
+        (read_opcode, read_block, read_body),
+        (3, 1, file.as_bytes().to_vec())
+    );
+    assert_eq!((write_opcode, write_block, rest), (4, 0, Vec::new()));
+    reader.send_to(&ack(1), read_tid).await?;
+    writer.send_to(&data(1, b"completed\n"), write_tid).await?;
+    assert_eq!(recv(&writer, 10).await?, (write_tid, 4, 1, Vec::new()));
 
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;

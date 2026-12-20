@@ -87,6 +87,10 @@ request from the same address and port whose transfer is still being set up or r
 ignored (`claim_request`); each copy used to start a transfer of its own, on its own TID, and
 the client received two streams of DATA.
 
+Packet capture under `capture` or `--capture` records the requests on the listener and
+the datagrams on each transfer socket. Both taps feed the same server capture and preserve
+the UDP ports, including the TID that takes over after RRQ or WRQ.
+
 ### Retransmission and the one-task transfer
 
 A whole transfer runs in the task that handled its request (`handle_read_request`,
@@ -100,11 +104,16 @@ A whole transfer runs in the task that handled its request (`handle_read_request
   multiple of 512 bytes ends with an empty block.
 - **Uploads.** A retransmitted DATA block (the client did not see our ACK) is answered with
   the ACK already sent and never reaches the model; client silence is answered by resending the
-  last ACK; after the final block the transfer dallies one `RETRANSMIT_TIMEOUT` so a lost final
-  ACK is sent again (RFC 1350 §6). One upload carries at most `MAX_UPLOAD_BYTES` (by default
+  last ACK; after the final block the transfer dallies one `RETRANSMIT_TIMEOUT` from the
+  first final ACK (RFC 1350 §6). Resending that ACK keeps the original deadline. One upload
+  carries at most `MAX_UPLOAD_BYTES` (by default
   `MAX_FILE_BYTES`, overridable with `max_upload_bytes`): the block that would cross it is
   answered `ERROR 3` ("Upload exceeds the server's allocation", RFC 1350's allocation
   exceeded), never reaches the model, and ends the transfer (`decision=refused_too_large`).
+
+The listener and transfer sockets cap each TFTP datagram at 516 bytes, including its header.
+They read one extra byte to distinguish a complete packet from an oversized one, which the
+intended peer receives as `ERROR 4` before any handler sees it.
   Without it the block number wrapped and an uploader could stream, one model call per block,
   for as long as it liked.
 - **netascii.** A file served in `netascii` mode is encoded (`netascii_encode`): every line
@@ -608,6 +617,7 @@ RFC 2347 options are ignored and it falls back to 512-byte blocks) and the syste
 1024 bytes ending in an empty block, and an upload). Not implemented, so not claimed: option
 negotiation (OACK, `blksize`, `tsize`, `timeout`, `windowsize`) and `mail` mode. `retransmit_test.rs` provokes what a loopback client never does: a repeated RRQ, a withheld
 ACK, a stale ACK, a stranger on the TID, a repeated upload block, and checks netascii on the
-wire. There is no pcap-oracle check of the real clients' traffic: a transfer moves to a TID port the recording
-relay cannot follow; `e2e_test.rs` runs the oracle over packets it exchanges itself. What the
-clients found is in the test file's header.
+wire. For both independent clients, the pcap oracle reads successful transfers recorded by
+NetGet's UDP taps. It checks that requests arrive on the listener, responses and ACKs use a
+distinct TID, and DATA carries the fixture bytes. The system client's capture also checks
+CR LF encoding and the empty final DATA block after a download of exactly two blocks.

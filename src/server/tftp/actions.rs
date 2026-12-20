@@ -265,14 +265,15 @@ impl Protocol for TftpProtocol {
                  absent: curl's libcurl TFTP (a multi-block download, a block-by-block \
                  model-driven download, a refused RRQ read as exit 68, an upload) and the \
                  system tftp(1) (a netascii download, an octet download ending in an empty \
-                 block, an upload). Raw-socket tests cover the packet shapes with the pcap \
-                 oracle, and the failure replies",
+                 block, an upload). Both clients have a pcap of the request listener and \
+                 each transfer socket. Raw-socket tests cover the failure replies",
             )
             .notes(
                 "LLM provides all file content from memory/instruction (send_tftp_file serves a \
                  whole file; NetGet sends and retransmits the blocks). RFC 1350 only: no option \
                  negotiation (OACK, blksize, tsize, timeout, windowsize) and no mail mode.",
             )
+            .max_inbound_bytes(super::MAX_PACKET_BYTES)
             .history(crate::protocol::metadata::HistoryMode::Off)
             .batching(crate::protocol::metadata::BatchingMode::Unsupported)
             .build()

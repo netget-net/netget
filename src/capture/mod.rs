@@ -69,7 +69,7 @@ pub fn adopted(kind: OwnerKind, protocol: &str) -> bool {
     match kind {
         OwnerKind::Server => matches!(
             name.as_str(),
-            "tcp" | "telnet" | "http" | "redis" | "dns" | "udp"
+            "tcp" | "telnet" | "http" | "redis" | "dns" | "udp" | "gopher" | "tftp"
         ),
         OwnerKind::Client => matches!(name.as_str(), "tcp"),
     }

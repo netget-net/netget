@@ -123,10 +123,6 @@ const UNDECLARED_BASELINE: &[(&str, &str)] = &[
         "UDP only; single recv_from into a fixed 65535-byte buffer",
     ),
     (
-        "tftp",
-        "single recv_from into a fixed 516-byte buffer; blocks are not assembled",
-    ),
-    (
         "torrent_dht",
         "fixed 65535-byte buffer; bencode depth is bounded separately",
     ),

@@ -112,3 +112,61 @@ async fn an_upload_is_refused_one_byte_past_max_upload_bytes() -> E2EResult<()> 
     server.stop().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn request_and_transfer_datagrams_have_an_exact_wire_bound() -> E2EResult<()> {
+    use netget::server::tftp::{BLOCK_SIZE, MAX_PACKET_BYTES};
+    let config = NetGetConfig::new_no_scripts("listen on port {AVAILABLE_PORT} via tftp")
+        .with_mock(|mock| {
+            mock.on_instruction_containing("via tftp")
+                .respond_with_actions(serde_json::json!([{
+                    "type": "open_server", "port": 0, "protocol": "TFTP",
+                    "instruction": "accept bounded uploads"
+                }]))
+                .expect_calls(1)
+                .and()
+                .on_event("tftp_write_request")
+                .respond_with_actions(serde_json::json!([
+                    {"type": "send_tftp_ack", "block_number": 0}
+                ]))
+                .expect_calls(1)
+                .and()
+                .on_event("tftp_data_block")
+                .respond_with_actions(serde_json::json!([
+                    {"type": "send_tftp_ack", "block_number": 1}
+                ]))
+                .expect_calls(1)
+                .and()
+        });
+    let server = start_netget_server(config).await?;
+    let main: SocketAddr = format!("127.0.0.1:{}", server.port).parse()?;
+    let client = UdpSocket::bind("127.0.0.1:0").await?;
+    let filename_len = MAX_PACKET_BYTES - wrq("").len();
+    for extra in [1, BLOCK_SIZE] {
+        client
+            .send_to(&wrq(&"a".repeat(filename_len + extra)), main)
+            .await?;
+        let (from, opcode, code, _) = recv(&client).await?;
+        assert_eq!((from, opcode, code), (main, 5, 4));
+    }
+
+    client
+        .send_to(&wrq(&"a".repeat(filename_len)), main)
+        .await?;
+    let (tid, opcode, block, _) = recv(&client).await?;
+    assert_ne!(tid, main, "valid request starts a transfer");
+    assert_eq!((opcode, block), (4, 0));
+    client.send_to(&data(1, &[b'a'; BLOCK_SIZE]), tid).await?;
+    let (from, opcode, block, _) = recv(&client).await?;
+    assert_eq!((from, opcode, block), (tid, 4, 1));
+
+    client
+        .send_to(&data(2, &[b'b'; BLOCK_SIZE + 1]), tid)
+        .await?;
+    let (from, opcode, code, _) = recv(&client).await?;
+    assert_eq!((from, opcode, code), (tid, 5, 4));
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}

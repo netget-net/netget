@@ -1,6 +1,7 @@
 //! TFTP server implementation
 pub mod actions;
 
+use crate::capture::udp::UdpTap;
 use crate::server::connection::ConnectionId;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -69,6 +70,14 @@ struct TftpTransfer {
 
 /// RFC 1350's block size. A DATA block shorter than this is the last one.
 pub const BLOCK_SIZE: usize = 512;
+/// A full DATA datagram including the opcode and block number.
+pub const MAX_PACKET_BYTES: usize = 4 + BLOCK_SIZE;
+// Winsock reports an error instead of returning the truncated datagram and its sender.
+const RECEIVE_BUFFER_BYTES: usize = if cfg!(windows) {
+    u16::MAX as usize
+} else {
+    MAX_PACKET_BYTES + 1
+};
 
 /// How long to wait for the peer's answer to a packet before sending the packet again.
 ///
@@ -167,6 +176,7 @@ enum Received {
 /// bookkeeping that has to be undone exactly once when it ends.
 struct TransferCtx {
     socket: Arc<UdpSocket>,
+    tap: UdpTap,
     peer_addr: SocketAddr,
     transfer_id: TransferId,
     server_id: crate::state::ServerId,
@@ -181,6 +191,7 @@ impl TransferCtx {
     async fn send(&self, packet: &[u8]) -> bool {
         match self.socket.send_to(packet, self.peer_addr).await {
             Ok(sent) => {
+                self.tap.outbound(self.peer_addr, packet);
                 self.app_state
                     .update_connection_stats(
                         self.server_id,
@@ -210,7 +221,8 @@ impl TransferCtx {
     /// stray sender, from writing into each other.
     async fn recv_from_peer(&self, wait: std::time::Duration) -> Received {
         let deadline = tokio::time::Instant::now() + wait;
-        let mut buffer = vec![0u8; 4 + BLOCK_SIZE];
+        // Read one extra byte so an oversized datagram cannot look like a full block.
+        let mut buffer = vec![0u8; RECEIVE_BUFFER_BYTES];
         loop {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
@@ -223,22 +235,27 @@ impl TransferCtx {
                         .error(format!("TFTP socket error on transfer: {}", e));
                     return Received::Failed;
                 }
-                Ok(Ok((n, from))) if from != self.peer_addr => {
-                    let _ = self
-                        .socket
-                        .send_to(
-                            &TftpServer::build_error_packet(5, "Unknown transfer ID"),
-                            from,
-                        )
-                        .await;
-                    Log::new(Some(&self.status_tx)).debug(format!(
-                        "TFTP {n} bytes from {from}, not this transfer's peer {}; answered \
-                         ERROR 5",
-                        self.peer_addr
-                    ));
-                }
-                Ok(Ok((n, _))) if n < 4 => continue,
-                Ok(Ok((n, _))) => {
+                Ok(Ok((n, from))) => {
+                    self.tap.inbound(from, &buffer[..n]);
+                    if from != self.peer_addr {
+                        let packet = TftpServer::build_error_packet(5, "Unknown transfer ID");
+                        if self.socket.send_to(&packet, from).await.is_ok() {
+                            self.tap.outbound(from, &packet);
+                        }
+                        Log::new(Some(&self.status_tx)).debug(format!(
+                            "TFTP {n} bytes from {from}, expected {}; answered ERROR 5",
+                            self.peer_addr
+                        ));
+                        continue;
+                    }
+                    if n > MAX_PACKET_BYTES {
+                        self.send(&TftpServer::build_error_packet(4, "TFTP packet too large"))
+                            .await;
+                        return Received::Failed;
+                    }
+                    if n < 4 {
+                        continue;
+                    }
                     self.app_state
                         .update_connection_stats(
                             self.server_id,
@@ -362,6 +379,7 @@ impl TransferCtx {
     async fn fail_on_llm_error(&self, stage: &str, err: &anyhow::Error) {
         TftpServer::fail_transfer_on_llm_error(
             &self.socket,
+            &self.tap,
             self.peer_addr,
             self.transfer_id,
             stage,
@@ -464,15 +482,17 @@ impl TftpServer {
         transfers: Arc<Mutex<HashMap<TransferId, TftpTransfer>>>,
         max_upload: usize,
     ) {
-        let mut buffer = vec![0u8; 516]; // Max TFTP packet (4 bytes header + 512 data)
+        let mut buffer = vec![0u8; RECEIVE_BUFFER_BYTES];
         let log = Log::new(Some(&status_tx));
-        let bind_ip = match main_socket.local_addr() {
-            Ok(addr) => addr.ip(),
+        let local = match main_socket.local_addr() {
+            Ok(addr) => addr,
             Err(e) => {
                 log.error(format!("TFTP main socket has no local address: {e}"));
                 return;
             }
         };
+        let bind_ip = local.ip();
+        let tap = UdpTap::server(&app_state, server_id, local);
         let mut consecutive_errors: u32 = 0;
         // Peers whose request has been accepted but whose transfer is not registered yet.
         let pending: Arc<std::sync::Mutex<std::collections::HashSet<SocketAddr>>> = Arc::default();
@@ -481,6 +501,14 @@ impl TftpServer {
             match main_socket.recv_from(&mut buffer).await {
                 Ok((n, peer_addr)) => {
                     consecutive_errors = 0;
+                    tap.inbound(peer_addr, &buffer[..n]);
+                    if n > MAX_PACKET_BYTES {
+                        let error = Self::build_error_packet(4, "TFTP packet too large");
+                        if main_socket.send_to(&error, peer_addr).await.is_ok() {
+                            tap.outbound(peer_addr, &error);
+                        }
+                        continue;
+                    }
                     let data = buffer[..n].to_vec();
 
                     // Summary + full payload FileOnly: the tftp_*_request event
@@ -683,6 +711,7 @@ impl TftpServer {
 
         let ctx = TransferCtx {
             socket: transfer_socket,
+            tap: UdpTap::server(&app_state, server_id, tid_addr),
             peer_addr,
             transfer_id,
             server_id,
@@ -952,6 +981,7 @@ impl TftpServer {
 
         let ctx = TransferCtx {
             socket: transfer_socket,
+            tap: UdpTap::server(&app_state, server_id, tid_addr),
             peer_addr,
             transfer_id,
             server_id,
@@ -1045,12 +1075,15 @@ impl TftpServer {
         let mut received: usize = 0;
         let mut last_block: u16 = 0;
         let mut sends: u32 = 1;
-        let mut finished = false;
+        let mut dally_until: Option<tokio::time::Instant> = None;
 
         loop {
-            let packet = match ctx.recv_from_peer(RETRANSMIT_TIMEOUT).await {
+            let wait = dally_until.map_or(RETRANSMIT_TIMEOUT, |until| {
+                until.saturating_duration_since(tokio::time::Instant::now())
+            });
+            let packet = match ctx.recv_from_peer(wait).await {
                 Received::Packet(packet) => packet,
-                Received::TimedOut if finished => break,
+                Received::TimedOut if dally_until.is_some() => break,
                 Received::TimedOut if sends < MAX_SENDS => {
                     log.debug(format!(
                         "TFTP no DATA after ACK {last_block}; resending the ACK"
@@ -1093,7 +1126,7 @@ impl TftpServer {
                 }
                 continue;
             }
-            if finished || block_num != last_block.wrapping_add(1) {
+            if dally_until.is_some() || block_num != last_block.wrapping_add(1) {
                 log.debug(format!(
                     "TFTP DATA block {block_num} out of sequence (expected {}); ignored",
                     last_block.wrapping_add(1)
@@ -1187,7 +1220,7 @@ impl TftpServer {
                             "TFTP write transfer complete (final block {} received)",
                             block_num
                         ));
-                        finished = true;
+                        dally_until = Some(tokio::time::Instant::now() + RETRANSMIT_TIMEOUT);
                     }
                 }
                 Err(e) => {
@@ -1305,8 +1338,8 @@ impl TftpServer {
         Some(u16::from_be_bytes([packet[0], packet[1]]))
     }
 
-    /// Parse RRQ/WRQ request packet
-    fn parse_request(data: &[u8]) -> Result<(String, String)> {
+    /// Parse the filename and mode of an RRQ/WRQ after its two-byte opcode.
+    pub fn parse_request(data: &[u8]) -> Result<(String, String)> {
         // Format: filename\0mode\0
         let null_positions: Vec<usize> = data
             .iter()
@@ -1348,6 +1381,7 @@ impl TftpServer {
     #[allow(clippy::too_many_arguments)]
     async fn fail_transfer_on_llm_error(
         socket: &UdpSocket,
+        tap: &UdpTap,
         peer_addr: SocketAddr,
         transfer_id: TransferId,
         stage: &str,
@@ -1376,6 +1410,7 @@ impl TftpServer {
         let packet = Self::llm_failure_error_packet(err);
         match socket.send_to(&packet, peer_addr).await {
             Ok(sent) => {
+                tap.outbound(peer_addr, &packet);
                 app_state
                     .update_connection_stats(
                         server_id,

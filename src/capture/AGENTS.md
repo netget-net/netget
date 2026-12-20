@@ -16,7 +16,8 @@ thread (a full queue drops and counts, never blocks), and a file rotates to `<pa
 There is **no central seam carrying payloads** (`update_connection_stats` sees counts only), so a
 protocol adopts it: wrap the stream in `capture::tcp::CapturedStream` before splitting it, or call a
 `capture::udp::UdpTap` after each `recv_from`/`send_to`. Adopted today: servers `tcp`, `telnet`,
-`http`, `redis`, `dns` (UDP and TCP), `udp`; client `tcp` (`capture::adopted` is the list; any
+`http`, `redis`, `dns` (UDP and TCP), `udp`, `gopher`, `tftp` (listener and transfer TIDs); client
+`tcp` (`capture::adopted` is the list; any
 other protocol's file stays empty and `server_status` says so). Two guards: an existing file that
 is not a pcap is never overwritten, and a `capture` read from an *action* (the model's
 `open_server`, a `.netget` file, a replayed session) may only name a file inside the capture

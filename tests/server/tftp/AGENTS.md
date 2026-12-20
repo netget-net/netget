@@ -9,11 +9,11 @@ model call is mocked; no test needs Ollama.
 | File | Tests | What it holds |
 |---|---|---|
 | `e2e_test.rs` | 5 | an RRQ answered with one `send_tftp_data` block (the pcap oracle reads the RRQ and the DATA), a WRQ, a file-not-found `ERROR 1`, a two-block download answered block by block (the second block short, so it ends the transfer), and a download aborted with `send_tftp_error` after block 1 |
-| `retransmit_test.rs` | 1 | the lockstep's failure cases (below) |
+| `retransmit_test.rs` | 2 | duplicate handling, both six-send retry limits, and the original final-ACK dally deadline |
 | `real_client_test.rs` | 2 | curl and `tftp(1)` (below) |
 | `llm_failure_test.rs` | 3 | a backend failure on the RRQ, on the ACK that asks for the next block, and on an upload's DATA block: each `ERROR 0` with a fixed category message |
 | `decision_tag_test.rs` | 2 | a backend failure and a handler refusal put the same opcode 5 on the wire and different `decision=` tokens in the log (below) |
-| `upload_bound_test.rs` | 1 | `max_upload_bytes` (1000), both sides: 512 + 488 bytes acknowledged to the last block, 512 + 489 answered `ERROR 3` at block 2 without a model call |
+| `upload_bound_test.rs` | 2 | exact and over-limit upload size, and 516-byte datagrams versus 517-byte refusals at both sockets |
 | `wire_bound_test.rs` | 1 | `MAX_FILE_BYTES` checked on the bytes that cross: a netascii file that doubles past it is refused, exactly the bound is served and one byte over is refused, in both modes; model-free |
 
 The raw-socket files build packets by hand (`build_rrq_packet()`, `build_ack_packet()`, …) on a
@@ -21,16 +21,18 @@ The raw-socket files build packets by hand (`build_rrq_packet()`, `build_ack_pac
 
 ## `real_client_test.rs` - two independent clients
 
-curl's libcurl TFTP (8 LLM calls: a `send_tftp_file` download of three blocks, a
+curl's libcurl TFTP (7 LLM calls: a `send_tftp_file` download of three blocks, a
 `send_tftp_data` download answered block by block, a refused RRQ curl reports as exit 68, and an
-upload of two blocks) and the system `tftp(1)` — BSD tftp on macOS, tftp-hpa on Linux — (6: a
+upload of two blocks) and the system `tftp(1)` (BSD on macOS, tftp-hpa on Linux, 5 calls for a
 `netascii` download, an `octet` download of exactly 1024 bytes ending in an empty block, and an
 upload). Both fail rather than skip when the client is absent. Downloads are compared byte for
 byte with what the model served; uploads are reassembled from the `data` the model was shown.
 curl sends RFC 2347 options, which the server ignores, and falls back to 512-byte blocks.
-`tftp(1)`'s transcript and exit status are not asserted, and the netascii download would pass
-whether or not the server encoded it; neither client's traffic is read by the pcap oracle,
-because the recording relay cannot follow a transfer to its TID port.
+Both successful exchanges are captured using the listener and TID socket taps and
+checked with the pcap oracle. The assertions check both directions, the switch from the request
+port to a separate TID, each DATA and ACK block, and the full contents, including exact netascii
+line endings and the empty final DATA block for an exact-multiple file. Curl's separate
+file-not-found check runs after capture stops.
 
 ## `retransmit_test.rs` - the lockstep's failure cases
 
@@ -40,6 +42,10 @@ ACK (no retransmission), an upload whose block 1 is sent twice (ACK 1 again, one
 and a `netascii` download whose blocks must carry CR LF. The dedupe and the encoding were each
 verified by removing them. A run takes several seconds: the retransmission timeout is 2s and
 the stale-ACK check waits out a quiet window.
+
+The deadline case resends final DATA during dally, reads the identical ACK, and starts a
+new transfer after the original dally expires. A second test observes six sends in each
+direction and then completes a fresh transfer from each peer's socket.
 
 ## `decision_tag_test.rs`
 
@@ -54,10 +60,9 @@ is the point. Each test asserts the packet *and* the log line. See `src/server/t
 
 ## Not covered
 
-No test exercises `MAX_SENDS` (giving up after six sends), an upload's resent ACK on silence,
-the dally after the last upload block, the `model_silent` / `fail_closed_bad_action` `ERROR 0`,
-a backend failure on the WRQ itself, or the TID bound to the configured host (undetectable on
-loopback). Option negotiation (OACK, `blksize`, `tsize`) is not implemented.
+Open evidence includes the `model_silent` / `fail_closed_bad_action` `ERROR 0`, backend
+failure on WRQ, and the TID bound to a dedicated non-loopback interface. The supported wire
+surface follows RFC 1350 transfer framing.
 
 ## Running Tests
 
