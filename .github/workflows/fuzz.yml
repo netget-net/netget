@@ -179,6 +179,7 @@ jobs:
           - mysql_session
           - mysql_stmt_execute
           - ftp_control
+          - tftp_request
           - smtp_session
           - telnet_lines
           - ntp_packet
