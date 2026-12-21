@@ -17,19 +17,16 @@
 //!
 //! The last two need `/dev/bpf*` (macOS/BSD) or `CAP_NET_RAW` (Linux) and are therefore
 //! `#[ignore]`d: cargo reports them as *ignored*, never as passed, so an unprivileged run cannot
-//! be mistaken for evidence that capture works. They have never been run; see the `notes` in
-//! `src/server/datalink/actions.rs`, which is why the protocol is `Experimental` and not `Beta`.
+//! be mistaken for evidence that capture works. Run the local capture lane on a host with
+//! access to its loopback capture handle.
 //!
 //! No Ollama is needed. The capture test answers `datalink_packet_captured` with a **static
-//! handler**, which `call_llm` executes in-process, and points the LLM client at an unroutable
-//! address so that reaching a model would itself be a failure.
+//! handler**, which `call_llm` executes in-process with model access disabled.
 //!
 //! ```bash
-//! ./cargo-isolated.sh test --no-default-features --features datalink \
+//! ./cargo-isolated.sh test --no-default-features --features libpcap \
 //!     --test server -- server::datalink --test-threads=100
-//! # privileged, on a machine where you have BPF access:
-//! sudo -E ./cargo-isolated.sh test --no-default-features --features datalink \
-//!     --test server -- server::datalink --ignored --test-threads=100
+//! NETGET_HARDWARE_FIXTURE=1 scripts/validate-hardware.sh capture
 //! ```
 
 #![cfg(all(unix, feature = "libpcap"))]
@@ -38,7 +35,7 @@ use netget::llm::ollama_client::OllamaClient;
 use netget::privilege::SystemCapabilities;
 use netget::scripting::{EventHandler, EventHandlerConfig, EventHandlerType, EventPattern};
 use netget::server::DataLinkServer;
-use netget::state::app_state::AppState;
+use netget::state::app_state::{answered_by, AccessLogOwner, AppState};
 use netget::state::server::ServerInstance;
 use netget::state::ServerId;
 use std::sync::Arc;
@@ -65,8 +62,7 @@ fn loopback() -> &'static str {
     }
 }
 
-/// Register a DataLink server whose capture events are answered by a static handler, so the
-/// whole path runs with no model. The LLM endpoint is unroutable on purpose.
+/// Register a DataLink server whose capture events are answered by a static handler.
 async fn harness() -> (
     OllamaClient,
     Arc<AppState>,
@@ -86,15 +82,11 @@ async fn harness() -> (
     state
         .set_event_handler_config(server_id, Some(config))
         .await;
+    let llm = OllamaClient::disabled();
+    state.set_llm_client(llm.clone()).await;
 
     let (status_tx, status_rx) = tokio::sync::mpsc::unbounded_channel();
-    (
-        OllamaClient::new("http://127.0.0.1:1"),
-        state,
-        status_tx,
-        status_rx,
-        server_id,
-    )
+    (llm, state, status_tx, status_rx, server_id)
 }
 
 /// Whether this process can open a layer-2 capture handle at all.
@@ -323,70 +315,58 @@ async fn datalink_invalid_bpf_filter_is_refused() {
 /// Loopback is captured as DLT_NULL on macOS/BSD (4-byte address-family header) and as Ethernet
 /// on Linux, so the assertion is deliberately about the *payload* bytes and not about framing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs layer-2 capture access (/dev/bpf* on macOS/BSD, CAP_NET_RAW on Linux). This is \
-            the only test that proves DataLink captures anything; until it is run, the protocol \
-            stays Experimental. Run under sudo with --ignored."]
+#[ignore = "needs layer-2 loopback capture access (/dev/bpf* on macOS/BSD, CAP_NET_RAW on Linux)"]
 async fn datalink_captures_a_real_loopback_frame() {
     require_capture("datalink_captures_a_real_loopback_frame");
 
-    // Distinctive enough that it cannot appear in unrelated loopback chatter.
     const MAGIC: &[u8] = b"NETGET-DATALINK-CAPTURE-PROBE-7f3a";
     let magic_hex = hex::encode(MAGIC);
-
-    let (llm, state, status_tx, mut status_rx, server_id) = harness().await;
+    let receiver = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let target = receiver.local_addr().unwrap();
+    let sender = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let filter = format!("udp and dst port {}", target.port());
+    let (llm, state, status_tx, _status_rx, server_id) = harness().await;
 
     DataLinkServer::spawn_with_llm(
         loopback().to_string(),
         llm,
-        state,
+        state.clone(),
         status_tx,
-        Some("udp".to_string()),
+        Some(filter),
         server_id,
     )
     .await
     .expect("capture must start on a host with BPF access");
 
-    // Give the blocking capture loop a moment to reach its first next_packet().
-    tokio::time::sleep(Duration::from_millis(500)).await;
-
-    // Put the probe on loopback. The destination need not be listening: the datagram is on the
-    // wire either way, which is all pcap cares about.
-    let sock = tokio::net::UdpSocket::bind("127.0.0.1:0")
-        .await
-        .expect("bind a loopback source socket");
-    for _ in 0..5 {
-        let _ = sock.send_to(MAGIC, "127.0.0.1:9").await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-
-    // The capture loop TRACEs every frame it received, and emits "packet processed" only after
-    // the event has been through call_llm (here: the static handler). Both are required - the
-    // first proves libpcap saw our bytes, the second proves they reached the LLM path.
-    let mut saw_frame = false;
-    let mut saw_processed = false;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-
-    while tokio::time::Instant::now() < deadline && !(saw_frame && saw_processed) {
-        match tokio::time::timeout_at(deadline, status_rx.recv()).await {
-            Ok(Some(line)) => {
-                if line.contains("Datalink data (hex)") && line.contains(&magic_hex) {
-                    saw_frame = true;
-                }
-                if saw_frame && line.contains("Datalink packet processed") {
-                    saw_processed = true;
-                }
+    assert_eq!(sender.send_to(MAGIC, target).await.unwrap(), MAGIC.len());
+    let owner = AccessLogOwner::Server(server_id.as_u32());
+    let entry = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(entry) = state
+                .list_access_logs_for(Some(owner), None)
+                .await
+                .into_iter()
+                .find(|entry| entry.event_type == "datalink_packet_captured")
+            {
+                return entry;
             }
-            Ok(None) => break,
-            Err(_) => break,
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    }
-
-    assert!(
-        saw_frame,
-        "libpcap never delivered the probe datagram: no captured frame contained {magic_hex}"
+    })
+    .await;
+    state.remove_server(server_id).await;
+    let entry = entry.expect("libpcap must deliver the filtered datagram to the event handler");
+    assert_eq!(entry.request["udp"]["dst_port"], target.port());
+    assert_eq!(
+        entry.request["udp"]["payload"],
+        std::str::from_utf8(MAGIC).unwrap()
     );
-    assert!(
-        saw_processed,
-        "the captured frame never reached the event/LLM path (no 'Datalink packet processed')"
+    assert!(entry.request["packet_hex"]
+        .as_str()
+        .is_some_and(|frame| frame.ends_with(&magic_hex)));
+    assert_eq!(entry.answered_by.as_deref(), Some(answered_by::RULE));
+    assert_eq!(
+        entry.response,
+        vec![serde_json::json!({"type": "ignore_packet"})]
     );
 }

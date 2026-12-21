@@ -40,7 +40,7 @@ reason — cargo then reports *ignored*, which nobody mistakes for a pass.
 | `datalink_startup_outcome_matches_capture_privilege` | none | `Ok` **iff** the pcap handle really opened. Unprivileged: `Err`, mentioning `failed to open pcap capture`, the interface, and `/dev/bpf*` or `CAP_NET_RAW` |
 | `datalink_event_payload_reports_the_frame_and_any_truncation` | none | `packet_event_data` against literal ARP bytes: a short frame whole; a long one cut, with `truncated`/`captured_length` set and `packet_length` still true; the exact boundary uncut; and every field it emits declared on `datalink_packet_captured`. The only part of a pcap protocol that *can* be asserted with no handle |
 | `datalink_invalid_bpf_filter_is_refused` | capture | an uncompilable BPF expression fails startup with `invalid BPF filter` |
-| `datalink_captures_a_real_loopback_frame` | capture | a UDP datagram sent on loopback appears byte-for-byte in the captured hex, **and** the frame reaches the event path |
+| `datalink_captures_a_real_loopback_frame` | capture | a filter on the fixture's assigned UDP port admits the loopback datagram. The access log records its exact decoded payload, frame bytes and static handler action together |
 
 The second test is the one with teeth on an unprivileged machine: it asserts *both* branches, so
 a regression to the old fire-and-forget `spawn_blocking` (which returned `Ok` before the pcap
@@ -58,9 +58,8 @@ four capture protocols by `tests/capture_startup_reports_failure_test.rs`.
 
 ## LLM call budget
 
-**Zero.** No test here calls a model. The capture test answers `datalink_packet_captured` with a
-static handler, which `call_llm` executes in-process, and points the `OllamaClient` at
-`http://127.0.0.1:1` — an unroutable address, so reaching a model would itself be a failure.
+**Zero.** The capture test answers `datalink_packet_captured` with a static handler and runs
+with the model backend disabled.
 
 ## Privileges
 
@@ -83,12 +82,11 @@ for something that verified nothing would be the exact defect this suite replace
 
 ```bash
 # unprivileged (everything that can run without root)
-./cargo-isolated.sh test --no-default-features --features datalink \
+./cargo-isolated.sh test --no-default-features --features libpcap \
     --test server -- server::datalink --test-threads=100
 
-# privileged
-sudo -E ./cargo-isolated.sh test --no-default-features --features datalink \
-    --test server -- server::datalink --ignored --test-threads=100
+# on a host with loopback capture permissions
+NETGET_HARDWARE_FIXTURE=1 scripts/validate-hardware.sh capture
 ```
 
 ## Coverage gaps

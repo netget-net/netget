@@ -61,16 +61,16 @@ this whole change exists to prevent.
 ## Running
 
 ```bash
-./cargo-isolated.sh test --no-default-features --features bluetooth-ble-beacon \
-    --test server bluetooth_ble_beacon -- --test-threads=100
+./cargo-isolated.sh test --no-default-features --features bluetooth \
+    --test server -- server::bluetooth_ble_beacon:: --test-threads=100
 ```
 
 On Linux hardware, add the ignored test:
 
 ```bash
-cargo test --no-default-features --features bluetooth-ble-beacon \
-    --test server bluetooth_ble_beacon -- --ignored --test-threads=100
-sudo btmon    # in another terminal: confirm the ADV_NONCONN_IND payload
+./cargo-isolated.sh test --no-default-features --features bluetooth \
+    --test server -- server::bluetooth_ble_beacon:: --ignored --test-threads=100
+NETGET_HARDWARE_FIXTURE=1 scripts/validate-hardware.sh bluez
 ```
 
 ## What still has no coverage

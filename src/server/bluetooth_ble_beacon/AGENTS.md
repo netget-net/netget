@@ -1,8 +1,8 @@
 # BLE Beacon (iBeacon / Eddystone)
 
 **Maturity: Experimental. Linux only.** The payload construction is verified byte-for-byte
-against the published layouts; the BlueZ transport has never been compiled or run on Linux.
-Read the "What is verified" section before trusting it.
+against the published layouts. Linux full release archives include the BlueZ transport,
+and over-the-air verification requires the hardware procedure below.
 
 ## What this protocol is, and what it is not
 
@@ -51,9 +51,8 @@ The dependency is target-gated in `Cargo.toml`:
 bluer = { version = "0.17", optional = true, features = ["bluetoothd"] }
 ```
 
-Enabling `bluetooth-ble-beacon` on macOS or Windows is therefore a no-op for the dependency; the
-feature still compiles, and the protocol still registers, so the model gets a real error rather
-than a missing protocol.
+The `bluetooth` feature selects `bluer` on Linux. On macOS the same feature registers the
+protocol and startup reports the platform refusal.
 
 ## Files
 
@@ -156,7 +155,7 @@ IMPROVEMENTS item 60). Claiming `Root` would refuse to start for users who can i
 adapter. In practice a Linux user needs D-Bus permission to talk to `org.bluez` — usually
 membership of a `bluetooth` group, or a polkit rule.
 
-## What is verified, and what is not
+## Verification
 
 **Verified** (on macOS/arm64, `tests/server/bluetooth_ble_beacon/payload_test.rs`, 24 test
 functions on a non-Linux host — 23 `#[test]` plus `non_linux_refuses_to_start`, which is a
@@ -176,22 +175,13 @@ Linux). Derive it rather than trusting it; this line said 22 and was never right
 - On non-Linux, `BeaconAdvertiser::open` and `Server::spawn` both return the platform error and
   leave no server handle behind.
 
-**Not verified. Nothing has ever been transmitted.**
+The v0.3.13 release built the Linux full archives with the `bluetooth` feature on both
+architectures. [Tagged release run](https://github.com/netget-net/netget/actions/runs/50200630256)
 
-- The `bluer` code in `advertise.rs` has not been compiled on Linux. It was written against the
-  `bluer` 0.17.4 sources (`src/adv.rs`, `src/adapter.rs`, `src/session.rs`) rather than from
-  memory, and `uuid` resolves to a single version tree-wide so `bluer::adv::Advertisement`'s
-  `Uuid` is ours — but a cross-check was not possible here (the host toolchain has no Linux
-  `std`, and `libdbus-sys` would need a Linux sysroot regardless).
-- No BLE scanner has confirmed a frame on air, so nothing proves BlueZ composes the AD the way
-  the layouts in `payload.rs` describe. In particular BlueZ, not this code, decides the flags
-  octet and whether `Type::Broadcast` includes one at all.
-- `Session`/`Adapter`/`AdvertisementHandle` are assumed `Send + Sync + 'static` so that
-  `Arc<BeaconServer>` satisfies `register_server_handle`. That will be checked by the first
-  Linux compile.
-
-Treat the first run on Linux as bring-up. `tests/server/bluetooth_ble_beacon/e2e_test.rs` has an
-`#[ignore]`d Linux test to start from.
+A scanner still needs to confirm advertisement contents and withdrawal on a Linux host.
+BlueZ chooses the flags octet for `Type::Broadcast`. The
+[hardware guide](../../../docs/guides/HARDWARE_VALIDATION.md#bluez-advertising) describes
+the radio fixture procedure.
 
 ## Failure behaviour
 

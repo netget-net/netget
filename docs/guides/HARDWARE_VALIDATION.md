@@ -27,7 +27,7 @@ to emit a test-only UUID, major and minor. The process ends the advertisement af
 ```sh
 netget --server 'Bluetooth LE Beacon' --server-params '{"adapter":"hci0"}' \
   --server-handlers '[{"event_pattern":"beacon_started","handler":{"type":"static","actions":[{"type":"start_ibeacon","uuid":"0d7943b4-c6cb-41db-9ad9-90da154e475d","major":32,"minor":1,"measured_power":-59}]}}]' \
-  --ollama-url http://127.0.0.1:1 --run-for 30
+  --no-model --run-for 30
 ```
 
 With scanning active on the second radio, match the full UUID, major `32`, minor `1`, and
@@ -63,7 +63,6 @@ has the necessary permission.
 NETGET_HARDWARE_FIXTURE=1 scripts/validate-hardware.sh capture
 ```
 
-The Ethernet server opens libpcap on `lo` or `lo0`. A UDP packet sent to `127.0.0.1` must
-reach its static event handler with the exact test payload. This lane covers passive loopback
-capture. IS-IS, WireGuard, separate interfaces and traffic on other hosts need their own
-evidence.
+The Ethernet server opens libpcap on `lo` or `lo0` with a filter on the fixture's assigned
+UDP port. The access log must show the exact test payload from `127.0.0.1` and the static
+handler's action for that frame. This lane covers passive loopback capture.

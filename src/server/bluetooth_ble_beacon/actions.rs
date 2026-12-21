@@ -443,12 +443,10 @@ impl Protocol for BluetoothBleBeaconProtocol {
                 "VERIFIED: the iBeacon, Eddystone-UID and Eddystone-URL octets, including the \
                  Eddystone URL scheme/suffix compression tables, the 17-octet encoded-URL limit \
                  and the 31-octet advertising budget, are asserted byte-for-byte against the \
-                 Apple and google/eddystone layouts; that macOS/Windows refuse to start with an \
-                 explicit reason rather than reporting Running. NOT VERIFIED: nothing has ever \
-                 been transmitted. The BlueZ path was written against bluer 0.17 and the \
-                 LEAdvertisement1/LEAdvertisingManager1 D-Bus API but has not been compiled or \
-                 run on Linux, and no scanner has confirmed a frame on air. Treat first use on \
-                 Linux as bring-up. Experimental, not Beta, for exactly that reason.",
+                 Apple and google/eddystone layouts. Tests assert the non-Linux startup refusal. \
+                 Linux full release archives compile the BlueZ transport on both architectures. \
+                 Confirming the advertising payload and withdrawal requires a Linux adapter \
+                 and an independent scanner. Maturity is Experimental.",
             )
             .history(crate::protocol::metadata::HistoryMode::Off)
             .batching(crate::protocol::metadata::BatchingMode::Unsupported)
