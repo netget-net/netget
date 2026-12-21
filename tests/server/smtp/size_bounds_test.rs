@@ -1,10 +1,10 @@
-//! SMTP's line and message limits, through the normal listener with static answers.
+//! SMTP's line and message limits and final DATA replies, through the listener with static answers.
 
 use crate::helpers::E2EResult;
 use netget::cli::management::ServerForm;
 use netget::server::smtp::{
-    MAX_EVENT_BODY_BYTES, MAX_EVENT_HEADERS, MAX_LINE_BYTES, MAX_MESSAGE_BYTES,
-    MESSAGE_TOO_BIG_REPLY,
+    smtp_message_event_data, MAX_EVENT_BODY_BYTES, MAX_EVENT_HEADERS, MAX_LINE_BYTES,
+    MAX_MESSAGE_BYTES, MESSAGE_TOO_BIG_REPLY,
 };
 use netget::state::{app_state::AppState, AccessLogOwner, ServerId};
 use serde_json::{json, Value};
@@ -24,10 +24,11 @@ fn answer(event_match: Value, action: Value) -> Value {
     })
 }
 
-async fn start() -> E2EResult<(AppState, ServerId, SocketAddr)> {
+async fn start(message_actions: Option<Vec<Value>>) -> E2EResult<(AppState, ServerId, SocketAddr)> {
     let state = AppState::new_with_options(false, "http://127.0.0.1:1".into());
     let (status, _rx) = mpsc::unbounded_channel();
     let ok = json!({"type": "send_smtp_ok", "message": "2.0.0 Accepted"});
+    let message_actions = message_actions.unwrap_or_else(|| vec![ok.clone()]);
     let server = ServerForm {
         protocol: "smtp".into(),
         host: Some("127.0.0.1".into()),
@@ -40,8 +41,12 @@ async fn start() -> E2EResult<(AppState, ServerId, SocketAddr)> {
             ),
             answer(json!({"verb": "MAIL"}), ok.clone()),
             answer(json!({"verb": "RCPT"}), ok.clone()),
-            answer(json!({"verb": "NOOP"}), ok.clone()),
-            answer(json!({"command": "."}), ok),
+            answer(json!({"verb": "NOOP"}), ok),
+            json!({
+                "event_pattern": "smtp_command",
+                "match": {"command": "."},
+                "handler": {"type": "static", "actions": message_actions},
+            }),
             answer(
                 json!({"verb": "DATA"}),
                 json!({"type": "send_smtp_start_data"}),
@@ -70,9 +75,19 @@ async fn exchange(peer: &mut BufReader<TcpStream>, bytes: &[u8]) -> E2EResult<St
     read_reply(peer).await
 }
 
+async fn enter_data(peer: &mut BufReader<TcpStream>) -> E2EResult<()> {
+    let mail = format!("MAIL FROM:<sender@example.org> SIZE={MAX_MESSAGE_BYTES}\r\n");
+    assert!(exchange(peer, mail.as_bytes()).await?.starts_with("250 "));
+    assert!(exchange(peer, b"RCPT TO:<receiver@example.org>\r\n")
+        .await?
+        .starts_with("250 "));
+    assert!(exchange(peer, b"DATA\r\n").await?.starts_with("354 "));
+    Ok(())
+}
+
 #[tokio::test]
 async fn smtp_command_line_boundary_includes_the_crlf() -> E2EResult<()> {
-    let (state, server, address) = start().await?;
+    let (state, server, address) = start(None).await?;
     let mut peer = BufReader::new(TcpStream::connect(address).await?);
     assert!(read_reply(&mut peer).await?.starts_with("220 "));
     let noop = |size| {
@@ -119,9 +134,20 @@ fn message_of_size(size: usize) -> Vec<u8> {
 
 #[tokio::test]
 async fn smtp_message_boundary_preserves_session_and_caps_the_event() -> E2EResult<()> {
-    let (state, server, address) = start().await?;
+    let (state, server, address) = start(None).await?;
     let mut peer = BufReader::new(TcpStream::connect(address).await?);
     assert!(read_reply(&mut peer).await?.starts_with("220 "));
+    assert!(exchange(&mut peer, b"HELO fixture.example.org\r\n")
+        .await?
+        .starts_with("250 "));
+    let over_size = format!(
+        "MAIL FROM:<sender@example.org> SIZE={}\r\n",
+        MAX_MESSAGE_BYTES + 1
+    );
+    assert_eq!(
+        exchange(&mut peer, over_size.as_bytes()).await?,
+        std::str::from_utf8(MESSAGE_TOO_BIG_REPLY)?
+    );
     for (size, expected) in [
         (MAX_MESSAGE_BYTES, "250 2.0.0 Accepted\r\n"),
         (
@@ -129,13 +155,7 @@ async fn smtp_message_boundary_preserves_session_and_caps_the_event() -> E2EResu
             std::str::from_utf8(MESSAGE_TOO_BIG_REPLY)?,
         ),
     ] {
-        assert!(exchange(&mut peer, b"MAIL FROM:<sender@example.org>\r\n")
-            .await?
-            .starts_with("250 "));
-        assert!(exchange(&mut peer, b"RCPT TO:<receiver@example.org>\r\n")
-            .await?
-            .starts_with("250 "));
-        assert!(exchange(&mut peer, b"DATA\r\n").await?.starts_with("354 "));
+        enter_data(&mut peer).await?;
         assert_eq!(exchange(&mut peer, &message_of_size(size)).await?, expected);
     }
     assert_eq!(
@@ -156,6 +176,9 @@ async fn smtp_message_boundary_preserves_session_and_caps_the_event() -> E2EResu
         "the oversized message reached the handler"
     );
     assert_eq!(event["message_bytes"], MAX_MESSAGE_BYTES);
+    assert!(rows
+        .iter()
+        .all(|entry| entry.request["command"] != over_size.trim_end()));
     let headers = event["headers"].as_object().expect("message headers");
     assert_eq!(headers.len(), MAX_EVENT_HEADERS);
     let last = MAX_EVENT_HEADERS - 1;
@@ -169,5 +192,70 @@ async fn smtp_message_boundary_preserves_session_and_caps_the_event() -> E2EResu
     );
     assert_eq!(event["body_truncated"], true);
     state.remove_server(server).await;
+    Ok(())
+}
+
+#[test]
+fn smtp_event_projection_preserves_the_exact_header_and_body_bounds() {
+    const HEADER_VALUE_BYTES: usize = 1000;
+    let first_line = "a".repeat(500);
+    let line = format!("{}\n", "b".repeat(998));
+    for extra in [0, 1] {
+        let continuation = "c".repeat(HEADER_VALUE_BYTES - 501 + extra);
+        let mut message = format!("X-Folded: {first_line}\n {continuation}\n");
+        for index in 1..MAX_EVENT_HEADERS + extra {
+            writeln!(message, "X-Fixture-{index}: value-{index}").unwrap();
+        }
+        let body_bytes = MAX_EVENT_BODY_BYTES + extra;
+        let body = format!(
+            "{}{}\n",
+            line.repeat((body_bytes - 1) / line.len()),
+            "b".repeat((body_bytes - 1) % line.len())
+        );
+        write!(message, "\n{body}").unwrap();
+        let event = smtp_message_event_data(message.replace('\n', "\r\n").as_bytes());
+
+        let headers = event["headers"].as_object().unwrap();
+        assert_eq!(headers.len(), MAX_EVENT_HEADERS);
+        assert!(headers.contains_key(&format!("x-fixture-{}", MAX_EVENT_HEADERS - 1)));
+        assert!(!headers.contains_key(&format!("x-fixture-{MAX_EVENT_HEADERS}")));
+        let header_value = format!("{first_line} {continuation}");
+        assert_eq!(
+            event["headers"]["x-folded"],
+            header_value[..HEADER_VALUE_BYTES]
+        );
+        assert_eq!(event["body"], body[..MAX_EVENT_BODY_BYTES]);
+        assert_eq!(
+            event["body_truncated"].as_bool(),
+            (extra > 0).then_some(true)
+        );
+    }
+}
+
+#[tokio::test]
+async fn smtp_completed_data_requires_a_reply_and_returns_to_command_mode() -> E2EResult<()> {
+    let message = b"Subject: SMTP fixture\r\n\r\nHello from the SMTP fixture.\r\n.\r\n";
+    for (actions, expected) in [
+        (None, "250 2.0.0 Accepted\r\n"),
+        (
+            Some(vec![]),
+            "451 4.3.0 Temporary local error, try again later\r\n",
+        ),
+        (
+            Some(vec![json!({"type": "wait_for_more"})]),
+            "451 4.3.0 Temporary local error, try again later\r\n",
+        ),
+    ] {
+        let (state, server, address) = start(actions.clone()).await?;
+        let mut peer = BufReader::new(TcpStream::connect(address).await?);
+        assert!(read_reply(&mut peer).await?.starts_with("220 "));
+        enter_data(&mut peer).await?;
+        assert_eq!(exchange(&mut peer, message).await?, expected, "{actions:?}");
+        assert_eq!(
+            exchange(&mut peer, b"NOOP\r\n").await?,
+            "250 2.0.0 Accepted\r\n"
+        );
+        state.remove_server(server).await;
+    }
     Ok(())
 }

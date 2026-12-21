@@ -62,12 +62,9 @@ and a sending MTA that gets one requeues the message instead of bouncing it:
 | line over `MAX_LINE_BYTES` | `500 5.5.2` | session closes |
 | idle past `READ_TIMEOUT` | `421 4.4.2` | session closes |
 
-**An empty answer is a failure, not silence.** The `Ok` arm used to iterate zero results and
-loop straight back to the read, leaving the peer blocked until its own timeout — the same
-defect the 451 exists to remove, reached through the success path instead of the error path.
-SMTP is not one of the deliberately-silent protocols: every command owes a reply, and
-`wait_for_more` is already the way for the model to decline one. So an empty answer gets the 451 and `wait_for_more` does not, and the log records
-`decision=model_silent` so the two are distinguishable afterwards.
+An empty answer gets `451` and logs `decision=model_silent`. A command handler can explicitly
+stay quiet with `wait_for_more`. A completed DATA message requires a final reply, so both
+an empty answer and `wait_for_more` get `451`. The next command runs in command mode.
 
 **A refused greeting is honoured.** `close_connection` is advertised on `smtp_command`, and
 the greeting *is* an `smtp_command` event, so refusing the connection is an answer the model is
@@ -156,10 +153,10 @@ concatenated replies could not be told apart). `SmtpSession::answer_batch` write
 only when it holds exactly one reply per command and a 354 only for `DATA`; otherwise every
 pipelined command gets `451 4.3.0` (`decision=fail_closed_batch_mismatch`), which keeps the
 client in step and accepts nothing. If model admission is overloaded, the batch instead gets
-one `451 4.3.2` reply per command and the session stays open. The EHLO reply does not advertise
-`PIPELINING`, so batching applies to clients that pipeline anyway. `tests/server/smtp/batching_test.rs` holds
-the control (off: one call per command), the claim (on: one call, same replies, same order)
-and the short-answer and overload checks.
+one `451 4.3.2` reply per command and the session stays open. A model call consumes at most
+`MAX_BATCH_EVENTS` queued commands, currently 32. The EHLO reply advertises `SIZE` and
+`8BITMIME`. `tests/server/smtp/batching_test.rs` checks reply ordering, short answers,
+overloaded batches and the call counts for 32 and 33 queued commands.
 
 **Inside `DATA`** a line is message text whatever it looks like: `EHLO` in a body is not
 answered by NetGet and reaches the model only inside the message. The state flips on when a
@@ -345,6 +342,15 @@ sessions through recording relays. Smtplib also delivers over implicit TLS while
 the server's certificate and loopback address using a fixture CA. A connection with no trusted
 CA fails certificate verification. The oracle dissects SMTP application records from the
 verified test session. The SMTPS handshake deadline has separate wire coverage.
+
+| Stable evidence | Status |
+| --- | --- |
+| Independent clients | Smtplib and curl complete real SMTP transactions. Smtplib also verifies the server's certificate and delivers over SMTPS. The implemented command surface and which peer drives it are listed in `tests/server/smtp/real_client_test.rs`. |
+| Capture oracle | Wireshark dissects both plaintext success paths and the verified SMTPS success path. |
+| Decoder harness | `smtp_session` builds. The previous local run executed two fixed benign transcripts. A current clean corpus run is still needed. |
+| Bounds and failures | The suite exercises command line, message, event header and body limits, connection cap, idle and handshake deadlines, and batch size. See `tests/server/smtp/AGENTS.md` for the exact controls and which guard changes have been run. |
+| Source and test documentation | Both `AGENTS.md` files were checked against the implemented paths, test assertions and capture method. |
+| Required peer tests | Every SMTP test is enabled. Required independent clients and the capture dissector cause test failures when absent. |
 
 ## References
 
