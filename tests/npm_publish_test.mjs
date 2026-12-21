@@ -7,6 +7,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const publisher = fileURLToPath(new URL('../scripts/npm/release-packages.mjs', import.meta.url));
+const preparer = fileURLToPath(new URL('../scripts/npm/prepare-packages.mjs', import.meta.url));
+const template = fileURLToPath(new URL('../npm/netget/', import.meta.url));
 const scratch = fileURLToPath(new URL('../tmp/', import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(new URL('../npm/netget/package.json', import.meta.url), 'utf8'));
 const launcher = manifest.name;
@@ -52,10 +54,15 @@ if (command === 'view') {
 }
 `;
 
-function fixture(t, initial = {}) {
+function scratchDirectory(t, prefix) {
   fs.mkdirSync(scratch, { recursive: true });
-  const root = fs.mkdtempSync(path.join(scratch, 'npm-publish-test-'));
+  const root = fs.mkdtempSync(path.join(scratch, prefix));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function fixture(t, initial = {}) {
+  const root = scratchDirectory(t, 'npm-publish-test-');
   const bin = path.join(root, 'bin');
   const stateFile = path.join(root, 'state.json');
   fs.mkdirSync(bin);
@@ -84,6 +91,64 @@ function fixture(t, initial = {}) {
 }
 
 const expected = names.map(name => `${name}@${version}`);
+
+test('offline npm pack archives the generated launcher and every platform payload', t => {
+  const root = scratchDirectory(t, 'npm-pack-test-');
+  const localPreparer = path.join(root, 'scripts', 'npm', 'prepare-packages.mjs');
+  fs.mkdirSync(path.dirname(localPreparer), { recursive: true });
+  fs.copyFileSync(preparer, localPreparer);
+  fs.cpSync(template, path.join(root, 'npm', 'netget'), { recursive: true });
+
+  const binaries = path.join(root, 'binaries');
+  const tarballs = path.join(root, 'tarballs');
+  const payloads = new Map();
+  for (const name of names.slice(0, -1)) {
+    const platform = name.slice('@smotana/netget-'.length);
+    const binary = platform.startsWith('win32') ? 'netget.exe' : 'netget';
+    const directory = path.join(binaries, platform);
+    const contents = Buffer.from(`binary fixture for ${platform}\n`);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, binary), contents);
+    payloads.set(name, { binary, contents });
+  }
+
+  function run(command, args, options = {}) {
+    const result = spawnSync(command, args, options);
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr?.toString());
+    return result.stdout;
+  }
+
+  run(process.execPath, [localPreparer, version, '--binaries', binaries]);
+  run(process.execPath, [publisher, 'pack', version, path.join(root, 'dist', 'npm'), tarballs], {
+    env: {
+      ...process.env,
+      NODE_AUTH_TOKEN: '',
+      npm_config_offline: 'true',
+      npm_config_cache: path.join(root, 'npm-cache'),
+      npm_config_userconfig: path.join(root, 'user.npmrc'),
+      npm_config_globalconfig: path.join(root, 'global.npmrc'),
+    },
+  });
+  assert.equal(fs.readdirSync(tarballs).length, names.length);
+
+  for (const name of names) {
+    const archive = path.join(tarballs, `${name.slice(1).replace('/', '-')}-${version}.tgz`);
+    const extract = file => run('tar', ['-xOzf', archive, `package/${file}`]);
+    const pkg = JSON.parse(extract('package.json'));
+    assert.equal(pkg.name, name);
+    assert.equal(pkg.version, version);
+    if (name === launcher) {
+      assert.deepEqual(pkg.optionalDependencies, Object.fromEntries([...payloads.keys()].map(
+        dependency => [dependency, version],
+      )));
+      assert.deepEqual(extract(pkg.bin.netget), fs.readFileSync(path.join(template, manifest.bin.netget)));
+    } else {
+      const { binary, contents } = payloads.get(name);
+      assert.deepEqual(extract(`bin/${binary}`), contents);
+    }
+  }
+});
 
 test('first publication uses every archived tarball with the launcher last', t => {
   const registry = fixture(t);
