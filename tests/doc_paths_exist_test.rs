@@ -97,21 +97,6 @@ const FOREIGN_PATHS: &[(&str, &str, &str)] = &[
         "the netget-net/opensrv fork's own patch notes, which NetGet builds from crates.io",
     ),
     (
-        "src/server/bluetooth_ble_beacon/AGENTS.md",
-        "src/adv.rs",
-        "bluer 0.17.4's own sources, cited for how it builds an advertisement",
-    ),
-    (
-        "src/server/bluetooth_ble_beacon/AGENTS.md",
-        "src/adapter.rs",
-        "bluer 0.17.4's own sources",
-    ),
-    (
-        "src/server/bluetooth_ble_beacon/AGENTS.md",
-        "src/session.rs",
-        "bluer 0.17.4's own sources",
-    ),
-    (
         "src/server/can/AGENTS.md",
         "src/socket.rs",
         "socketcan 3.6's own sources, which this server was written against",
