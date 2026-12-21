@@ -66,3 +66,7 @@ NETGET_HARDWARE_FIXTURE=1 scripts/validate-hardware.sh capture
 The Ethernet server opens libpcap on `lo` or `lo0` with a filter on the fixture's assigned
 UDP port. The access log must show the exact test payload from `127.0.0.1` and the static
 handler's action for that frame. This lane covers passive loopback capture.
+
+On 21 December 2026, the macOS 27 arm64 host opened `lo0` with BPF access through the
+`access_bpf` group. The filtered loopback test verified the live packet and its recorded
+rule action. The separate invalid-BPF test verified startup refusal.
