@@ -37,14 +37,17 @@ where it completes a useful workflow and can inherit those same checks.
 
 ## Evidence still required
 
-- SMTP and TFTP remain Beta. SMTP needs control runs proving that each declared bound is
-  load-bearing. TFTP needs additional failure-path and bound controls, including silent or
-  unusable model answers during transfers. See the
+- SMTP and TFTP remain Beta. SMTP tests cover the pipeline admission cap, exact declared and
+  received message sizes, event projection limits, and the final reply after a complete message.
+  TFTP validates handler-selected DATA and ACK block numbers and tests silent, unusable, and
+  unavailable handler responses. Independent control runs for every declared bound are still
+  required for Stable. See the
   [SMTP test coverage](../../tests/server/smtp/AGENTS.md) and
   [TFTP test coverage](../../tests/server/tftp/AGENTS.md).
-- Run BlueZ advertising and USB transfers with their dedicated hardware. Record the capture
-  environment separately from the protocol's simulated packet evidence.
-- Exercise the Docker and npm workflows on an authorized tagged release.
+- BlueZ advertising and USB bulk OUT need their dedicated fixtures. The libpcap lane filters
+  one loopback destination port and checks the exact captured payload and handler action together.
+- The offline release checks inspect all seven npm tarballs and test resume behavior.
+  The v0.3.14 tag exercises the hosted archive-based Docker and npm paths.
 
 ## Review and evidence
 
