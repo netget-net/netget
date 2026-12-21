@@ -9496,7 +9496,7 @@ dependencies = [
 
 [[package]]
 name = "netget-tool"
-version = "0.3.13"
+version = "0.3.14"
 dependencies = [
  "aes 0.8.4",
  "anyhow",
