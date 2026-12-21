@@ -430,6 +430,10 @@ impl TftpServer {
         server_id: crate::state::ServerId,
         max_upload: usize,
     ) -> Result<SocketAddr> {
+        anyhow::ensure!(
+            max_upload <= MAX_UPLOAD_BYTES,
+            "max_upload_bytes must be at most {MAX_UPLOAD_BYTES} for a 16-bit TFTP transfer"
+        );
         // Main listening socket (port 69)
         let main_socket = Arc::new(UdpSocket::bind(listen_addr).await?);
         let local_addr = main_socket.local_addr()?;
@@ -747,9 +751,10 @@ impl TftpServer {
                 for message in &execution_result.messages {
                     log.info(message);
                 }
-                let decision = Self::classify_outcome(&execution_result);
+                let answer = Self::read_answer(&execution_result, &log, 1);
+                let decision = Self::classify_read_outcome(&execution_result, &answer);
                 Self::log_decision(&log, decision, "RRQ", peer_addr, &execution_result);
-                Self::read_answer(execution_result, &log)
+                answer
             }
             Err(e) => {
                 ctx.fail_on_llm_error("read request", &e).await;
@@ -834,7 +839,10 @@ impl TftpServer {
             .await
             {
                 Ok(execution_result) => {
-                    let decision = Self::classify_outcome(&execution_result);
+                    // A full DATA block 65535 is refused before it is sent, so the
+                    // next block number always fits.
+                    let answer = Self::read_answer(&execution_result, &log, block_num + 1);
+                    let decision = Self::classify_read_outcome(&execution_result, &answer);
                     Self::log_decision(
                         &log,
                         decision,
@@ -842,7 +850,7 @@ impl TftpServer {
                         peer_addr,
                         &execution_result,
                     );
-                    match Self::read_answer(execution_result, &log) {
+                    match answer {
                         ReadAnswer::Packet(packet) => packet,
                         // A whole file is the answer to an RRQ, not to an ACK mid-transfer.
                         ReadAnswer::File(_) | ReadAnswer::Nothing => {
@@ -865,30 +873,28 @@ impl TftpServer {
     ///
     /// Only one: a second DATA packet in the same answer would be a block the client has not
     /// asked for yet, and the read path waits for one ACK per packet.
-    fn read_answer(result: crate::llm::ExecutionResult, log: &Log<'_>) -> ReadAnswer {
+    fn read_answer(
+        result: &crate::llm::ExecutionResult,
+        log: &Log<'_>,
+        expected_block: u16,
+    ) -> ReadAnswer {
         use crate::llm::actions::protocol_trait::ActionResult;
         let mut answer = ReadAnswer::Nothing;
         let mut extra = 0usize;
-        for protocol_result in result.protocol_results {
+        for protocol_result in &result.protocol_results {
             let candidate = match protocol_result {
-                ActionResult::Custom { name, data } if name == FILE_RESULT => {
+                ActionResult::Custom { name, data }
+                    if name == FILE_RESULT && expected_block == 1 =>
+                {
                     match data.get("hex").and_then(|h| h.as_str()).map(hex::decode) {
                         Some(Ok(bytes)) => ReadAnswer::File(bytes),
                         _ => continue,
                     }
                 }
                 ActionResult::Output(packet)
-                    if matches!(Self::packet_opcode(&packet), Some(OP_DATA | OP_ERROR)) =>
+                    if Self::valid_reply(packet, OP_DATA, expected_block) =>
                 {
-                    ReadAnswer::Packet(packet)
-                }
-                ActionResult::Output(packet) => {
-                    log.warn(format!(
-                        "TFTP handler answered a read with opcode {:?}, which is neither DATA \
-                         nor ERROR; not sent",
-                        Self::packet_opcode(&packet)
-                    ));
-                    continue;
+                    ReadAnswer::Packet(packet.clone())
                 }
                 _ => continue,
             };
@@ -905,6 +911,17 @@ impl TftpServer {
             ));
         }
         answer
+    }
+
+    fn classify_read_outcome(
+        result: &crate::llm::ExecutionResult,
+        answer: &ReadAnswer,
+    ) -> &'static str {
+        match answer {
+            ReadAnswer::File(_) => "model_answer",
+            ReadAnswer::Packet(packet) => Self::classify_outcome(result, Some(packet)),
+            ReadAnswer::Nothing => Self::classify_outcome(result, None),
+        }
     }
 
     /// Handle WRQ (Write Request)
@@ -1017,9 +1034,10 @@ impl TftpServer {
                 for message in &execution_result.messages {
                     log.info(message);
                 }
-                let decision = Self::classify_outcome(&execution_result);
+                let packet = Self::write_answer(&execution_result, 0);
+                let decision = Self::classify_outcome(&execution_result, packet.as_deref());
                 Self::log_decision(&log, decision, "WRQ", peer_addr, &execution_result);
-                Self::write_answer(execution_result)
+                packet
             }
             Err(e) => {
                 ctx.fail_on_llm_error("write request", &e).await;
@@ -1042,12 +1060,12 @@ impl TftpServer {
     }
 
     /// The one ACK or ERROR an answer to a write step sends; the first of them.
-    fn write_answer(result: crate::llm::ExecutionResult) -> Option<Vec<u8>> {
-        result.protocol_results.into_iter().find_map(|r| match r {
+    fn write_answer(result: &crate::llm::ExecutionResult, expected_block: u16) -> Option<Vec<u8>> {
+        result.protocol_results.iter().find_map(|r| match r {
             crate::llm::actions::protocol_trait::ActionResult::Output(packet)
-                if matches!(Self::packet_opcode(&packet), Some(OP_ACK | OP_ERROR)) =>
+                if Self::valid_reply(packet, OP_ACK, expected_block) =>
             {
-                Some(packet)
+                Some(packet.clone())
             }
             _ => None,
         })
@@ -1191,7 +1209,8 @@ impl TftpServer {
             .await
             {
                 Ok(execution_result) => {
-                    let decision = Self::classify_outcome(&execution_result);
+                    let answer = Self::write_answer(&execution_result, block_num);
+                    let decision = Self::classify_outcome(&execution_result, answer.as_deref());
                     Self::log_decision(
                         &log,
                         decision,
@@ -1199,7 +1218,7 @@ impl TftpServer {
                         ctx.peer_addr,
                         &execution_result,
                     );
-                    let Some(answer) = Self::write_answer(execution_result) else {
+                    let Some(answer) = answer else {
                         ctx.end_unanswered("DATA block").await;
                         return;
                     };
@@ -1235,38 +1254,33 @@ impl TftpServer {
         ctx.teardown().await;
     }
 
-    /// What the handler produced for one TFTP event, as a stable `decision=` token.
-    ///
-    /// Must be computed **before** `protocol_results` is consumed, because every call site
-    /// moves them into a `for` loop.
-    ///
-    /// TFTP is not one of the deliberately-silent protocols: it has a real ERROR frame
-    /// (opcode 5), so a model that refuses says so on the wire and a model that says nothing
-    /// reaches the client as **no packet at all**. Those two used to leave the same trace in
-    /// the log, and the second one additionally leaves the transfer registered until the
-    /// client's own retransmit timeout expires.
-    fn classify_outcome(result: &crate::llm::ExecutionResult) -> &'static str {
-        let outputs: Vec<Vec<u8>> = result
-            .protocol_results
-            .iter()
-            .flat_map(|r| r.get_all_output())
-            .collect();
+    /// A reply carries the block this transfer step expects, or ends the transfer with ERROR.
+    fn valid_reply(packet: &[u8], opcode: u16, block: u16) -> bool {
+        match Self::packet_opcode(packet) {
+            Some(OP_ERROR) => true,
+            Some(actual) if actual == opcode => packet[2..4] == block.to_be_bytes(),
+            _ => false,
+        }
+    }
 
-        let file = result.protocol_results.iter().any(|r| {
-            matches!(r, crate::llm::actions::protocol_trait::ActionResult::Custom { name, .. }
-                if name == FILE_RESULT)
-        });
-        if outputs
-            .iter()
-            .any(|p| Self::packet_opcode(p) == Some(OP_ERROR))
-        {
-            "model_reject"
-        } else if file || !outputs.is_empty() {
-            "model_answer"
-        } else if !result.failures.is_empty() {
-            "fail_closed_bad_action"
-        } else {
-            "model_silent"
+    /// Label the reply that the server can send for this transfer step.
+    fn classify_outcome(
+        result: &crate::llm::ExecutionResult,
+        packet: Option<&[u8]>,
+    ) -> &'static str {
+        use crate::llm::actions::protocol_trait::ActionResult;
+        match packet.and_then(Self::packet_opcode) {
+            Some(OP_ERROR) => "model_reject",
+            Some(_) => "model_answer",
+            None if !result.failures.is_empty()
+                || result.protocol_results.iter().any(|r| {
+                    matches!(r, ActionResult::Output(_))
+                        || matches!(r, ActionResult::Custom { name, .. } if name == FILE_RESULT)
+                }) =>
+            {
+                "fail_closed_bad_action"
+            }
+            None => "model_silent",
         }
     }
 
@@ -1298,6 +1312,11 @@ impl TftpServer {
                     .map(|f| format!("{}: {}", f.action, f.error))
                     .collect::<Vec<_>>()
                     .join("; ");
+                let detail = if detail.is_empty() {
+                    "the response packet is invalid for this transfer step"
+                } else {
+                    &detail
+                };
                 log.error(format!(
                     "TFTP {} from {} decision=fail_closed_bad_action ({}); the client is sent \
                      ERROR 0 and the transfer ends",

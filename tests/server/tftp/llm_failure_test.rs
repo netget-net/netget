@@ -18,8 +18,15 @@
 //! parses.
 
 use crate::server::helpers::{start_netget_server, E2EResult, NetGetConfig};
+use netget::cli::management::ServerForm;
+use netget::llm::{OllamaClient, RateLimiterConfig};
+use netget::server::tftp::{BLOCK_SIZE, MAX_PACKET_BYTES};
+use netget::state::AppState;
+use serde_json::json;
+use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::net::UdpSocket;
+use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 /// How long to wait for the server's reply. The LLM path includes the mock's 500 and any
@@ -115,8 +122,6 @@ async fn test_tftp_read_request_errors_when_llm_fails() -> E2EResult<()> {
     });
 
     let server = start_netget_server(config).await?;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-
     let client = UdpSocket::bind("127.0.0.1:0").await?;
     client
         .send_to(
@@ -186,8 +191,6 @@ async fn test_tftp_read_transfer_errors_when_llm_fails_mid_stream() -> E2EResult
     });
 
     let server = start_netget_server(config).await?;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-
     let client = UdpSocket::bind("127.0.0.1:0").await?;
     client
         .send_to(
@@ -258,8 +261,6 @@ async fn test_tftp_write_data_block_errors_when_llm_fails() -> E2EResult<()> {
     });
 
     let server = start_netget_server(config).await?;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-
     let client = UdpSocket::bind("127.0.0.1:0").await?;
     client
         .send_to(
@@ -304,5 +305,297 @@ async fn test_tftp_write_data_block_errors_when_llm_fails() -> E2EResult<()> {
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;
     server.stop().await?;
+    Ok(())
+}
+
+async fn next_packet(peer: &UdpSocket) -> E2EResult<(Vec<u8>, SocketAddr)> {
+    let mut bytes = [0; MAX_PACKET_BYTES];
+    let (length, from) = timeout(REPLY_TIMEOUT, peer.recv_from(&mut bytes))
+        .await
+        .map_err(|_| "TFTP peer did not answer within 30s")??;
+    Ok((bytes[..length].to_vec(), from))
+}
+
+#[tokio::test]
+async fn a_download_refuses_a_wrong_first_block_and_a_silent_continuation() -> E2EResult<()> {
+    let server = start_netget_server(
+        NetGetConfig::new_no_scripts("listen on port {AVAILABLE_PORT} via tftp").with_mock(
+            |mock| {
+                mock.on_instruction_containing("via tftp")
+                .respond_with_actions(json!([{
+                    "type": "open_server", "protocol": "TFTP", "port": 0,
+                    "instruction": "Serve the fixture files"
+                }]))
+                .expect_calls(1)
+                .and()
+                .on_event("tftp_read_request")
+                .and_event_data_contains("filename", "wrong.bin")
+                .respond_with_actions(json!([
+                    {"type": "send_tftp_data", "block_number": 2, "data": "fixture"}
+                ]))
+                .expect_calls(1)
+                .and()
+                .on_event("tftp_read_request")
+                .and_event_data_contains("filename", "continue.bin")
+                .respond_with_actions(json!([
+                    {"type": "send_tftp_data", "block_number": 1, "data": "a".repeat(BLOCK_SIZE)}
+                ]))
+                .expect_calls(1)
+                .and()
+                .on_event("tftp_ack_received")
+                .respond_with_actions(json!([]))
+                .expect_calls(1)
+                .and()
+            },
+        ),
+    )
+    .await?;
+    let main = SocketAddr::from(([127, 0, 0, 1], server.port));
+
+    let peer = UdpSocket::bind("127.0.0.1:0").await?;
+    peer.send_to(&build_rrq_packet("wrong.bin", "octet"), main)
+        .await?;
+    let (error, tid) = next_packet(&peer).await?;
+    assert_ne!(tid, main);
+    assert_eq!(
+        expect_error_packet(&error),
+        (0, "Request not answered by server".into())
+    );
+    server
+        .wait_for_log(
+            &format!(
+                "TFTP RRQ from {} decision=fail_closed_bad_action",
+                peer.local_addr()?
+            ),
+            5,
+        )
+        .await?;
+
+    let peer = UdpSocket::bind("127.0.0.1:0").await?;
+    peer.send_to(&build_rrq_packet("continue.bin", "octet"), main)
+        .await?;
+    let (data, tid) = next_packet(&peer).await?;
+    assert_ne!(tid, main);
+    assert_eq!(data, build_data_packet(1, &[b'a'; BLOCK_SIZE]));
+    peer.send_to(&build_ack_packet(1), tid).await?;
+    let (error, reply_from) = next_packet(&peer).await?;
+    assert_eq!(reply_from, tid);
+    assert_eq!(
+        expect_error_packet(&error),
+        (0, "Request not answered by server".into())
+    );
+    server
+        .wait_for_log(
+            &format!(
+                "TFTP ACK continuation from {} decision=model_silent",
+                peer.local_addr()?
+            ),
+            5,
+        )
+        .await?;
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_upload_refuses_an_ack_for_the_wrong_block() -> E2EResult<()> {
+    let server = start_netget_server(
+        NetGetConfig::new_no_scripts("listen on port {AVAILABLE_PORT} via tftp").with_mock(
+            |mock| {
+                mock.on_instruction_containing("via tftp")
+                    .respond_with_actions(json!([{
+                        "type": "open_server", "protocol": "TFTP", "port": 0,
+                        "instruction": "Accept fixture uploads"
+                    }]))
+                    .expect_calls(1)
+                    .and()
+                    .on_event("tftp_write_request")
+                    .and_event_data_contains("filename", "wrong.bin")
+                    .respond_with_actions(json!([{"type": "send_tftp_ack", "block_number": 1}]))
+                    .expect_calls(1)
+                    .and()
+                    .on_event("tftp_write_request")
+                    .and_event_data_contains("filename", "upload.bin")
+                    .respond_with_actions(json!([{"type": "send_tftp_ack", "block_number": 0}]))
+                    .expect_calls(1)
+                    .and()
+                    .on_event("tftp_data_block")
+                    .respond_with_actions(json!([{"type": "send_tftp_ack", "block_number": 2}]))
+                    .expect_calls(1)
+                    .and()
+            },
+        ),
+    )
+    .await?;
+    let main = SocketAddr::from(([127, 0, 0, 1], server.port));
+
+    let peer = UdpSocket::bind("127.0.0.1:0").await?;
+    peer.send_to(&build_wrq_packet("wrong.bin", "octet"), main)
+        .await?;
+    let (error, tid) = next_packet(&peer).await?;
+    assert_ne!(tid, main);
+    assert_eq!(
+        expect_error_packet(&error),
+        (0, "Request not answered by server".into())
+    );
+    server
+        .wait_for_log(
+            &format!(
+                "TFTP WRQ from {} decision=fail_closed_bad_action",
+                peer.local_addr()?
+            ),
+            5,
+        )
+        .await?;
+
+    let peer = UdpSocket::bind("127.0.0.1:0").await?;
+    peer.send_to(&build_wrq_packet("upload.bin", "octet"), main)
+        .await?;
+    let (ack, tid) = next_packet(&peer).await?;
+    assert_ne!(tid, main);
+    assert_eq!(ack, build_ack_packet(0));
+    peer.send_to(&build_data_packet(1, b"fixture"), tid).await?;
+    let (error, reply_from) = next_packet(&peer).await?;
+    assert_eq!(reply_from, tid);
+    assert_eq!(
+        expect_error_packet(&error),
+        (0, "Request not answered by server".into())
+    );
+    server
+        .wait_for_log(
+            &format!(
+                "TFTP DATA block from {} decision=fail_closed_bad_action",
+                peer.local_addr()?
+            ),
+            5,
+        )
+        .await?;
+
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_request_reports_when_the_backend_is_unavailable() -> E2EResult<()> {
+    let server = start_netget_server(
+        NetGetConfig::new_no_scripts("listen on port {AVAILABLE_PORT} via tftp").with_mock(
+            |mock| {
+                mock.on_instruction_containing("via tftp")
+                    .respond_with_actions(json!([{
+                        "type": "open_server", "protocol": "TFTP", "port": 0,
+                        "instruction": "Accept fixture uploads"
+                    }]))
+                    .expect_calls(1)
+                    .and()
+            },
+        ),
+    )
+    .await?;
+    let main = SocketAddr::from(([127, 0, 0, 1], server.port));
+    let peer = UdpSocket::bind("127.0.0.1:0").await?;
+    peer.send_to(&build_wrq_packet("upload.bin", "octet"), main)
+        .await?;
+    let (error, tid) = next_packet(&peer).await?;
+    assert_ne!(tid, main);
+    assert_eq!(
+        expect_error_packet(&error),
+        (0, "Internal error: LLM backend failure".into())
+    );
+    server
+        .wait_for_log(
+            &format!(
+                "TFTP write request from {} decision=fail_closed_llm_error",
+                peer.local_addr()?
+            ),
+            5,
+        )
+        .await?;
+    server.wait_for_mocks(30).await;
+    server.verify_mocks().await?;
+    server.stop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_request_reports_overload_while_static_uploads_complete() -> E2EResult<()> {
+    let state = AppState::new_with_options(false, "http://127.0.0.1:1".into());
+    state
+        .set_llm_client(OllamaClient::new("http://127.0.0.1:1"))
+        .await;
+    state.set_ollama_model(Some("fixture-model".into())).await;
+    state
+        .configure_rate_limiter(RateLimiterConfig {
+            token_limit: Some(0),
+            ..Default::default()
+        })
+        .await?;
+    let (tx, mut status) = mpsc::unbounded_channel();
+    let id = ServerForm {
+        protocol: "TFTP".into(),
+        host: Some("127.0.0.1".into()),
+        port: Some(0),
+        instruction: Some("Accept fixture uploads".into()),
+        event_handlers: Some(vec![
+            json!({
+                "event_pattern": "tftp_write_request",
+                "match": {"filename": "local.bin"},
+                "handler": {
+                    "type": "static",
+                    "actions": [{"type": "send_tftp_ack", "block_number": 0}]
+                }
+            }),
+            json!({
+                "event_pattern": "tftp_data_block",
+                "handler": {
+                    "type": "static",
+                    "actions": [{"type": "send_tftp_ack", "block_number": 1}]
+                }
+            }),
+        ]),
+        ..Default::default()
+    }
+    .create(&state, tx)
+    .await?;
+    let main = state.get_server(id).await.unwrap().local_addr.unwrap();
+
+    let peer = UdpSocket::bind("127.0.0.1:0").await?;
+    peer.send_to(&build_wrq_packet("upload.bin", "octet"), main)
+        .await?;
+    let (error, tid) = next_packet(&peer).await?;
+    assert_ne!(tid, main);
+    assert_eq!(
+        expect_error_packet(&error),
+        (0, "Server overloaded, retry later".into())
+    );
+    let decision = format!(
+        "TFTP write request from {} decision=fail_closed_llm_overloaded",
+        peer.local_addr()?
+    );
+    timeout(Duration::from_secs(5), async {
+        while let Some(line) = status.recv().await {
+            if line.contains(&decision) {
+                return true;
+            }
+        }
+        false
+    })
+    .await?
+    .then_some(())
+    .expect("TFTP overload must be reported independently of a backend outage");
+
+    let peer = UdpSocket::bind("127.0.0.1:0").await?;
+    peer.send_to(&build_wrq_packet("local.bin", "octet"), main)
+        .await?;
+    let (ack, tid) = next_packet(&peer).await?;
+    assert_ne!(tid, main);
+    assert_eq!(ack, build_ack_packet(0));
+    peer.send_to(&build_data_packet(1, b"fixture"), tid).await?;
+    assert_eq!(next_packet(&peer).await?, (build_ack_packet(1), tid));
+    state.remove_server(id).await;
     Ok(())
 }

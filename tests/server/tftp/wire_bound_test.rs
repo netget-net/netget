@@ -9,8 +9,10 @@
 //!
 //! Model-free: the bound is a property of `netget::server::tftp::wire_file`.
 
-use netget::server::tftp::actions::MAX_FILE_BYTES;
-use netget::server::tftp::wire_file;
+use netget::llm::actions::protocol_trait::{ActionResult, Server};
+use netget::server::tftp::actions::{TftpProtocol, MAX_FILE_BYTES};
+use netget::server::tftp::{wire_file, BLOCK_SIZE};
+use serde_json::json;
 
 #[test]
 fn the_file_bound_is_checked_after_netascii_encoding() {
@@ -49,4 +51,37 @@ fn the_file_bound_is_checked_after_netascii_encoding() {
         wire_file(over, "octet").map(|w| w.len()),
         Err(MAX_FILE_BYTES + 1)
     );
+}
+
+#[test]
+fn a_data_action_bounds_the_payload_and_the_terminal_block_number() -> anyhow::Result<()> {
+    let protocol = TftpProtocol::new();
+    let data = |block: u32, length| {
+        protocol.execute_action(json!({
+            "type": "send_tftp_data",
+            "block_number": block,
+            "data": "a".repeat(length)
+        }))
+    };
+    let last = u32::from(u16::MAX);
+    for (number, length) in [(1, BLOCK_SIZE), (last, BLOCK_SIZE - 1)] {
+        let ActionResult::Output(packet) = data(number, length)? else {
+            panic!("TFTP DATA action must produce a packet");
+        };
+        assert_eq!(&packet[..2], &3u16.to_be_bytes());
+        assert_eq!(&packet[2..4], &(number as u16).to_be_bytes());
+        assert_eq!(packet[4..], vec![b'a'; length]);
+    }
+
+    for (number, length, reason) in [
+        (0, 1, "starts at 1"),
+        (1, BLOCK_SIZE + 1, "cannot exceed"),
+        (last, BLOCK_SIZE, "must be short"),
+        (last + 1, 1, "16 bits"),
+    ] {
+        let error = data(number, length)
+            .expect_err("an out-of-range DATA action must not produce a packet");
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+    Ok(())
 }

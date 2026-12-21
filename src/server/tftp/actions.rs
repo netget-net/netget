@@ -195,11 +195,12 @@ impl Protocol for TftpProtocol {
         vec![crate::llm::actions::ParameterDefinition {
             name: "max_upload_bytes".to_string(),
             type_hint: "number".to_string(),
-            description: "Most bytes one upload (WRQ) may carry. The DATA block that would \
-                          cross it is answered ERROR 3 (allocation exceeded) and ends the \
-                          transfer without reaching the handler. Default: the largest file a \
-                          transfer can carry before its block number wraps."
-                .to_string(),
+            description: format!(
+                "Most bytes one upload (WRQ) may carry, from 0 to {}. The DATA block that would \
+                 cross it is answered ERROR 3 (allocation exceeded) and ends the transfer. \
+                 The default is the largest upload the 16-bit block sequence can complete.",
+                super::MAX_UPLOAD_BYTES
+            ),
             required: false,
             example: json!(1048576),
             default: Some(json!(crate::server::tftp::MAX_UPLOAD_BYTES)),
@@ -396,7 +397,7 @@ impl Server for TftpProtocol {
 
 /// The largest file `send_tftp_file` sends: RFC 1350's block number is 16 bits, so 65535 full
 /// blocks less one byte (the last block must be short).
-pub const MAX_FILE_BYTES: usize = 65535 * crate::server::tftp::BLOCK_SIZE - 1;
+pub const MAX_FILE_BYTES: usize = u16::MAX as usize * super::BLOCK_SIZE - 1;
 
 /// The bytes an action carries: `text_field` as UTF-8 text (or as hex with `"encoding":
 /// "hex"`), or the older `data_hex`. Models write text far more reliably than hex, so text is
@@ -448,15 +449,20 @@ impl TftpProtocol {
 
     fn execute_send_tftp_data(&self, action: serde_json::Value) -> Result<ActionResult> {
         let block_number = parse_block_number(&action, "send_tftp_data")?;
+        anyhow::ensure!(block_number != 0, "TFTP DATA block numbering starts at 1");
 
         let data = action_bytes(&action, "send_tftp_data", "data")?;
-
-        if data.len() > 512 {
-            return Err(anyhow::anyhow!(
-                "TFTP data block cannot exceed 512 bytes, got {}",
-                data.len()
-            ));
-        }
+        anyhow::ensure!(
+            data.len() <= super::BLOCK_SIZE,
+            "TFTP data block cannot exceed {} bytes, got {}",
+            super::BLOCK_SIZE,
+            data.len()
+        );
+        anyhow::ensure!(
+            block_number != u16::MAX || data.len() < super::BLOCK_SIZE,
+            "TFTP DATA block {} must be short so the transfer can end",
+            u16::MAX
+        );
 
         // Build TFTP DATA packet
         // Opcode (2 bytes) = 3 (DATA)

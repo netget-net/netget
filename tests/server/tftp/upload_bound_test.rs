@@ -10,9 +10,15 @@
 //! refused.
 
 use crate::server::helpers::{start_netget_server, E2EResult, NetGetConfig};
+use netget::cli::management::ServerForm;
+use netget::llm::OllamaClient;
+use netget::server::tftp::MAX_UPLOAD_BYTES;
+use netget::state::AppState;
+use serde_json::json;
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::net::UdpSocket;
+use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 fn wrq(filename: &str) -> Vec<u8> {
@@ -168,5 +174,43 @@ async fn request_and_transfer_datagrams_have_an_exact_wire_bound() -> E2EResult<
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;
     server.stop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn upload_configuration_is_bounded_by_the_16_bit_block_sequence() -> E2EResult<()> {
+    let state = AppState::new_with_options(false, "http://127.0.0.1:1".into());
+    state.set_llm_client(OllamaClient::disabled()).await;
+    let (tx, _status) = mpsc::unbounded_channel();
+    let form = |limit| ServerForm {
+        protocol: "TFTP".into(),
+        host: Some("127.0.0.1".into()),
+        port: Some(0),
+        instruction: Some(String::new()),
+        startup_params: Some(json!({"max_upload_bytes": limit})),
+        ..Default::default()
+    };
+
+    let id = form(MAX_UPLOAD_BYTES).create(&state, tx.clone()).await?;
+    let address = state
+        .get_server(id)
+        .await
+        .expect("configured server")
+        .local_addr
+        .expect("bound address");
+    assert!(address.ip().is_loopback());
+    assert_ne!(address.port(), 0);
+    state.remove_server(id).await;
+
+    let error = form(MAX_UPLOAD_BYTES + 1)
+        .create(&state, tx)
+        .await
+        .expect_err("a larger upload would require a block number after 65535");
+    assert!(
+        format!("{error:#}").contains(&format!(
+            "max_upload_bytes must be at most {MAX_UPLOAD_BYTES}"
+        )),
+        "{error:#}"
+    );
     Ok(())
 }

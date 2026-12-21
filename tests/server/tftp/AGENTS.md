@@ -11,10 +11,10 @@ model call is mocked; no test needs Ollama.
 | `e2e_test.rs` | 5 | an RRQ answered with one `send_tftp_data` block (the pcap oracle reads the RRQ and the DATA), a WRQ, a file-not-found `ERROR 1`, a two-block download answered block by block (the second block short, so it ends the transfer), and a download aborted with `send_tftp_error` after block 1 |
 | `retransmit_test.rs` | 2 | duplicate handling, both six-send retry limits, and the original final-ACK dally deadline |
 | `real_client_test.rs` | 2 | curl and `tftp(1)` (below) |
-| `llm_failure_test.rs` | 3 | a backend failure on the RRQ, on the ACK that asks for the next block, and on an upload's DATA block: each `ERROR 0` with a fixed category message |
+| `llm_failure_test.rs` | 7 | backend failure on RRQ, WRQ, download continuation and upload DATA. WRQ overload returns its own category while a static upload still completes. A silent continuation and incorrect DATA or ACK block numbers produce `ERROR 0` with the corresponding decision log. |
 | `decision_tag_test.rs` | 2 | a backend failure and a handler refusal put the same opcode 5 on the wire and different `decision=` tokens in the log (below) |
-| `upload_bound_test.rs` | 2 | exact and over-limit upload size, and 516-byte datagrams versus 517-byte refusals at both sockets |
-| `wire_bound_test.rs` | 1 | `MAX_FILE_BYTES` checked on the bytes that cross: a netascii file that doubles past it is refused, exactly the bound is served and one byte over is refused, in both modes; model-free |
+| `upload_bound_test.rs` | 3 | exact and over-limit upload size, 516-byte datagrams versus 517-byte refusals at both sockets, and startup at the maximum configurable upload size and one byte above it |
+| `wire_bound_test.rs` | 2 | exact and over-limit whole-file bounds in octet and netascii modes, plus DATA action limits for the payload and first and last block numbers |
 
 The raw-socket files build packets by hand (`build_rrq_packet()`, `build_ack_packet()`, …) on a
 `tokio::net::UdpSocket`, and follow the transfer to the TID port the server answers from.
@@ -60,9 +60,10 @@ is the point. Each test asserts the packet *and* the log line. See `src/server/t
 
 ## Not covered
 
-Open evidence includes the `model_silent` / `fail_closed_bad_action` `ERROR 0`, backend
-failure on WRQ, and the TID bound to a dedicated non-loopback interface. The supported wire
-surface follows RFC 1350 transfer framing.
+The network fixtures use loopback and confirm that TIDs differ from the listener port.
+Binding on a dedicated non-loopback interface and repeated socket receive failures are
+outside these fixtures. The request parser is flat. Its fuzz corpus covers valid request
+fields and netascii text up to the datagram boundary.
 
 ## Running Tests
 

@@ -106,16 +106,15 @@ A whole transfer runs in the task that handled its request (`handle_read_request
   the ACK already sent and never reaches the model; client silence is answered by resending the
   last ACK; after the final block the transfer dallies one `RETRANSMIT_TIMEOUT` from the
   first final ACK (RFC 1350 §6). Resending that ACK keeps the original deadline. One upload
-  carries at most `MAX_UPLOAD_BYTES` (by default
-  `MAX_FILE_BYTES`, overridable with `max_upload_bytes`): the block that would cross it is
+  carries at most `max_upload_bytes`. It defaults to `MAX_UPLOAD_BYTES`, the largest
+  complete transfer with a 16-bit block sequence. Startup refuses higher values. The DATA
+  block that would cross the configured limit is
   answered `ERROR 3` ("Upload exceeds the server's allocation", RFC 1350's allocation
   exceeded), never reaches the model, and ends the transfer (`decision=refused_too_large`).
-
-The listener and transfer sockets cap each TFTP datagram at 516 bytes, including its header.
-They read one extra byte to distinguish a complete packet from an oversized one, which the
-intended peer receives as `ERROR 4` before any handler sees it.
-  Without it the block number wrapped and an uploader could stream, one model call per block,
-  for as long as it liked.
+- **Datagrams.** The listener and transfer sockets cap each TFTP datagram at 516 bytes,
+  including its header. Unix and WASM reserve one extra receive byte to detect an oversized
+  datagram. Windows reserves room for the UDP datagram so the sender remains available when
+  applying the cap. The server answers the peer with `ERROR 4` before calling a handler.
 - **netascii.** A file served in `netascii` mode is encoded (`netascii_encode`): every line
   ends CR LF and a lone CR is sent as CR NUL (RFC 1350 §5). A client in that mode writes the
   model's text back exactly; without the encoding it received bare LFs.
@@ -238,7 +237,9 @@ Parameters:
 - `data` (required) - The block as text (or hex, with `encoding: "hex"`), max 512 bytes;
   `data_hex` is still accepted
 
-**Validation**: Data cannot exceed 512 bytes
+**Validation**: An RRQ accepts DATA block 1. An ACK continuation accepts the next block in
+sequence. Payloads are at most 512 bytes, and block 65535 accepts at most 511 bytes so the
+transfer can end within the 16-bit block sequence.
 
 **There is no `is_final`.** RFC 1350 signals the end of a transfer by the block's *length* —
 exactly 512 bytes means more follow, anything shorter (including empty) is the last one — and
@@ -256,6 +257,8 @@ Acknowledge received data block.
 
 Parameters:
 - `block_number` (required) - Block number to acknowledge
+
+The WRQ accepts ACK 0. An upload DATA event accepts an ACK for its own block number.
 
 #### `send_tftp_error`
 
@@ -304,8 +307,8 @@ Everything routes through `fail_transfer_on_llm_error`, which logs at **ERROR** 
 `decision=` token (tracing + status stream), sends the packet, removes the transfer from the
 map and closes the connection - so no transfer state or connection entry leaks. It never
 sends a plausible-looking DATA or ACK: an outage must not be indistinguishable from a
-successful transfer. `tests/server/tftp/llm_failure_test.rs` covers all three failure points
-against real UDP sockets.
+successful transfer. `tests/server/tftp/llm_failure_test.rs` covers all four backend failure
+points and the WRQ overload category against real UDP sockets.
 
 ## Failure behaviour
 
@@ -317,15 +320,15 @@ registered until then.
 
 Every terminal outcome of every one of the four LLM call sites is now tagged. `<stage>` is the
 call site: `RRQ`, `WRQ`, `ACK continuation`, `DATA block`, so a grep says where a transfer
-stopped as well as why. `Self::classify_outcome` decides the token before `protocol_results`
-is consumed; `Self::log_decision` emits it at the level below.
+stopped as well as why. `Self::classify_outcome` classifies the accepted reply and
+`Self::log_decision` emits the outcome.
 
 | Outcome | On the wire | Log |
 |---|---|---|
 | Handler answered with `send_tftp_data` / `send_tftp_ack` | that packet; the transfer continues | INFO `TFTP <stage> from <peer> decision=model_answer` |
 | Handler answered with `send_tftp_error` | ERROR packet; the transfer is torn down | INFO `decision=model_reject` |
 | Handler answered with no usable action | ERROR code 0, `Request not answered by server`; transfer torn down | WARN `decision=model_silent` |
-| Executor refused the handler's action (bad block number, unknown action, undecodable hex) | ERROR code 0, same message; transfer torn down | ERROR `decision=fail_closed_bad_action` naming the action and the reason |
+| The action failed validation or proposed the wrong block for the current step | ERROR code 0, same message; transfer torn down | ERROR `decision=fail_closed_bad_action` |
 | Backend failed | ERROR code 0, `Internal error: LLM backend failure`; transfer torn down | ERROR `decision=fail_closed_llm_error` with the full error |
 | Backend saturated | ERROR code 0, `Server overloaded, retry later`; transfer torn down | ERROR `decision=fail_closed_llm_overloaded` with the full error |
 
