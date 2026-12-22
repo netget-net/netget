@@ -38,13 +38,16 @@ where it completes a useful workflow and can inherit those same checks.
 ## Verification and remaining evidence
 
 - SMTP and TFTP remain Beta. Curl and smtplib both deliver over verified implicit TLS. SMTP
-  also checks pipeline admission, declared and received size, event projection, and the final
-  DATA reply. TFTP checks the file-action byte limit, times DATA and ACK retries around the
-  two-second deadline, and validates handler-selected block numbers. Twelve SMTP and fifteen
-  TFTP controls verified fixture sensitivity to tighter limits. Guard-removal and TFTP
-  socket-error coverage remain open. See the
+  checks pipeline admission, message size, event projection, and the final DATA reply before
+  a handler-requested close. TFTP checks the file-action byte limit and the two-second retry
+  interval. Its listener fixture verifies recovery after 63 receive errors and shutdown after
+  64 consecutive errors. Twelve SMTP and fifteen TFTP controls verified fixture sensitivity
+  to tighter limits. Guard-removal evidence is still required. See the
   [SMTP test coverage](../../tests/server/smtp/AGENTS.md) and
   [TFTP test coverage](../../tests/server/tftp/AGENTS.md).
+- SSDP keeps a bounded receive queue and reports dropped datagrams. SocketCAN bounds the
+  transmit handoff and reports backpressure. The USB/IP handler tests cover LED coalescing,
+  mass-storage telemetry drops, CDC overruns, and refusal of excess smartcard submissions.
 - BlueZ advertising and USB bulk OUT need their dedicated fixtures. The libpcap lane filters
   one loopback destination port and checks the exact captured payload and handler action together.
 - The archive-based release path passed on v0.3.14. Public checks found both container

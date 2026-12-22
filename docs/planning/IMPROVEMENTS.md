@@ -97,8 +97,8 @@ fixes whose end-to-end validation still needs hardware — see item 2 below.
   cases remain ignored in the local suite. WireGuard end-to-end evidence still needs a
   privileged environment and a backend. See `tests/client/isis/e2e_test.rs` and
   `src/server/wireguard/AGENTS.md`.
-- **Shared state and queue limits.** See [item 23](#23-architectural-ceilings-measured)
-  for the AppState measurements and the remaining channel bounds.
+- **Shared-state contention.** See [item 23](#23-architectural-ceilings-measured) for the
+  AppState measurements and the channel bounds that are in place.
 - **RTP startup smoke failure.** [Item 82](#82-rtp-read-as-not-listening-then-its-port-as-leaked-in-one-registry-audit-run-verified-once-not-reproduced)
   records the single failure and the diagnostics available if it recurs.
 
@@ -366,12 +366,15 @@ table, and historical findings to the Archive.
   forwarders) and twelve writer channels via `utils::outbox` (servers `mqtt`, `amqp`, `bgp`,
   `websocket`, `nostr`, `webrtc`, `webrtc_signaling`, `guacamole`, `tor_relay`, the `libp2p`
   yamux session; clients `websocket`, `guacamole`: 4096 frames / 8 MiB, then the peer is cut off
-  and, everywhere but yamux, its connection shut down). **Still open:** the USB/IP servers
-  (`usb/smartcard` APDUs, `usb/msc` I/O events, `usb/keyboard` LED reports — a `watch` would do —
-  and `usb/serial` bytes, all fed from synchronous URB callbacks and built only with `libusb`),
-  `can`'s transmit queue, and the `ssdp` client's datagram queue. The WebSocket server pauses
-  reads when its inbound backlog reaches the message or byte threshold. Both thresholds have
+  and, everywhere but yamux, its connection shut down). The WebSocket server pauses reads
+  when its inbound backlog reaches the message or byte threshold. Both thresholds have
   separate tests in `tests/server/websocket/limits_test.rs`.
+
+  SSDP admits 128 queued datagrams and counts drops. SocketCAN admits 256 pending frames
+  and reports a full queue to the sender. Under `libusb`, the keyboard retains the latest
+  full LED report, mass storage bounds completed I/O observations, serial signals overruns
+  through CDC, and smartcard refuses OUT transfers when its pending command queue is full.
+  Tests exercise each handoff in memory.
 
 ---
 
@@ -483,6 +486,10 @@ which would explain the address being taken after RTP's socket went away, but no
 went away first. **Do not label this flaky.** The smoke test now prints the last 40 status
 messages of any server it calls a liar or finds leaking, so the next occurrence carries RTP's own
 account of its socket; read that before theorising further.
+
+On 22 December 2026, five targeted registry starts on macOS 27.0.1 arm64 found RTP listening
+on its assigned UDP port and released the port after stop. The original Ubuntu observation
+remains open.
 
 ## Archive — fixed items and recorded findings
 

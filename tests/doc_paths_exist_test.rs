@@ -97,16 +97,6 @@ const FOREIGN_PATHS: &[(&str, &str, &str)] = &[
         "the netget-net/opensrv fork's own patch notes, which NetGet builds from crates.io",
     ),
     (
-        "src/server/can/AGENTS.md",
-        "src/socket.rs",
-        "socketcan 3.6's own sources, which this server was written against",
-    ),
-    (
-        "src/server/can/AGENTS.md",
-        "src/frame.rs",
-        "socketcan 3.6's own sources",
-    ),
-    (
         "src/server/ssdp/AGENTS.md",
         "src/search.rs",
         "ssdp-client 2.1.0's own sources, where the multicast destination is a literal",
