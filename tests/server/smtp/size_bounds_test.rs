@@ -16,6 +16,9 @@ use tokio::{
     time::timeout,
 };
 
+const COMPLETED_MESSAGE: &[u8] =
+    b"Subject: SMTP fixture\r\n\r\nHello from the SMTP fixture.\r\n.\r\n";
+
 fn answer(event_match: Value, action: Value) -> Value {
     json!({
         "event_pattern": "smtp_command",
@@ -112,22 +115,24 @@ async fn smtp_command_line_boundary_includes_the_crlf() -> E2EResult<()> {
     Ok(())
 }
 
-fn message_of_size(size: usize) -> Vec<u8> {
+fn dot_stuffed_data(decoded_size: usize) -> Vec<u8> {
     let mut headers = String::new();
     for n in 0..=MAX_EVENT_HEADERS {
         write!(&mut headers, "X-Fixture-{n}: value-{n}\r\n").unwrap();
     }
+    // One extra wire octet represents the leading body dot. The terminator is separate.
+    let wire_size = decoded_size + 1;
     let mut message = headers.into_bytes();
-    message.reserve(size + 3 - message.len());
-    message.extend_from_slice(b"\r\n");
+    message.reserve(wire_size + 3 - message.len());
+    message.extend_from_slice(b"\r\n..A line with a leading dot.\r\n");
 
     // Keep every body line within the ordinary 1000-octet line length for SMTP DATA.
     let mut line = [b'x'; 1000];
     line[998..].copy_from_slice(b"\r\n");
-    while size - message.len() > line.len() + 1 {
+    while wire_size - message.len() > line.len() + 1 {
         message.extend_from_slice(&line);
     }
-    message.resize(size - 2, b'x');
+    message.resize(wire_size - 2, b'x');
     message.extend_from_slice(b"\r\n.\r\n");
     message
 }
@@ -156,7 +161,9 @@ async fn smtp_message_boundary_preserves_session_and_caps_the_event() -> E2EResu
         ),
     ] {
         enter_data(&mut peer).await?;
-        assert_eq!(exchange(&mut peer, &message_of_size(size)).await?, expected);
+        let encoded = dot_stuffed_data(size);
+        assert_eq!(encoded.len() - b".\r\n".len(), size + 1);
+        assert_eq!(exchange(&mut peer, &encoded).await?, expected);
     }
     assert_eq!(
         exchange(&mut peer, b"NOOP\r\n").await?,
@@ -186,10 +193,9 @@ async fn smtp_message_boundary_preserves_session_and_caps_the_event() -> E2EResu
         headers[&format!("x-fixture-{last}")],
         format!("value-{last}")
     );
-    assert_eq!(
-        event["body"].as_str().expect("message body").len(),
-        MAX_EVENT_BODY_BYTES
-    );
+    let body = event["body"].as_str().expect("message body");
+    assert_eq!(body.len(), MAX_EVENT_BODY_BYTES);
+    assert!(body.starts_with(".A line with a leading dot.\n"));
     assert_eq!(event["body_truncated"], true);
     state.remove_server(server).await;
     Ok(())
@@ -234,7 +240,6 @@ fn smtp_event_projection_preserves_the_exact_header_and_body_bounds() {
 
 #[tokio::test]
 async fn smtp_completed_data_requires_a_reply_and_returns_to_command_mode() -> E2EResult<()> {
-    let message = b"Subject: SMTP fixture\r\n\r\nHello from the SMTP fixture.\r\n.\r\n";
     for (actions, expected) in [
         (None, "250 2.0.0 Accepted\r\n"),
         (
@@ -254,7 +259,11 @@ async fn smtp_completed_data_requires_a_reply_and_returns_to_command_mode() -> E
         let mut peer = BufReader::new(TcpStream::connect(address).await?);
         assert!(read_reply(&mut peer).await?.starts_with("220 "));
         enter_data(&mut peer).await?;
-        assert_eq!(exchange(&mut peer, message).await?, expected, "{actions:?}");
+        assert_eq!(
+            exchange(&mut peer, COMPLETED_MESSAGE).await?,
+            expected,
+            "{actions:?}"
+        );
         assert_eq!(
             exchange(&mut peer, b"NOOP\r\n").await?,
             "250 2.0.0 Accepted\r\n"
@@ -266,7 +275,6 @@ async fn smtp_completed_data_requires_a_reply_and_returns_to_command_mode() -> E
 
 #[tokio::test]
 async fn smtp_completed_data_replies_before_a_handler_requested_close() -> E2EResult<()> {
-    let message = b"Subject: SMTP fixture\r\n\r\nHello from the SMTP fixture.\r\n.\r\n";
     let close = json!({"type": "close_connection"});
     for (actions, expected) in [
         (
@@ -285,9 +293,52 @@ async fn smtp_completed_data_replies_before_a_handler_requested_close() -> E2ERe
         let mut peer = BufReader::new(TcpStream::connect(address).await?);
         assert!(read_reply(&mut peer).await?.starts_with("220 "));
         enter_data(&mut peer).await?;
-        assert_eq!(exchange(&mut peer, message).await?, expected);
+        assert_eq!(exchange(&mut peer, COMPLETED_MESSAGE).await?, expected);
         assert_eq!(read_reply(&mut peer).await?, "", "expected EOF after reply");
         state.remove_server(server).await;
     }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn smtp_times_out_an_idle_data_transfer_and_accepts_one_before_the_deadline() -> E2EResult<()>
+{
+    // Prevent automatic clock advances while the loopback sockets are serving requests.
+    let (release_clock, hold_clock) = std::sync::mpsc::channel::<()>();
+    let clock_guard = tokio::task::spawn_blocking(move || {
+        let _ = hold_clock.recv_timeout(Duration::from_secs(20));
+    });
+
+    let (state, server, address) = start(None).await?;
+    let mut idle = BufReader::new(TcpStream::connect(address).await?);
+    let mut active = BufReader::new(TcpStream::connect(address).await?);
+    for peer in [&mut idle, &mut active] {
+        assert!(read_reply(peer).await?.starts_with("220 "));
+        assert!(exchange(peer, b"HELO fixture.example.org\r\n")
+            .await?
+            .starts_with("250 "));
+        enter_data(peer).await?;
+    }
+
+    tokio::time::advance(Duration::from_secs(299)).await;
+    assert_eq!(
+        exchange(&mut active, COMPLETED_MESSAGE).await?,
+        "250 2.0.0 Accepted\r\n"
+    );
+
+    tokio::time::advance(Duration::from_secs(2)).await;
+    assert_eq!(
+        read_reply(&mut idle).await?,
+        "421 4.4.2 Timeout waiting for command\r\n"
+    );
+    assert_eq!(read_reply(&mut idle).await?, "", "expected EOF after 421");
+    assert_eq!(
+        exchange(&mut active, b"NOOP\r\n").await?,
+        "250 2.0.0 Accepted\r\n"
+    );
+
+    state.remove_server(server).await;
+    drop(release_clock);
+    clock_guard.await?;
     Ok(())
 }
