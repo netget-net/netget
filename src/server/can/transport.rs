@@ -9,10 +9,8 @@
 //! adapter on those platforms is reached through a vendor's userspace driver over USB, which
 //! speaks a proprietary protocol and shares nothing with this code.
 //!
-//! So the Linux half of this file is written and **has never been compiled or run**, and
-//! [`socketcan_unavailable`] is the honest answer everywhere else. Refusing is the point:
-//! *"hiding a protocol is not the same as refusing to start it — hidden, the model never learns
-//! why; refused, the user gets `ServerStatus::Error` with the reason."*
+//! The Linux release builds include the SocketCAN code. Other platforms return
+//! [`socketcan_unavailable`], and operation on a CAN interface needs a Linux fixture.
 //!
 //! # The UDP test transport
 //!
@@ -27,8 +25,12 @@
 use crate::server::can::frame::CanFrame;
 use anyhow::{anyhow, Result};
 use std::net::SocketAddr;
+use std::sync::mpsc::{self, TrySendError};
 use std::sync::{Arc, Mutex};
 use tokio::net::UdpSocket;
+
+/// Number of frames that can wait for the SocketCAN transmit thread.
+pub const SOCKETCAN_QUEUE_CAPACITY: usize = 256;
 
 /// The single source of the text explaining why SocketCAN cannot run here.
 ///
@@ -91,7 +93,7 @@ pub const fn socketcan_supported() -> bool {
 #[derive(Clone)]
 pub enum FrameSink {
     /// Hand the wire bytes to the blocking `AF_CAN` transmit thread.
-    SocketCan(std::sync::mpsc::Sender<Vec<u8>>),
+    SocketCan(mpsc::SyncSender<Vec<u8>>),
     /// Send the wire bytes as a UDP datagram, to the configured peer or to whoever spoke last.
     Udp {
         socket: Arc<UdpSocket>,
@@ -101,14 +103,26 @@ pub enum FrameSink {
 }
 
 impl FrameSink {
+    /// Create the handoff to the SocketCAN writer.
+    pub fn socketcan_queue() -> (Self, mpsc::Receiver<Vec<u8>>) {
+        let (tx, rx) = mpsc::sync_channel(SOCKETCAN_QUEUE_CAPACITY);
+        (Self::SocketCan(tx), rx)
+    }
+
     /// Transmit one frame. Returns the number of octets handed to the transport.
     pub async fn send(&self, frame: &CanFrame) -> Result<usize> {
         let bytes = frame.to_wire_bytes()?;
         match self {
             FrameSink::SocketCan(tx) => {
                 let len = bytes.len();
-                tx.send(bytes)
-                    .map_err(|_| anyhow!("the CAN transmit thread has gone away"))?;
+                tx.try_send(bytes).map_err(|error| match error {
+                    TrySendError::Full(_) => anyhow!(
+                        "CAN transmit queue is full ({SOCKETCAN_QUEUE_CAPACITY} pending frames)"
+                    ),
+                    TrySendError::Disconnected(_) => {
+                        anyhow!("the CAN transmit thread has gone away")
+                    }
+                })?;
                 Ok(len)
             }
             FrameSink::Udp {
@@ -135,11 +149,7 @@ impl FrameSink {
 
 /// The `AF_CAN` transport.
 ///
-/// **Never compiled, never executed.** Written against the `socketcan` 3.6 sources rather than
-/// from memory — `src/socket.rs` for the blocking `Socket`/`SocketOptions` traits and
-/// `src/frame.rs` for `CanAnyFrame` and its constructors — but the machine that wrote it has no
-/// Linux target installed and `AF_CAN` cannot be linked here regardless. Treat the first run on
-/// Linux as bring-up; `CLAUDE.md` says so too, and says what would move the rating.
+/// Built on Linux. A real exchange through this path requires a Linux CAN interface.
 #[cfg(target_os = "linux")]
 pub mod linux {
     use super::CanFrame;

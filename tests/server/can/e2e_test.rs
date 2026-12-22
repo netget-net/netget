@@ -12,10 +12,8 @@
 //! and calls `Server::spawn` directly, the way `tests/server/lldp/e2e_test.rs` and
 //! `tests/server/bluetooth_ble_beacon/e2e_test.rs` do.
 //!
-//! The transport itself is covered by [`the_socketcan_transport_refuses_to_start_off_linux`] and
-//! by nothing else. That refusal is a feature, not a gap: hiding the protocol would leave the
-//! model never learning why, while refusing gives the operator `ServerStatus::Error` with the
-//! reason. See this directory's `CLAUDE.md` for the concrete path to Beta on Linux.
+//! The SocketCAN handoff has a separate queue test. A platform test checks the startup refusal
+//! on macOS, and a Linux interface is required to test the kernel transport.
 //!
 //! # LLM budget
 //!
@@ -24,8 +22,7 @@
 //! at `127.0.0.1:1` to prove a call *cannot* have succeeded.
 //!
 //! Run with:
-//!   ./cargo-isolated.sh test --no-default-features --features can --test server can:: \
-//!       -- --test-threads=100
+//!   ./cargo-isolated.sh test --test server -- server::can:: --test-threads=100
 
 #![cfg(unix)]
 
@@ -34,7 +31,9 @@ use netget::llm::OllamaClient;
 use netget::protocol::{server_registry, SpawnContext, StartupParams};
 use netget::server::can::actions::CanProtocol;
 use netget::server::can::frame::{CanFrame, CAN_ERR_FLAG, CAN_MTU};
-use netget::server::can::transport::{socketcan_supported, UNSUPPORTED_PLATFORM_MESSAGE};
+use netget::server::can::transport::{
+    socketcan_supported, FrameSink, SOCKETCAN_QUEUE_CAPACITY, UNSUPPORTED_PLATFORM_MESSAGE,
+};
 use netget::state::app_state::AppState;
 use netget::state::server::ServerInstance;
 use netget::state::ServerId;
@@ -52,6 +51,38 @@ use crate::helpers::mock_ollama::MockOllamaServer;
 /// An endpoint nothing listens on. Any test using it proves the outcome happened *without* a
 /// successful model call, rather than merely that one was not counted.
 const UNREACHABLE_LLM: &str = "http://127.0.0.1:1";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn socketcan_queue_reports_backpressure_and_recovers_in_order() -> E2EResult<()> {
+    let (sink, writer) = FrameSink::socketcan_queue();
+    let frames = u32::try_from(SOCKETCAN_QUEUE_CAPACITY)?;
+    let submit = tokio::spawn(async move {
+        for id in 0..frames {
+            let frame = CanFrame::classic(id, false, vec![0x42])?;
+            assert_eq!(sink.send(&frame).await?, CAN_MTU);
+        }
+        let pending = CanFrame::classic(frames, false, vec![0x42])?;
+        let error = sink
+            .send(&pending)
+            .await
+            .expect_err("a full writer queue must refuse the next frame");
+        assert!(error.to_string().contains("transmit queue is full"));
+        Ok::<_, anyhow::Error>((sink, pending))
+    });
+    let (sink, pending) = tokio::time::timeout(Duration::from_secs(5), submit).await???;
+
+    assert_eq!(CanFrame::from_wire_bytes(&writer.try_recv()?)?.id, 0);
+    assert_eq!(sink.send(&pending).await?, CAN_MTU);
+    for id in 1..=frames {
+        assert_eq!(CanFrame::from_wire_bytes(&writer.try_recv()?)?.id, id);
+    }
+    assert_eq!(writer.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
+
+    drop(writer);
+    let error = sink.send(&pending).await.expect_err("writer is gone");
+    assert!(error.to_string().contains("transmit thread has gone away"));
+    Ok(())
+}
 
 /// A running CAN server plus everything needed to observe it.
 struct Running {

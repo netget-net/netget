@@ -535,13 +535,9 @@ impl Protocol for CanProtocol {
                  literal values; that the CAN FD DLC is treated as a length CODE and not a byte \
                  count; that an unencodable FD length is refused; that macOS/Windows refuse to \
                  start with an explicit reason rather than reporting Running; and the full \
-                 event/action path over the UDP test transport. NOT VERIFIED: the SocketCAN \
-                 transport has never been compiled or run. AF_CAN exists only in the Linux \
-                 kernel, the machine this was written on is macOS, and no frame this code \
-                 produced has reached a real CAN bus or a real CAN peer. Treat first use on Linux \
-                 as bring-up. Experimental, not Beta, for exactly that reason - the path to Beta \
-                 is cheap and is written down in src/server/can/CLAUDE.md: Linux vcan needs no \
-                 hardware and can-utils' cansend/candump are real third-party peers.",
+                 event/action path over the UDP test transport. Linux releases build the \
+                 SocketCAN transport. An independent session over a Linux CAN interface is \
+                 still required for Beta. See src/server/can/AGENTS.md for the vcan fixture.",
             )
             .history(crate::protocol::metadata::HistoryMode::Off)
             .batching(crate::protocol::metadata::BatchingMode::Unsupported)

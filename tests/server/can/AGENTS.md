@@ -1,14 +1,12 @@
 # CAN bus tests — strategy
 
-**43 tests, all passing, no `#[ignore]`s.** 28 in `frame_test.rs`, 15 in `e2e_test.rs`.
+**44 tests, no `#[ignore]`s.** 28 in `frame_test.rs`, 16 in `e2e_test.rs`.
 **LLM budget: 2 calls**, both in `e2e_test.rs`.
 
 ## What can and cannot be tested here
 
-`AF_CAN` is a Linux kernel address family. This suite runs on macOS, where it does not exist at
-all — no socket family to bind, no `can0`, no `cansend`. **Nothing in this directory says anything
-about SocketCAN**, and no assertion here should ever be read as evidence that a frame reached a
-real CAN bus.
+`AF_CAN` is a Linux kernel address family. On macOS the suite verifies the platform refusal
+and exercises the SocketCAN handoff in memory. A real bus exchange requires Linux.
 
 What *is* tested is everything else, and it is deliberately most of the protocol:
 
@@ -17,6 +15,7 @@ What *is* tested is everything else, and it is deliberately most of the protocol
 | Frame representation, validation, DLC tables, struct layout, error decoding, action parsing | `frame_test.rs` | Literal values |
 | Registry entry, metadata, action/event declarations | `e2e_test.rs` | Direct registry queries |
 | The platform refusal | `e2e_test.rs` | `spawn()` must return the exact `Err` |
+| SocketCAN writer handoff | `e2e_test.rs` | Fill the in-memory queue, check backpressure, drain in order, and distinguish a closed writer |
 | Event → handler/script/LLM → action → frame, both directions | `e2e_test.rs` | In-process over the UDP test transport |
 | The `AF_CAN` transport | **nothing** | See `src/server/can/AGENTS.md` for the Linux experiment that would |
 
@@ -127,26 +126,17 @@ chance to appear.
 ## Running
 
 ```bash
-./cargo-isolated.sh test --no-default-features --features can --test server can:: \
-    -- --test-threads=100
+./cargo-isolated.sh test --no-default-features --test server -- server::can:: --test-threads=100
 ```
 
 Two whole-tree ratchets are worth running alongside, since this protocol is exactly the shape they
 exist to catch:
 
 ```bash
-./cargo-isolated.sh test --no-default-features --features can \
+./cargo-isolated.sh test --no-default-features \
     --test ratchets -- event_emit_sites_test:: startup_param_drift_test:: \
     executable_examples_test:: wire_failure_test:: --test-threads=100
 ```
-
-Two failures in that second command are **pre-existing and unrelated** — they assert whole-registry
-coverage (`checked > 900` examples; at least one client registered) that no single-feature build
-can satisfy. They fail identically with any other lone protocol feature. The tests that matter
-here — `every_server_event_type_has_an_emit_site`,
-`no_new_declared_startup_parameter_goes_unread`,
-`no_action_ships_an_example_its_own_executor_refuses` and
-`no_server_protocol_interpolates_an_error_into_a_peer_visible_string` — all pass.
 
 ## What would make this suite mean more
 

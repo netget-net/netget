@@ -4,8 +4,8 @@ An LLM-driven ECU simulator: the model decides how a simulated engine controller
 body-control module answers what it hears on a vehicle bus.
 
 **State**: `Experimental`, and the reason is specific — see
-[Maturity](#maturity-and-what-would-earn-beta). **The SocketCAN transport has never been
-compiled or run.**
+[Maturity](#maturity-and-what-would-earn-beta). The Linux release builds include SocketCAN.
+An independent exchange on a Linux CAN interface still needs verification.
 **Privilege**: `PrivilegeRequirement::None`. **Connectionless**: declared.
 **Stack**: `CAN`. **Spec**: ISO 11898-1:2015 (classic CAN and CAN FD),
 `Documentation/networking/can.rst` in the Linux kernel tree for SocketCAN.
@@ -27,8 +27,7 @@ which shares nothing with this code.
 
 **The protocol still compiles everywhere, still registers, and is still visible to the model.**
 `socketcan` is declared inside the existing `[target.'cfg(target_os = "linux")'.dependencies]`
-block, exactly like `bluer`, so the `can` feature resolves on every platform and the crate is
-simply absent off Linux. Every use of it is behind `#[cfg(target_os = "linux")]`.
+block, exactly like `bluer`. The dependency and its uses are gated on Linux.
 
 Refusing is not the same as hiding, and the difference is the whole design:
 
@@ -45,18 +44,15 @@ error is byte-identical to it.
 | File | What it is |
 |---|---|
 | `frame.rs` | The **pure** codec: representation, validation, DLC tables, the SocketCAN struct layout, error-class and bus-state decoding, action parsing. No socket, no `cfg`, no state. |
-| `transport.rs` | The thin OS layer: `FrameSink`, the platform refusal, and the `#[cfg(target_os = "linux")] mod linux` that is never compiled here. |
+| `transport.rs` | The transport layer, with the bounded `FrameSink` handoff, platform refusal, and Linux-only socket operations. |
 | `actions.rs` | `Protocol` + `Server`: two actions, three events, metadata, startup parameters. |
 | `mod.rs` | Both transports' loops, event dispatch, and the `decision=` logging. |
 
 **The split is the point.** The transport cannot be executed on the machine that wrote it, so it
 is kept as thin as it can be — `transport.rs`'s Linux module is roughly 120 lines and contains no
 decisions, only conversions. Everything that decides *what the bytes are* lives in `frame.rs`,
-which is pure and is asserted against literal values in `tests/server/can/frame_test.rs`. This is
-the `bluetooth_ble_beacon` precedent the root `AGENTS.md` describes: *"payload construction is
-pure and exhaustively unit-tested against literal spec bytes; its BlueZ transport has never been
-compiled or run"*. `metadata().notes` says which half is which, which is what `Experimental` is
-for.
+which is pure and is asserted against literal values in `tests/server/can/frame_test.rs`.
+The protocol metadata records the tests that support its Experimental rating.
 
 Keep `frame.rs` pure. The moment it reads a socket or a config value, the only provable part of
 this protocol stops being provable.
@@ -65,16 +61,15 @@ this protocol stops being provable.
 
 ### `transport: "socketcan"` (default)
 
-A real `AF_CAN` socket on a Linux CAN interface, via the `socketcan` crate. **Never compiled,
-never executed.** Written against the `socketcan` 3.6 sources (`src/socket.rs`, `src/frame.rs`)
-rather than from memory, and it is written to the same shape as `lldp`'s pcap path, including the
-parts that path learned the hard way:
+A real `AF_CAN` socket on a Linux CAN interface, via the `socketcan` crate.
 
 - **Startup reports failure.** The socket is opened inside `spawn_blocking`, but the outcome comes
   back over a `oneshot` and `spawn()` returns `Ok` only once it is genuinely open. ARP, DataLink
   and ICMP each shipped the fire-and-forget version and were each fixed separately.
 - **Two sockets, not one shared.** A transmit blocked while the controller arbitrates for the bus
   must not stall the receive loop. `lldp` opens two pcap handles for the same reason.
+- **Bounded transmit handoff.** The writer has room for 256 pending frames. If it falls
+  behind, the sender reports a full queue immediately and accepts later frames as slots free.
 - **Stopping is cooperative.** `JoinHandle::abort()` cannot interrupt a thread parked in a
   blocking read, so the loop polls a `StopSignal` and `read_frame` has a 500 ms timeout that
   bounds how long a stop takes to notice on a silent bus.
@@ -87,10 +82,10 @@ parts that path learned the hard way:
   same loop by filtering on its own source address; here the kernel does it.
 
 **The blocking API is used deliberately.** `socketcan`'s `tokio` feature is *not* enabled in this
-tree (`Cargo.toml` declares `socketcan = { version = "3.5", optional = true }` with default
+tree (`Cargo.toml` declares `socketcan = { version = "3.5" }` with default
 features, and the lockfile confirms no `tokio`/`mio`/`futures`), so `socketcan::tokio` does not
 exist here. If someone later wants the async API, the line to change is
-`socketcan = { version = "3.5", optional = true, features = ["tokio"] }` — but `spawn_blocking`
+`socketcan = { version = "3.5", features = ["tokio"] }` — but `spawn_blocking`
 plus a read timeout is the same arrangement `lldp` and `arp` use for pcap and needs no dependency
 change.
 
@@ -287,9 +282,8 @@ own. Frames NetGet transmits are indistinguishable from the real ECU's.
   confinement ladder, both struct layouts octet by octet, and an over-length or unencodable
   payload being refused rather than truncated. Plus the whole event → handler/LLM → action → frame
   path over the UDP transport, in-process, including that an LLM failure transmits nothing.
-- **Not proven**: the `AF_CAN` transport. It has never been compiled — the machine that wrote it
-  is macOS and has no Linux target installed — let alone run. No frame this code produced has
-  reached a real CAN bus or a real CAN peer.
+- **Pending**: an independent exchange through the Linux `AF_CAN` transport. The local
+  transmit fixture exercises the writer queue with a receiver in memory.
 
 The bar for Beta, per the root `AGENTS.md`, is *a real independent peer completing a real
 exchange*. **Here the experiment is genuinely cheap and needs no hardware**, which is why this is

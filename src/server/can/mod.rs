@@ -278,11 +278,7 @@ impl CanServer {
         Ok(local_addr)
     }
 
-    /// The real transport: an `AF_CAN` socket on a Linux CAN interface.
-    ///
-    /// **Never compiled, never executed.** `AF_CAN` is a Linux kernel address family; there is no
-    /// macOS or Windows equivalent to port to. Everything below the codec is therefore bring-up
-    /// code, and `metadata().notes` says so rather than implying otherwise.
+    /// Open the Linux transport on a CAN interface using an `AF_CAN` socket.
     #[cfg(target_os = "linux")]
     async fn spawn_socketcan(
         config: CanConfig,
@@ -321,8 +317,7 @@ impl CanServer {
         let stop = crate::utils::StopSignal::new();
         let stop_in_loop = stop.clone();
 
-        let (frame_tx, frame_rx) = std::sync::mpsc::channel::<Vec<u8>>();
-        let sink = FrameSink::SocketCan(frame_tx.clone());
+        let (sink, frame_rx) = FrameSink::socketcan_queue();
 
         let loop_interface = config.interface.clone();
         let loop_ctx = ctx.clone();
