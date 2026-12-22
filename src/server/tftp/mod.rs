@@ -5,6 +5,7 @@ use crate::capture::udp::UdpTap;
 use crate::server::connection::ConnectionId;
 use anyhow::Result;
 use std::collections::HashMap;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::UdpSocket;
@@ -36,6 +37,44 @@ const OP_ERROR: u16 = 5;
 /// is not, and `continue`ing on it turns this loop into a busy-wait that also floods the
 /// unbounded status channel.
 const MAX_CONSECUTIVE_SOCKET_ERRORS: u32 = 64;
+
+/// Datagram reads at the listener's socket boundary.
+#[doc(hidden)]
+pub trait ListenerReceiver {
+    fn recv_from(
+        &mut self,
+        buffer: &mut [u8],
+    ) -> impl Future<Output = std::io::Result<(usize, SocketAddr)>> + Send;
+}
+
+impl ListenerReceiver for &UdpSocket {
+    async fn recv_from(&mut self, buffer: &mut [u8]) -> std::io::Result<(usize, SocketAddr)> {
+        UdpSocket::recv_from(self, buffer).await
+    }
+}
+
+/// Read a listener datagram, stopping after a consecutive burst of socket errors.
+#[doc(hidden)]
+pub async fn receive_listener_datagram(
+    buffer: &mut [u8],
+    receiver: &mut impl ListenerReceiver,
+    status_tx: &mpsc::UnboundedSender<String>,
+) -> Option<(usize, SocketAddr)> {
+    let log = Log::to(status_tx);
+    for consecutive_errors in 1..=MAX_CONSECUTIVE_SOCKET_ERRORS {
+        match receiver.recv_from(buffer).await {
+            Ok(datagram) => return Some(datagram),
+            Err(error) => log.error(format!(
+                "TFTP main socket error ({consecutive_errors} in a row): {error}"
+            )),
+        }
+    }
+    log.error(format!(
+        "TFTP main socket failed {MAX_CONSECUTIVE_SOCKET_ERRORS} times in a \
+         row; stopping the accept loop rather than spinning on it"
+    ));
+    None
+}
 
 /// Transfer ID (client address + transaction ID port)
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
@@ -497,139 +536,117 @@ impl TftpServer {
         };
         let bind_ip = local.ip();
         let tap = UdpTap::server(&app_state, server_id, local);
-        let mut consecutive_errors: u32 = 0;
         // Peers whose request has been accepted but whose transfer is not registered yet.
         let pending: Arc<std::sync::Mutex<std::collections::HashSet<SocketAddr>>> = Arc::default();
+        let mut receiver = main_socket.as_ref();
 
-        loop {
-            match main_socket.recv_from(&mut buffer).await {
-                Ok((n, peer_addr)) => {
-                    consecutive_errors = 0;
-                    tap.inbound(peer_addr, &buffer[..n]);
-                    if n > MAX_PACKET_BYTES {
-                        let error = Self::build_error_packet(4, "TFTP packet too large");
-                        if main_socket.send_to(&error, peer_addr).await.is_ok() {
-                            tap.outbound(peer_addr, &error);
-                        }
-                        continue;
-                    }
-                    let data = buffer[..n].to_vec();
-
-                    // Summary + full payload FileOnly: the tftp_*_request event
-                    // templates render the equivalent lines to the TUI.
-                    log.debug(format!("TFTP received {} bytes from {}", n, peer_addr));
-                    log.trace(format!("TFTP packet (hex): {}", hex::encode(&data)));
-
-                    // Parse TFTP opcode
-                    if data.len() < 2 {
-                        log.debug("TFTP packet too short, ignoring");
-                        continue;
-                    }
-
-                    let opcode = u16::from_be_bytes([data[0], data[1]]);
-
-                    if matches!(opcode, 1 | 2)
-                        && !Self::claim_request(&pending, &transfers, peer_addr).await
-                    {
-                        log.debug(format!(
-                            "TFTP request from {peer_addr} repeats one already being answered; \
-                             ignored (the client retransmits while the handler thinks)"
-                        ));
-                        continue;
-                    }
-
-                    match opcode {
-                        1 => {
-                            // RRQ (Read Request)
-                            let llm_clone = llm_client.clone();
-                            let state_clone = app_state.clone();
-                            let status_clone = status_tx.clone();
-                            let protocol_clone = protocol.clone();
-                            let transfers_clone = transfers.clone();
-                            let pending_clone = pending.clone();
-
-                            // Tracked, not detached: stop_server must abort this task too.
-                            let task_owner = app_state.clone();
-                            task_owner
-                                .spawn_server_task(server_id, async move {
-                                    let _claim = PendingClaim(pending_clone, peer_addr);
-                                    if let Err(e) = Self::handle_read_request(
-                                        data,
-                                        peer_addr,
-                                        bind_ip,
-                                        llm_clone,
-                                        state_clone,
-                                        status_clone,
-                                        server_id,
-                                        protocol_clone,
-                                        transfers_clone,
-                                    )
-                                    .await
-                                    {
-                                        error!("TFTP RRQ handling error: {}", e);
-                                    }
-                                })
-                                .await;
-                        }
-                        2 => {
-                            // WRQ (Write Request)
-                            let llm_clone = llm_client.clone();
-                            let state_clone = app_state.clone();
-                            let status_clone = status_tx.clone();
-                            let protocol_clone = protocol.clone();
-                            let transfers_clone = transfers.clone();
-                            let pending_clone = pending.clone();
-
-                            // Tracked, not detached: stop_server must abort this task too.
-                            let task_owner = app_state.clone();
-                            task_owner
-                                .spawn_server_task(server_id, async move {
-                                    let _claim = PendingClaim(pending_clone, peer_addr);
-                                    if let Err(e) = Self::handle_write_request(
-                                        data,
-                                        peer_addr,
-                                        bind_ip,
-                                        llm_clone,
-                                        state_clone,
-                                        status_clone,
-                                        server_id,
-                                        protocol_clone,
-                                        transfers_clone,
-                                        max_upload,
-                                    )
-                                    .await
-                                    {
-                                        error!("TFTP WRQ handling error: {}", e);
-                                    }
-                                })
-                                .await;
-                        }
-                        _ => {
-                            log.debug(format!(
-                                "TFTP unexpected opcode {} on main socket, ignoring",
-                                opcode
-                            ));
-                        }
-                    }
+        while let Some((n, peer_addr)) =
+            receive_listener_datagram(&mut buffer, &mut receiver, &status_tx).await
+        {
+            tap.inbound(peer_addr, &buffer[..n]);
+            if n > MAX_PACKET_BYTES {
+                let error = Self::build_error_packet(4, "TFTP packet too large");
+                if main_socket.send_to(&error, peer_addr).await.is_ok() {
+                    tap.outbound(peer_addr, &error);
                 }
-                Err(e) => {
-                    // A UDP socket reports transient per-datagram errors here — on Linux an
-                    // ICMP port-unreachable from a client that has gone away surfaces as
-                    // ECONNREFUSED on the *next* recv — so a single error must not stop the
-                    // server. But `continue`ing on a permanent one (the socket closed under
-                    // us) spins this loop at 100% CPU and floods the unbounded status
-                    // channel, which is what it did. Tolerate a burst, then give up.
-                    consecutive_errors += 1;
-                    log.error(format!(
-                        "TFTP main socket error ({consecutive_errors} in a row): {e}"
+                continue;
+            }
+            let data = buffer[..n].to_vec();
+
+            // Summary + full payload FileOnly: the tftp_*_request event
+            // templates render the equivalent lines to the TUI.
+            log.debug(format!("TFTP received {} bytes from {}", n, peer_addr));
+            log.trace(format!("TFTP packet (hex): {}", hex::encode(&data)));
+
+            // Parse TFTP opcode
+            if data.len() < 2 {
+                log.debug("TFTP packet too short, ignoring");
+                continue;
+            }
+
+            let opcode = u16::from_be_bytes([data[0], data[1]]);
+
+            if matches!(opcode, 1 | 2)
+                && !Self::claim_request(&pending, &transfers, peer_addr).await
+            {
+                log.debug(format!(
+                    "TFTP request from {peer_addr} repeats one already being answered; \
+                     ignored (the client retransmits while the handler thinks)"
+                ));
+                continue;
+            }
+
+            match opcode {
+                1 => {
+                    // RRQ (Read Request)
+                    let llm_clone = llm_client.clone();
+                    let state_clone = app_state.clone();
+                    let status_clone = status_tx.clone();
+                    let protocol_clone = protocol.clone();
+                    let transfers_clone = transfers.clone();
+                    let pending_clone = pending.clone();
+
+                    // Tracked, not detached: stop_server must abort this task too.
+                    let task_owner = app_state.clone();
+                    task_owner
+                        .spawn_server_task(server_id, async move {
+                            let _claim = PendingClaim(pending_clone, peer_addr);
+                            if let Err(e) = Self::handle_read_request(
+                                data,
+                                peer_addr,
+                                bind_ip,
+                                llm_clone,
+                                state_clone,
+                                status_clone,
+                                server_id,
+                                protocol_clone,
+                                transfers_clone,
+                            )
+                            .await
+                            {
+                                error!("TFTP RRQ handling error: {}", e);
+                            }
+                        })
+                        .await;
+                }
+                2 => {
+                    // WRQ (Write Request)
+                    let llm_clone = llm_client.clone();
+                    let state_clone = app_state.clone();
+                    let status_clone = status_tx.clone();
+                    let protocol_clone = protocol.clone();
+                    let transfers_clone = transfers.clone();
+                    let pending_clone = pending.clone();
+
+                    // Tracked, not detached: stop_server must abort this task too.
+                    let task_owner = app_state.clone();
+                    task_owner
+                        .spawn_server_task(server_id, async move {
+                            let _claim = PendingClaim(pending_clone, peer_addr);
+                            if let Err(e) = Self::handle_write_request(
+                                data,
+                                peer_addr,
+                                bind_ip,
+                                llm_clone,
+                                state_clone,
+                                status_clone,
+                                server_id,
+                                protocol_clone,
+                                transfers_clone,
+                                max_upload,
+                            )
+                            .await
+                            {
+                                error!("TFTP WRQ handling error: {}", e);
+                            }
+                        })
+                        .await;
+                }
+                _ => {
+                    log.debug(format!(
+                        "TFTP unexpected opcode {} on main socket, ignoring",
+                        opcode
                     ));
-                    if consecutive_errors >= MAX_CONSECUTIVE_SOCKET_ERRORS {
-                        log.error(format!(
-                            "TFTP main socket failed {MAX_CONSECUTIVE_SOCKET_ERRORS} times in a \
-                             row; stopping the accept loop rather than spinning on it"
-                        ));
-                        return;
-                    }
                 }
             }
         }

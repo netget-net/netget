@@ -12,6 +12,7 @@ model call is mocked; no test needs Ollama.
 | `retransmit_test.rs` | 3 | duplicate handling, both six-send retry limits, the two-second retry interval, and the original final-ACK dally deadline |
 | `real_client_test.rs` | 2 | curl and `tftp(1)` (below) |
 | `llm_failure_test.rs` | 7 | backend failure on RRQ, WRQ, download continuation and upload DATA. WRQ overload returns its own category while a static upload still completes. A silent continuation and incorrect DATA or ACK block numbers produce `ERROR 0` with the corresponding decision log. |
+| `listener_error_test.rs` | 1 | scripted local receive errors recover at 63 consecutive failures, reset on a successful datagram and stop after the 64th failure |
 | `decision_tag_test.rs` | 2 | a backend failure and a handler refusal put the same opcode 5 on the wire and different `decision=` tokens in the log (below) |
 | `upload_bound_test.rs` | 3 | exact and over-limit upload size, 516-byte datagrams versus 517-byte refusals at both sockets, and startup at the maximum configurable upload size and one byte above it |
 | `wire_bound_test.rs` | 3 | exact and over-limit whole-file bounds at action admission and in octet and netascii output, plus DATA action limits for the payload and first and last block numbers |
@@ -79,10 +80,10 @@ counting from character counting and exercises admission before the separate wir
 ## Not covered
 
 The network fixtures use loopback and confirm that TIDs differ from the listener port.
-Binding on a dedicated non-loopback interface and repeated socket receive failures are
-outside these fixtures. The send counts and dally period have controls. The retry interval
-fixture checks the clock on both sides of the deadline. The remaining guard-removal controls
-are still needed for Stable.
+Binding on a dedicated non-loopback interface is outside these fixtures. The listener error
+test injects receive results at the same boundary as the production socket. The send counts
+and dally period have controls. The retry interval fixture checks the clock on both sides of
+the deadline. The remaining guard-removal controls are still needed for Stable.
 
 On 21 December 2026, the flat request parser and netascii encoder's `tftp_request` harness
 built and completed 20,502 iterations on Apple Silicon macOS. The run started from four
