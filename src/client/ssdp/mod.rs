@@ -18,9 +18,8 @@
 //! Three things need to interleave — datagrams arriving, the collection window expiring, and
 //! injected commands from the dashboard — and all three mutate the same search state. Rather
 //! than share it behind a mutex, one task ([`Session::run`]) owns it outright and selects
-//! over all three sources. A separate, minimal receive task does nothing but `recv_from` and
-//! forward, so the socket is always ready even while the session is inside an LLM call and no
-//! datagram is dropped for want of a reader.
+//! over all three sources. A separate task reads the socket while the session waits on an
+//! answer. Its bounded channel drops and counts new datagrams when the queue is full.
 //!
 //! The cost is that an injected `[ send ]` waits behind an in-flight LLM call rather than
 //! running concurrently (`udp` gives commands their own task for exactly that reason). That
@@ -64,6 +63,7 @@ use crate::client::ssdp::actions::{
 use crate::llm::actions::client_trait::{Client, ClientActionResult};
 use crate::llm::ollama_client::OllamaClient;
 use crate::llm::ClientLlmResult;
+use crate::logging::emit::Log;
 use crate::protocol::{Event, StartupParams};
 use crate::server::ssdp::message::{self, HttpuMessage, SSDP_GROUP_V4, SSDP_PORT};
 use crate::state::app_state::AppState;
@@ -84,10 +84,62 @@ pub const MAX_FOLLOWUP_DEPTH: usize = 6;
 /// Default `USER-AGENT` when the operator does not set one.
 const DEFAULT_USER_AGENT: &str = "NetGet/1.0 UPnP/1.1 NetGet-SSDP-Client/1.0";
 
+/// Pending datagrams per client, each limited by the receive buffer.
+pub const MAX_QUEUED_DATAGRAMS: usize = 128;
+
 /// A datagram handed from the receive task to the session task.
-struct Inbound {
-    data: Vec<u8>,
-    source: SocketAddr,
+#[doc(hidden)]
+pub struct Inbound {
+    pub data: Vec<u8>,
+    pub source: SocketAddr,
+}
+
+/// The receive task's bounded handoff to its session.
+#[doc(hidden)]
+pub struct InboundSender {
+    client_id: ClientId,
+    status_tx: mpsc::UnboundedSender<String>,
+    tx: mpsc::Sender<Inbound>,
+    dropped: u64,
+}
+
+impl InboundSender {
+    pub fn new(
+        client_id: ClientId,
+        status_tx: mpsc::UnboundedSender<String>,
+    ) -> (Self, mpsc::Receiver<Inbound>) {
+        let (tx, rx) = mpsc::channel(MAX_QUEUED_DATAGRAMS);
+        (
+            Self {
+                client_id,
+                status_tx,
+                tx,
+                dropped: 0,
+            },
+            rx,
+        )
+    }
+
+    /// Queue the datagram if there is space. Return false when the session has ended.
+    pub fn forward(&mut self, data: &[u8], source: SocketAddr) -> bool {
+        match self.tx.try_reserve() {
+            Ok(permit) => permit.send(Inbound {
+                data: data.to_vec(),
+                source,
+            }),
+            Err(mpsc::error::TrySendError::Full(())) => {
+                self.dropped = self.dropped.saturating_add(1);
+                if self.dropped.is_power_of_two() {
+                    Log::to(&self.status_tx).warn(format!(
+                        "SSDP {} receive queue full ({MAX_QUEUED_DATAGRAMS} datagrams). Dropped {} total.",
+                        self.client_id, self.dropped
+                    ));
+                }
+            }
+            Err(mpsc::error::TrySendError::Closed(())) => return false,
+        }
+        true
+    }
 }
 
 /// A search that has been asked for but not yet put on the wire.
@@ -277,11 +329,8 @@ impl SsdpClient {
             crate::client::command_support::register_command_channel(&app_state, client_id).await;
 
         let socket = Arc::new(socket);
-        let (inbound_tx, inbound_rx) = mpsc::unbounded_channel::<Inbound>();
+        let (mut inbound_tx, inbound_rx) = InboundSender::new(client_id, status_tx.clone());
 
-        // Receive task: nothing but recv_from and forward. Kept free of LLM calls on purpose
-        // — the session task is inside a model round-trip for most of a busy window, and a
-        // reader that waited on it would leave datagrams in the kernel buffer to be dropped.
         let recv_socket = socket.clone();
         let recv_state = app_state.clone();
         let recv_status = status_tx.clone();
@@ -299,13 +348,7 @@ impl SsdpClient {
                             n,
                             source
                         );
-                        if inbound_tx
-                            .send(Inbound {
-                                data: buffer[..n].to_vec(),
-                                source,
-                            })
-                            .is_err()
-                        {
+                        if !inbound_tx.forward(&buffer[..n], source) {
                             // The session task ended; nothing left to hand datagrams to.
                             break;
                         }
@@ -408,7 +451,7 @@ struct Session {
 impl Session {
     async fn run(
         mut self,
-        mut inbound_rx: mpsc::UnboundedReceiver<Inbound>,
+        mut inbound_rx: mpsc::Receiver<Inbound>,
         mut command_rx: mpsc::Receiver<ClientCommand>,
     ) {
         // The session opens with the connected event: nothing is on the wire yet, and the

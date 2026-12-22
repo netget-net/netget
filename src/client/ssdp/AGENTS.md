@@ -66,9 +66,11 @@ service type.
 
 Three things interleave — datagrams arriving, the window expiring, injected `[ send ]` commands
 — and all three mutate the same search state. Rather than share it behind a mutex, `Session`
-owns it outright and `tokio::select!`s over all three. A separate, minimal receive task does
-nothing but `recv_from` and forward on an unbounded channel, so the socket always has a reader
-even while the session is inside an LLM call, and no datagram is dropped for want of one.
+owns it outright and `tokio::select!`s over all three. A separate task reads the socket while
+the session waits on a handler or model. The handoff holds up to 128 datagrams per client and
+keeps them in arrival order. If it is full, the receive task drops the incoming datagram
+before copying it and keeps reading. It logs the cumulative drop count on the first drop and
+at each subsequent power of two. Discovery results can be incomplete during queue overflow.
 
 The cost, stated plainly: an injected command waits behind an in-flight LLM call rather than
 running concurrently (`udp` gives commands their own task for that reason). That is the right

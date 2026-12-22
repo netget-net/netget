@@ -3,9 +3,9 @@
 //! Three layers, weakest evidence last, so it is obvious what each claim rests on and what
 //! it does not.
 //!
-//! 1. **The executor and the request bytes, with no network and no LLM.** What the client
-//!    puts on the wire is asserted by parsing it back with the *device* half's codec
-//!    (`server::ssdp::message`), and every rejection the executor makes is pinned.
+//! 1. **The executor, request bytes, and receive queue, with no network or LLM.** The
+//!    device half's codec checks what the client puts on the wire. Separate tests verify
+//!    executor refusals and the receive queue's exact capacity and drop accounting.
 //! 2. **End to end against two devices hand-written in this file.** This is what proves the
 //!    one-to-many shape — that a search collects replies for its whole window, raises one
 //!    event per responder rather than returning on the first datagram, and that an
@@ -25,12 +25,16 @@
 //! exists for.
 
 use crate::helpers::{self, E2EResult, NetGetConfig};
-use netget::client::ssdp::{max_age_of, render_msearch, SsdpClientProtocol};
+use netget::client::ssdp::{
+    max_age_of, render_msearch, InboundSender, SsdpClientProtocol, MAX_QUEUED_DATAGRAMS,
+};
 use netget::llm::actions::client_trait::{Client, ClientActionResult};
 use netget::server::ssdp::message;
+use netget::state::ClientId;
 use serde_json::json;
 use std::time::Duration;
 use tokio::net::UdpSocket;
+use tokio::sync::mpsc;
 
 const DEVICE_UUID: &str = "uuid:9f8d2b31-4c5e-4a90-8f21-0e6f5a7c1d33";
 const OTHER_UUID: &str = "uuid:2b7f4c10-6d3e-4a11-b0c9-5e8a3f2d7c44";
@@ -38,8 +42,62 @@ const MEDIA_SERVER: &str = "urn:schemas-upnp-org:device:MediaServer:1";
 const MEDIA_RENDERER: &str = "urn:schemas-upnp-org:device:MediaRenderer:1";
 
 // ===========================================================================
-// Layer 1 — the request bytes and the executor, no network, no LLM
+// Layer 1 — request bytes, executor, and receive queue
 // ===========================================================================
+
+#[test]
+fn inbound_queue_drops_new_datagrams_until_a_slot_frees() {
+    let client_id = ClientId::new(1);
+    let source = "127.0.0.1:41900".parse().unwrap();
+    let next_source = "127.0.0.1:41901".parse().unwrap();
+    let (status_tx, mut status_rx) = mpsc::unbounded_channel();
+    let (mut sender, mut receiver) = InboundSender::new(client_id, status_tx);
+
+    assert_eq!(receiver.max_capacity(), MAX_QUEUED_DATAGRAMS);
+    for index in 0..MAX_QUEUED_DATAGRAMS {
+        assert!(sender.forward(&index.to_le_bytes(), source));
+    }
+    assert!(matches!(
+        status_rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+
+    for _ in 0..4 {
+        assert!(sender.forward(b"extra datagram", source));
+    }
+    for total in [1, 2, 4] {
+        let warning = status_rx.try_recv().expect("report cumulative drops");
+        assert_eq!(
+            warning,
+            format!(
+                "[WARN] SSDP {client_id} receive queue full ({MAX_QUEUED_DATAGRAMS} datagrams). Dropped {total} total."
+            )
+        );
+    }
+    assert!(matches!(
+        status_rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+
+    let first = receiver.try_recv().expect("first queued datagram");
+    assert_eq!(first.data, 0usize.to_le_bytes());
+    assert_eq!(first.source, source);
+    assert!(sender.forward(b"after a slot frees", next_source));
+    for index in 1..MAX_QUEUED_DATAGRAMS {
+        let datagram = receiver.try_recv().expect("queued datagram");
+        assert_eq!(datagram.data, index.to_le_bytes());
+        assert_eq!(datagram.source, source);
+    }
+    let resumed = receiver.try_recv().expect("datagram after a slot freed");
+    assert_eq!(resumed.data.as_slice(), b"after a slot frees");
+    assert_eq!(resumed.source, next_source);
+    assert!(matches!(
+        receiver.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    drop(receiver);
+    assert!(!sender.forward(b"session is closed", source));
+}
 
 /// The M-SEARCH we emit must be a message a device will accept.
 ///

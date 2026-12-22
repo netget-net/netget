@@ -4,11 +4,11 @@ Run:
 
 ```bash
 # The target is the `client` test binary; `client::ssdp` is a filter, not a target name.
-./cargo-isolated.sh test --no-default-features --features ssdp --test client -- \
+./cargo-isolated.sh test --no-default-features --test client -- \
     client::ssdp --test-threads=100
 ```
 
-**11 tests, all passing, ~7.6s wall.** No `#[ignore]`, no skip-when-missing gate: nothing here
+**12 tests.** No `#[ignore]`, no skip-when-missing gate: nothing here
 prints `SKIP: … not installed` and returns `Ok(())`, which the root `AGENTS.md` catalogues as a
 silent pass on a runner without the binary.
 
@@ -27,9 +27,8 @@ and connect calls. Merging them would trade a clear statement of what each layer
 two fewer calls, which is the wrong trade — the whole point of the layering is that the
 circular-evidence test can be read as circular on its own.
 
-The eight layer-1 tests make **zero** LLM calls and touch no socket. That is deliberate: the
-executor's refusals and the exact request bytes are the parts that are cheap to pin precisely,
-so they are pinned there rather than inferred from an end-to-end run.
+The nine layer-1 tests make **zero** LLM calls and touch no socket. They assert the executor's
+refusals, exact request bytes, and the receive queue's capacity and drop accounting directly.
 
 Every mocked test ends with `wait_for_mocks(30)` then `verify_mocks().await?`. Without the
 second call a test asserts nothing about LLM interaction at all; without the first it asserts
@@ -37,7 +36,7 @@ it too early, and reports "expected 1, got 0" for a step that completed 200ms la
 
 ## The three layers, weakest evidence last
 
-### 1. Request bytes and executor — no network, no LLM (8 tests)
+### 1. Request bytes, executor and receive queue (9 tests)
 
 What we put on the wire is asserted by **parsing it back with the device half's codec**
 (`server::ssdp::message`), not by string comparison. A string comparison only says the bytes
@@ -49,6 +48,10 @@ The rest pin refusals: CRLF injection through `st`, a missing or blank `st`, a n
 `mx`, a `target` that is not `ip:port`, a device verb (`send_ssdp_response`) sent to a control
 point, and `max-age` parsing out of `CACHE-CONTROL` including the cases that must yield `None`
 (`no-cache` is not zero seconds).
+
+The handoff test fills the production channel in process, checks cumulative drop warnings at
+1, 2 and 4, then frees a slot. The next datagram must follow the retained datagrams in order,
+with its source preserved. Closing the receiver ends the handoff.
 
 ### 2. Hand-written devices on the wire (2 tests)
 
