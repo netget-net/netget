@@ -515,8 +515,8 @@ type ServerTaskMap = HashMap<ServerId, Vec<tokio::task::JoinHandle<()>>>;
 /// The access log's ring buffer and id counter.
 #[derive(Default)]
 struct AccessLogRing {
-    /// Shared so that copying the ring out is a reference-count bump per entry under the lock;
-    /// the entries themselves are cloned after it is released.
+    /// A consecutive suffix of recorded IDs. IDs are assigned on append and eviction only
+    /// removes the oldest entries. Shared entries can be selected before copying payloads.
     entries: std::collections::VecDeque<Arc<AccessLogEntry>>,
     /// Entries ever recorded; the next id is this plus one.
     recorded: u64,
@@ -4324,10 +4324,12 @@ impl AppState {
             Some((_, id)) => (id, None),
         };
 
+        // The retained IDs are consecutive, so this bounded offset locates the first
+        // unread entry even when the ring has wrapped or the cursor is already at its tail.
+        let unread = (start - floor) as usize;
         let mut matching = log
             .entries
-            .iter()
-            .skip_while(|entry| entry.id <= start)
+            .range(unread..)
             .filter(|entry| owner.is_none() || entry.owner() == owner);
         let entries = matching.by_ref().take(limit).cloned().collect();
         let next = matching.next();
@@ -4351,12 +4353,13 @@ impl AppState {
 
     /// Look up a single access-log entry by id.
     pub async fn get_access_log(&self, id: u64) -> Option<AccessLogEntry> {
-        let entry = lock_unpoisoned(&self.access_log)
-            .entries
-            .iter()
-            .find(|e| e.id == id)
-            .cloned();
-        entry.map(|entry| (*entry).clone())
+        let entry = {
+            let log = lock_unpoisoned(&self.access_log);
+            let first_id = log.entries.front()?.id;
+            let index = usize::try_from(id.checked_sub(first_id)?).ok()?;
+            Arc::clone(log.entries.get(index)?)
+        };
+        Some((*entry).clone())
     }
 
     // ===== LLM Token Tracking Methods =====

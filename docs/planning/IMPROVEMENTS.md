@@ -336,9 +336,9 @@ table, and historical findings to the Archive.
 
   **20 December 2026, production read paths.** The ignored `observability_read_path_timings`
   test makes 60 sequential reads per path on Apple Silicon macOS in a debug build. The state
-  has two owners and 2,000 retained events with 256-byte payloads. MCP requests pass through
-  its standard tool router with a limit of 20. The sample measures reads against a seeded
-  state. The TCP workload above measures contention with concurrent writers.
+  has two owners and is seeded with 2,000 events with 256-byte payloads. The ring retains
+  the final 1,000 events. MCP requests pass through its standard tool router with a limit
+  of 20. The TCP workload above measures contention with concurrent writers.
 
   | Path | Reads/s | p50 | p99 |
   | --- | ---: | ---: | ---: |
@@ -349,6 +349,12 @@ table, and historical findings to the Archive.
   Use the cursor for ordered draining and retention reporting. The legacy reader remains the
   lower-cost recent-events display in this sample. The results support measuring the projection
   and serialization costs separately before changing the `AppState` lock layout.
+
+  **21 December 2026, caught-up cursor.** The cursor starts directly at its offset in the
+  retained ring, and single-entry reads locate retained IDs by offset as well. In five
+  alternating runs of the caught-up MCP poll on Apple Silicon macOS, the median of the per-run
+  p50 readings fell from 159 µs to 143 µs. The p99 varied across runs. The fixture also checks
+  that a caught-up cursor reads the next append as the full ring evicts its oldest entry.
 - **Channels.** 60 tokio `unbounded_channel` sites (plus three `std::sync::mpsc::channel`),
   classified 1 November 2026 by who sends and whether the consumer can stall: 26 are
   operator-paced, startup-only or have their receiver dropped (MCP `start_server`'s status

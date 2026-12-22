@@ -184,21 +184,37 @@ async fn observability_read_path_timings() {
             .await;
     }
 
-    for path in [
-        "dashboard projection",
-        "list_access_logs",
-        "read_access_log_page",
-    ] {
+    let mut page = read_log_page(&client, json!({"limit": 100})).await;
+    while page["has_more"] == true {
+        page = read_log_page(&client, json!({"limit": 100, "cursor": page["cursor"]})).await;
+    }
+    let limit = json!({"limit": 20});
+    let paths = [
+        ("dashboard projection", None),
+        (
+            "list_access_logs",
+            Some(("list_access_logs", limit.clone())),
+        ),
+        (
+            "first access-log page",
+            Some(("read_access_log_page", limit)),
+        ),
+        (
+            "caught-up access-log page",
+            Some(("read_access_log_page", json!({"cursor": page["cursor"]}))),
+        ),
+    ];
+    for (path, tool_call) in paths {
         let mut samples = Vec::new();
         let start = Instant::now();
         for _ in 0..60 {
             let sample = Instant::now();
-            if path == "dashboard projection" {
+            if let Some((tool, args)) = &tool_call {
+                let result = call(&client, tool, args.clone()).await;
+                assert_ne!(std::hint::black_box(result).is_error, Some(true));
+            } else {
                 let snapshot = netget::tui::projection::build_snapshot(&state).await;
                 assert_eq!(std::hint::black_box(snapshot).servers.len(), 2);
-            } else {
-                let result = call(&client, path, json!({"limit": 20})).await;
-                assert_ne!(std::hint::black_box(result).is_error, Some(true));
             }
             samples.push(sample.elapsed().as_micros());
         }
@@ -614,7 +630,17 @@ async fn access_log_pages_report_retention_gaps_and_resume_in_a_new_log() {
     }
     let retained = state.list_access_logs(None).await;
     let oldest = retained.last().expect("retained entries").id;
+    let newest = retained.first().expect("retained entries").id;
     assert!(oldest > 1, "the fixture must evict some entries");
+    for id in [oldest, oldest + 100, newest] {
+        assert_eq!(
+            state.get_access_log(id).await.expect("retained entry").id,
+            id
+        );
+    }
+    for id in [0, oldest - 1, newest + 1, u64::MAX] {
+        assert!(state.get_access_log(id).await.is_none());
+    }
 
     let gap = read_log_page(&mcp, json!({"limit": 1, "cursor": empty["cursor"]})).await;
     assert_eq!(gap["gap"], "retention");
@@ -630,6 +656,19 @@ async fn access_log_pages_report_retention_gaps_and_resume_in_a_new_log() {
     let first = read_log_page(&mcp, json!({"limit": 100})).await;
     assert_eq!(first["gap"], serde_json::Value::Null);
     assert_eq!(page_ids(&first), (oldest..oldest + 100).collect::<Vec<_>>());
+    let mut last = first;
+    while last["has_more"] == true {
+        last = read_log_page(&mcp, json!({"limit": 100, "cursor": last["cursor"]})).await;
+    }
+    assert_eq!(page_ids(&last).last(), Some(&newest));
+    let caught_up = read_log_page(&mcp, json!({"cursor": last["cursor"]})).await;
+    assert!(page_ids(&caught_up).is_empty());
+    assert_eq!(caught_up["cursor"], last["cursor"]);
+    let appended = record_log_entry(&state, owner).await;
+    let after_append = read_log_page(&mcp, json!({"cursor": caught_up["cursor"]})).await;
+    assert_eq!(page_ids(&after_append), [appended]);
+    assert_eq!(after_append["gap"], serde_json::Value::Null);
+    assert!(state.get_access_log(oldest).await.is_none());
     for invalid in [
         json!({"limit": 0}),
         json!({"limit": 101}),
