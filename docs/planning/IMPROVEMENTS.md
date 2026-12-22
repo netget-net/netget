@@ -369,9 +369,9 @@ table, and historical findings to the Archive.
   and, everywhere but yamux, its connection shut down). **Still open:** the USB/IP servers
   (`usb/smartcard` APDUs, `usb/msc` I/O events, `usb/keyboard` LED reports — a `watch` would do —
   and `usb/serial` bytes, all fed from synchronous URB callbacks and built only with `libusb`),
-  `can`'s transmit queue, and the `ssdp` client's datagram queue (datagrams want drop-and-count,
-  not a cut-off). The WebSocket server's *inbound* queue (`ConnData::queued`) has no bound of its
-  own either; the outbound cut-off ends a flooding peer only once its answers back up.
+  `can`'s transmit queue, and the `ssdp` client's datagram queue. The WebSocket server pauses
+  reads when its inbound backlog reaches the message or byte threshold. Both thresholds have
+  separate tests in `tests/server/websocket/limits_test.rs`.
 
 ---
 
