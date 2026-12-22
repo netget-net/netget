@@ -237,7 +237,10 @@ Triggered when Linux host imports the device.
 
 #### usb_keyboard_led_status
 
-Triggered when host changes LED state (Caps Lock, Num Lock, etc.).
+Triggered when the host changes LED state (Caps Lock, Num Lock, etc.). Each output report
+contains the full LED state. The connection task consumes the latest report from a watch
+channel, coalescing changes that arrive while it is busy. An identical repeat does not
+trigger an event.
 
 ```json
 {

@@ -24,6 +24,13 @@ use tokio::sync::mpsc;
 #[cfg(all(unix, feature = "libusb"))]
 use tracing::{debug, error, info, trace, warn};
 
+#[cfg(all(unix, feature = "libusb"))]
+use crate::logging::emit::Log;
+
+/// Maximum number of completed transfers waiting to be reported to the session.
+#[cfg(all(unix, feature = "libusb"))]
+pub const MAX_QUEUED_IO_EVENTS: usize = 256;
+
 /// Shared handle on the mounted disk image.
 #[cfg(all(unix, feature = "libusb"))]
 pub type SharedDisk = Arc<Mutex<DiskImage>>;
@@ -85,7 +92,8 @@ pub struct UsbMscHandler {
     write_protect: bool,
 
     /// Where completed transfers are reported for LLM eventing.
-    io_tx: Option<mpsc::UnboundedSender<MscIoEvent>>,
+    io_events: Option<(mpsc::Sender<MscIoEvent>, mpsc::UnboundedSender<String>)>,
+    dropped_io_events: u64,
 }
 
 #[cfg(all(unix, feature = "libusb"))]
@@ -107,21 +115,34 @@ impl UsbMscHandler {
             sense_ascq: 0,
             pending_write: None,
             write_protect,
-            io_tx: None,
+            io_events: None,
+            dropped_io_events: 0,
         }
     }
 
     /// Report completed transfers on `io_tx` so the connection task can raise events.
-    pub fn with_io_events(mut self, io_tx: mpsc::UnboundedSender<MscIoEvent>) -> Self {
-        self.io_tx = Some(io_tx);
+    pub fn with_io_events(
+        mut self,
+        io_tx: mpsc::Sender<MscIoEvent>,
+        status_tx: mpsc::UnboundedSender<String>,
+    ) -> Self {
+        self.io_events = Some((io_tx, status_tx));
         self
     }
 
-    fn report_io(&self, event: MscIoEvent) {
-        if let Some(tx) = &self.io_tx {
-            // A closed channel means the connection task is gone; the transfer itself already
-            // succeeded, so this is not an error for the host.
-            let _ = tx.send(event);
+    fn report_io(&mut self, event: MscIoEvent) {
+        let Some((tx, status_tx)) = &self.io_events else {
+            return;
+        };
+        // The transfer already succeeded. A full queue loses telemetry only.
+        if let Err(mpsc::error::TrySendError::Full(_)) = tx.try_send(event) {
+            self.dropped_io_events = self.dropped_io_events.saturating_add(1);
+            if self.dropped_io_events.is_power_of_two() {
+                Log::to(status_tx).warn(format!(
+                    "USB mass storage event queue full. Dropped {} completed I/O reports.",
+                    self.dropped_io_events
+                ));
+            }
         }
     }
 

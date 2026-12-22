@@ -35,11 +35,10 @@ bulk OUT `0x02`, 512-byte packets.
 
 ## Wiring the sync handler to the async LLM
 
-`handle_urb` is synchronous and cannot await an LLM call. Host writes are pushed onto an
-unbounded channel; the connection task in `mod.rs` receives them and raises
-`usb_serial_data_received`. While an LLM call is in flight the task is not reading the channel,
-so writes queue up; the next receive coalesces everything pending into a single event rather
-than firing one round-trip per URB.
+`handle_urb` is synchronous. It hands host writes to the connection task through a queue of
+eight transfers. Each slot carries at most the 8 KiB event limit plus one byte for detecting
+truncation. The connection task coalesces the available writes within the event limit before
+raising `usb_serial_data_received`.
 
 Device-to-host data goes the other way: `send_data` appends to the handler's `tx_buffer`, and
 the host drains it on its next bulk IN URB, `min(max_packet_size, transfer_buffer_length)` bytes
@@ -62,11 +61,10 @@ set (CDC PSTN 1.2 §6.5.4, `bmRequestType 0xA1`, `bNotification 0x20`) on the in
 endpoint; the host drains it, one whole notification per interrupt IN URB, from
 `UsbCdcAcmSerialHandler`'s notification queue.
 
-Only `data_received` earns one — attach has had nothing written to it, and by detach the port is
-gone. The mechanism is `SerialProtocol::signal_overrun` → `handler.queue_serial_state_overrun()`,
-raised from the connection task in `mod.rs` on the LLM-failure path. `pending_notifications()`
-exposes the queue depth for tests. This is currently the **only** serial-state bit the device
-ever sets.
+The receive callback also queues this notification when it cannot admit a host write. Multiple
+overruns share one pending notification, including when the host has requested only part of it.
+The operator sees cumulative handoff drops at powers of two. The connection task uses the same
+notification for an event whose bytes exceeded the coalescing limit or whose handler failed.
 
 ## Both buffers are bounded, and each was unbounded in a different direction
 

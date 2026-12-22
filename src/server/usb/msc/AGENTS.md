@@ -178,20 +178,18 @@ quoting the event's own field back would otherwise never match. (The same defect
 - `usb_msc_write` — the host wrote sectors. Same shape, `bytes_written`.
 - `usb_msc_detached` — the USB/IP session ended. Declared `with_no_actions()`.
 
-Read and write events are **notifications**: the transfer is already served from the image, and
-the data path never waits on the LLM. `handle_urb` is synchronous, so the handler reports
-transfers on a channel and the connection task raises the events — the same seam the serial
-port uses.
+Read and write events are **notifications**. The transfer is already served from the image.
+`handle_urb` reports completed transfers to the connection task through a queue of 256 events.
+If it fills, the callback drops the new notification without affecting the transfer. The
+operator sees the cumulative drop count at powers of two.
 
 The connection task selects over that channel and the USB/IP session's `JoinHandle`; when the
 session ends it raises `usb_msc_detached`, drops the handler from the registry and closes the
 connection in `AppState`. It used to park on `sleep(u64::MAX)` after the attach call, which is
 why three of the four events could never fire.
 
-**Coalescing matters here.** A host mounting a filesystem issues hundreds of READ(10)s. Whatever
-is queued when the task wakes is folded into one read event and one write event; while an LLM
-call is in flight the task is not draining the channel, so a burst does not become a burst of
-round-trips.
+**Coalescing matters here.** A host mounting a filesystem issues hundreds of READ(10)s. The
+connection task folds up to 256 queued notifications into one read event and one write event.
 
 ## Sector arithmetic is `usize`, and the drive size is bounded
 

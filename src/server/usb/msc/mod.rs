@@ -308,10 +308,11 @@ impl UsbMscServer {
 
         // Sector transfers arrive on a synchronous URB callback, which cannot await an LLM
         // call. The channel is the seam between the two.
-        let (io_tx, mut io_rx) = mpsc::unbounded_channel::<MscIoEvent>();
+        let (io_tx, mut io_rx) = mpsc::channel(handler::MAX_QUEUED_IO_EVENTS);
 
         let msc_handler = Arc::new(std::sync::Mutex::new(Box::new(
-            handler::UsbMscHandler::new(disk, write_protect).with_io_events(io_tx),
+            handler::UsbMscHandler::new(disk, write_protect)
+                .with_io_events(io_tx, status_tx.clone()),
         )
             as Box<dyn usbip::UsbInterfaceHandler + Send>));
 
@@ -430,7 +431,8 @@ impl UsbMscServer {
                     // URB would be unusable, so drain whatever else is already queued and
                     // report it as one read event and one write event.
                     let mut batch = vec![first];
-                    while let Ok(more) = io_rx.try_recv() {
+                    while batch.len() < handler::MAX_QUEUED_IO_EVENTS {
+                        let Ok(more) = io_rx.try_recv() else { break };
                         batch.push(more);
                     }
 

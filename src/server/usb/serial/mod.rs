@@ -226,10 +226,10 @@ impl UsbSerialServer {
 
         // Host writes arrive on a synchronous URB callback, which cannot await an LLM call.
         // The channel is the seam between the two.
-        let (rx_tx, mut rx_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (rx_tx, mut rx_rx) = mpsc::channel(handler::MAX_QUEUED_HOST_WRITES);
 
         let serial_handler = Arc::new(std::sync::Mutex::new(Box::new(
-            handler::UsbCdcAcmSerialHandler::new(rx_tx),
+            handler::UsbCdcAcmSerialHandler::new(rx_tx, status_tx.clone()),
         )
             as Box<dyn usbip::UsbInterfaceHandler + Send>));
 

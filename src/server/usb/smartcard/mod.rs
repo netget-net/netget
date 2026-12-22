@@ -304,7 +304,7 @@ impl UsbSmartCardServer {
     ) -> Result<()> {
         // `handle_urb` is synchronous and cannot await an LLM call, so XfrBlock payloads cross
         // to this task on a channel and the answer is queued back on the handler.
-        let (apdu_tx, mut apdu_rx) = mpsc::unbounded_channel::<PendingApdu>();
+        let (apdu_tx, mut apdu_rx) = mpsc::channel(handler::MAX_QUEUED_APDUS);
 
         let ccid_handler: SharedUsbHandler = Arc::new(StdMutex::new(Box::new(UsbCcidHandler::new(
             card.clone(),

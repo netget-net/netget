@@ -80,6 +80,10 @@ been — that is what a failed command looks like without an endpoint stall.
 
 ## Tests
 
+The in-process I/O queue test uses a single-slot queue. A second successful sector read overflows
+telemetry without changing either the returned bytes or its successful command status. The next
+read after draining the slot gets reported again.
+
 | Test | Proves | LLM calls |
 |---|---|---|
 | `test_usb_msc_serves_hello_txt` | devlist advertises 08/06/50; import; Get Max LUN; INQUIRY; the **model's** two files are laid out as a FAT16 volume with the label it chose; the BPB's sector count agrees with READ CAPACITY(10); both directory entries are found with the right sizes and distinct clusters; following `hello.txt`'s cluster yields `world`; a write is refused with DATA PROTECT and does not land; `usb_msc_read` fires | 3 |

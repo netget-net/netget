@@ -28,6 +28,10 @@ the two must not be mixed up.
 
 ## Tests
 
+The in-process host-write test uses a single-slot queue. It checks that two rejected writes
+leave the admitted bytes intact and share one CDC overrun notification, even across partial
+notification reads. A write after the slot frees is admitted, with the retained prefix capped.
+
 | Test | Proves | LLM calls |
 |---|---|---|
 | `test_usb_serial_attach_and_send_data` | `usb_serial_attached` fires; `send_data` reaches the host | 2 |

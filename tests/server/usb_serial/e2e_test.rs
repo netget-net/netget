@@ -35,6 +35,52 @@ mod usb_serial_e2e {
     const BULK_EP: u32 = 2;
     const BULK_MAX_PACKET: u32 = 512;
 
+    #[test]
+    fn full_host_write_queue_reports_one_pending_cdc_overrun() {
+        use ::netget::server::usb::serial::handler::UsbCdcAcmSerialHandler;
+        use std::sync::{Arc, Mutex};
+        use tokio::sync::mpsc;
+        use usbip::{SetupPacket, UsbDevice, UsbEndpoint};
+
+        let (tx, mut rx) = mpsc::channel(1);
+        let (status_tx, mut status_rx) = mpsc::unbounded_channel();
+        let handler = UsbCdcAcmSerialHandler::new(tx, status_tx);
+        let device = UsbDevice::new(0).with_interface(
+            usbip::ClassCode::CDC as u8,
+            2,
+            1,
+            None,
+            UsbCdcAcmSerialHandler::endpoints(),
+            Arc::new(Mutex::new(Box::new(handler))),
+        );
+        let interface = &device.interfaces[0];
+        let mut handler = interface.handler.lock().unwrap();
+        let notification = interface.endpoints[0];
+        let bulk_out = interface.endpoints[2];
+        let mut urb = |ep: UsbEndpoint, length, data: &[u8]| {
+            handler
+                .handle_urb(interface, ep, length, SetupPacket::default(), data)
+                .unwrap()
+        };
+
+        urb(bulk_out, 5, b"first");
+        urb(bulk_out, 5, b"extra");
+        let mut overrun = urb(notification, 8, &[]);
+        urb(bulk_out, 5, b"extra");
+        overrun.extend(urb(notification, 8, &[]));
+        assert_eq!(overrun, [0xa1, 0x20, 0, 0, 0, 0, 2, 0, 0x40, 0]);
+        assert!(urb(notification, 8, &[]).is_empty());
+        assert!(status_rx.try_recv().unwrap().contains("Dropped 1"));
+        assert!(status_rx.try_recv().unwrap().contains("Dropped 2"));
+        assert!(status_rx.try_recv().is_err());
+
+        assert_eq!(rx.try_recv().unwrap().as_slice(), b"first");
+        let write = [b'x'; 8 * 1024 + 2];
+        urb(bulk_out, write.len() as u32, &write);
+        assert_eq!(rx.try_recv().unwrap().as_slice(), &write[..8 * 1024 + 1]);
+        assert!(rx.try_recv().is_err());
+    }
+
     /// A minimal USB/IP client: enough of the protocol to import the device and push URBs.
     struct UsbIpClient {
         stream: TcpStream,

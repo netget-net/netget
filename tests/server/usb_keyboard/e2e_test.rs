@@ -91,6 +91,49 @@ mod usb_keyboard_e2e {
         setup
     }
 
+    #[test]
+    fn led_handoff_keeps_the_latest_full_report() {
+        use ::netget::server::usb::keyboard::handler::{LedState, NetGetKeyboardHandler};
+        use std::sync::{Arc, Mutex};
+        use tokio::sync::watch;
+        use usbip::{SetupPacket, UsbDevice, UsbEndpoint};
+
+        let (led_tx, mut led_rx) = watch::channel(LedState { raw: 0 });
+        let handler = NetGetKeyboardHandler::new().with_led_events(led_tx);
+        let device = UsbDevice::new(0).with_interface(
+            usbip::ClassCode::HID as u8,
+            1,
+            1,
+            None,
+            Vec::new(),
+            Arc::new(Mutex::new(Box::new(handler))),
+        );
+        let interface = &device.interfaces[0];
+        let mut handler = interface.handler.lock().unwrap();
+        let mut set_leds = |raw| {
+            handler
+                .handle_urb(
+                    interface,
+                    UsbEndpoint::default(),
+                    1,
+                    SetupPacket::parse(&set_leds_setup()),
+                    &[raw],
+                )
+                .unwrap();
+        };
+        assert!(!led_rx.has_changed().unwrap());
+        for raw in [0x02, 0x01, 0x04] {
+            set_leds(raw);
+        }
+        assert!(led_rx.has_changed().unwrap());
+        assert_eq!(led_rx.borrow_and_update().raw, 0x04);
+        set_leds(0x04);
+        assert!(!led_rx.has_changed().unwrap());
+        set_leds(0x00);
+        assert!(led_rx.has_changed().unwrap());
+        assert_eq!(led_rx.borrow_and_update().raw, 0x00);
+    }
+
     /// The headline case: the model types, and the host reads the right keystrokes.
     ///
     /// Both actions are bundled into one attach response, so the whole keyboard vocabulary

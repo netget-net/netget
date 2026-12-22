@@ -21,7 +21,7 @@
 //! disconnect the keyboard.
 
 #[cfg(all(unix, feature = "libusb"))]
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::watch;
 #[cfg(all(unix, feature = "libusb"))]
 use tracing::{debug, trace, warn};
 #[cfg(all(unix, feature = "libusb"))]
@@ -63,10 +63,8 @@ impl LedState {
 #[cfg(all(unix, feature = "libusb"))]
 pub struct NetGetKeyboardHandler {
     inner: UsbHidKeyboardHandler,
-    /// Where LED changes are posted for the connection task. Unbounded because
-    /// `UnboundedSender::send` is synchronous, and this is reached from `handle_urb`, which
-    /// cannot await — the same seam `usb/msc` uses for sector transfers.
-    led_tx: Option<UnboundedSender<LedState>>,
+    /// The latest full LED report for the connection task.
+    led_tx: Option<watch::Sender<LedState>>,
     /// Whether the last report handed out held a key down and still needs its release.
     key_is_down: bool,
     /// Last state reported, so an unchanged repeat does not raise an event. A host re-sends the
@@ -104,7 +102,7 @@ impl NetGetKeyboardHandler {
     }
 
     /// Attach the channel LED changes are reported on.
-    pub fn with_led_events(mut self, led_tx: UnboundedSender<LedState>) -> Self {
+    pub fn with_led_events(mut self, led_tx: watch::Sender<LedState>) -> Self {
         self.led_tx = Some(led_tx);
         self
     }

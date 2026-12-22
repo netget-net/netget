@@ -47,6 +47,76 @@ mod usb_smartcard_e2e {
 
     const CCID_HEADER_LEN: usize = 10;
 
+    #[test]
+    fn full_apdu_queue_refuses_the_out_transfer_and_preserves_the_pending_command() {
+        use ::netget::server::usb::smartcard::handler::{CardState, UsbCcidHandler};
+        use std::io;
+        use std::sync::{Arc, Mutex};
+        use tokio::sync::mpsc;
+        use usbip::{SetupPacket, UsbDevice, UsbEndpoint};
+
+        let (tx, mut rx) = mpsc::channel(1);
+        let card = Arc::new(Mutex::new(CardState {
+            atr: vec![0x3b, 0x00],
+            card_present: true,
+        }));
+        let device = UsbDevice::new(0).with_interface(
+            usbip::ClassCode::SmartCard as u8,
+            0,
+            0,
+            None,
+            UsbCcidHandler::endpoints(),
+            Arc::new(Mutex::new(Box::new(UsbCcidHandler::new(card, tx)))),
+        );
+        let interface = &device.interfaces[0];
+        let mut handler = interface.handler.lock().unwrap();
+        let bulk_in = interface.endpoints[1];
+        let bulk_out = interface.endpoints[2];
+        let mut urb = |ep: UsbEndpoint, length, data: &[u8]| {
+            handler.handle_urb(interface, ep, length, SetupPacket::default(), data)
+        };
+
+        let power_on = [PC_TO_RDR_ICC_POWER_ON, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+        assert!(urb(bulk_out, power_on.len() as u32, &power_on)
+            .unwrap()
+            .is_empty());
+        let powered = urb(bulk_in, BULK_MAX_PACKET, &[]).unwrap();
+        assert_eq!(powered[0], RDR_TO_PC_DATA_BLOCK);
+        assert_eq!(powered[6], 1);
+        assert_eq!(&powered[CCID_HEADER_LEN..], &[0x3b, 0x00]);
+
+        let apdu = [0x00, 0xa4, 0x00, 0x0c, 0x02, 0x3f, 0x00];
+        let mut command = vec![
+            PC_TO_RDR_XFR_BLOCK,
+            apdu.len() as u8,
+            0,
+            0,
+            0,
+            0,
+            2,
+            0,
+            0,
+            0,
+        ];
+        command.extend(apdu);
+        assert!(urb(bulk_out, command.len() as u32, &command)
+            .unwrap()
+            .is_empty());
+        command[6] = 3;
+        let error = urb(bulk_out, command.len() as u32, &command).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert!(urb(bulk_in, BULK_MAX_PACKET, &[]).unwrap().is_empty());
+
+        let pending = rx.try_recv().unwrap();
+        assert_eq!(pending.seq, 2);
+        assert_eq!(pending.apdu, apdu);
+        assert!(rx.try_recv().is_err());
+        assert!(urb(bulk_out, command.len() as u32, &command)
+            .unwrap()
+            .is_empty());
+        assert_eq!(rx.try_recv().unwrap().seq, 3);
+    }
+
     /// A CCID response message, parsed.
     #[derive(Debug)]
     struct CcidResponse {

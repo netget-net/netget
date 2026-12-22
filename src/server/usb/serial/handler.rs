@@ -12,6 +12,8 @@
 //! implemented here.
 
 #[cfg(all(unix, feature = "libusb"))]
+use crate::logging::emit::Log;
+#[cfg(all(unix, feature = "libusb"))]
 use crate::server::usb::descriptors::{ControlLineState, LineCoding};
 #[cfg(all(unix, feature = "libusb"))]
 use tokio::sync::mpsc;
@@ -56,6 +58,10 @@ mod cdc_notification {
 #[cfg(all(unix, feature = "libusb"))]
 const MAX_TX_BUFFER: usize = 64 * 1024;
 
+/// Host write transfers that can wait for the connection task.
+#[cfg(all(unix, feature = "libusb"))]
+pub const MAX_QUEUED_HOST_WRITES: usize = 8;
+
 /// A virtual CDC ACM serial port.
 ///
 /// `Debug` is required by `usbip::UsbInterfaceHandler` as of 0.9. It is derived: the only
@@ -67,7 +73,9 @@ pub struct UsbCdcAcmSerialHandler {
     tx_buffer: Vec<u8>,
     /// Host-to-device bytes. Handed to the connection task, which raises
     /// `usb_serial_data_received`; `handle_urb` is sync and cannot call the LLM itself.
-    rx_tx: mpsc::UnboundedSender<Vec<u8>>,
+    rx_tx: mpsc::Sender<Vec<u8>>,
+    status_tx: mpsc::UnboundedSender<String>,
+    dropped_host_writes: u64,
     /// Line parameters the port reports back on `GET_LINE_CODING`.
     line_coding: LineCoding,
     /// DTR/RTS as last set by the host.
@@ -81,10 +89,12 @@ pub struct UsbCdcAcmSerialHandler {
 
 #[cfg(all(unix, feature = "libusb"))]
 impl UsbCdcAcmSerialHandler {
-    pub fn new(rx_tx: mpsc::UnboundedSender<Vec<u8>>) -> Self {
+    pub fn new(rx_tx: mpsc::Sender<Vec<u8>>, status_tx: mpsc::UnboundedSender<String>) -> Self {
         Self {
             tx_buffer: Vec::new(),
             rx_tx,
+            status_tx,
+            dropped_host_writes: 0,
             line_coding: LineCoding::default_115200_8n1(),
             control_lines: ControlLineState::from_value(0),
             notifications: std::collections::VecDeque::new(),
@@ -102,6 +112,9 @@ impl UsbCdcAcmSerialHandler {
     /// indistinguishable from a port with nothing to say, so an LLM outage would look exactly
     /// like a quiet peer.
     pub fn queue_serial_state_overrun(&mut self) {
+        if !self.notifications.is_empty() {
+            return;
+        }
         let state = cdc_notification::UART_STATE_OVERRUN;
         // bmRequestType, bNotification, wValue, wIndex (interface 0), wLength, then the bitmap.
         let mut message = Vec::with_capacity(10);
@@ -254,13 +267,28 @@ impl usbip::UsbInterfaceHandler for UsbCdcAcmSerialHandler {
                 // `UsbCdcAcmHandler` drops on the floor.
                 if !req.is_empty() {
                     trace!("USB serial received {} byte(s) from the host", req.len());
-                    if self.rx_tx.send(req.to_vec()).is_err() {
-                        // The connection task is gone, so nothing will ever raise an event
-                        // for these bytes. Say so rather than silently discarding them.
-                        warn!(
-                            "USB serial dropped {} byte(s): connection task has exited",
-                            req.len()
-                        );
+                    let dropped = match self.rx_tx.try_reserve() {
+                        Ok(permit) => {
+                            // The event can consume at most this prefix. The extra byte lets
+                            // the coalescer detect a truncated transfer at its usual boundary.
+                            let take = req.len().min(super::MAX_EVENT_BYTES + 1);
+                            permit.send(req[..take].to_vec());
+                            None
+                        }
+                        Err(mpsc::error::TrySendError::Full(())) => Some("host write queue full"),
+                        Err(mpsc::error::TrySendError::Closed(())) => {
+                            Some("connection task exited")
+                        }
+                    };
+                    if let Some(reason) = dropped {
+                        self.queue_serial_state_overrun();
+                        self.dropped_host_writes = self.dropped_host_writes.saturating_add(1);
+                        if self.dropped_host_writes.is_power_of_two() {
+                            Log::to(&self.status_tx).warn(format!(
+                                "USB serial {reason}. Dropped {} host write transfers.",
+                                self.dropped_host_writes
+                            ));
+                        }
                     }
                 }
                 Ok(vec![])

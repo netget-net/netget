@@ -85,10 +85,11 @@ call.** Removing the card also clears the power state, as pulling one out would.
 
 ## Wiring the sync handler to the async handler
 
-`handle_urb` is synchronous and cannot await an LLM call, so `XfrBlock` payloads are pushed on
-an unbounded channel; the connection task in `mod.rs` receives them, raises
-`usb_smartcard_apdu_received`, and queues the `RDR_to_PC_DataBlock` back on the handler for the
-host's next bulk IN URB. Card state (`atr`, `card_present`) lives in one
+`handle_urb` is synchronous. Up to eight `XfrBlock` payloads can wait for the connection task.
+When that queue is full, the callback refuses the OUT transfer. USB/IP returns a failed
+submit and the reader preserves its pending APDUs. For an accepted request, the connection
+task raises `usb_smartcard_apdu_received` and queues the
+`RDR_to_PC_DataBlock` for the host's next bulk IN URB. Card state (`atr`, `card_present`) lives in one
 `Arc<std::sync::Mutex<CardState>>` shared by the server and every session, so `handle_urb` can
 read it without awaiting.
 

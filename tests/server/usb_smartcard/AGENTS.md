@@ -35,6 +35,10 @@ Two things the client has to get right, and both are load-bearing:
 
 ## Tests
 
+The in-process handoff test fills a single APDU slot. It checks for a failed OUT transfer,
+an empty CCID response queue and the original pending APDU. After the slot frees, the same
+command is accepted.
+
 | Test | Proves | LLM calls |
 |---|---|---|
 | `test_usb_smartcard_atr_and_apdu_exchange` | `set_atr` reaches the wire; an APDU round-trips through the handler; no answer fails closed to `6F00` | 5 |

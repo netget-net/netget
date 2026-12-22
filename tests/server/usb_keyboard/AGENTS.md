@@ -40,6 +40,10 @@ Two tests were `#[ignore]`d with product-gap notes:
 
 ## Tests
 
+The in-process LED test drives the report callback through three states before reading the
+handoff. It observes the newest full state, checks that repeating it does not notify the
+session, and verifies a subsequent change.
+
 | Test | Proves | LLM calls |
 |---|---|---|
 | `test_usb_keyboard_types_what_the_model_asked_for` | devlist advertises the HID class and the device imports; `type_text("hi")` produces `h` down / all-zero release / `i` down / release with the right HID usage codes; `press_key_combo(["ctrl","c"])` sets the left-control modifier bit with `c` in the first key slot; **every report is 8 bytes** | 2 |

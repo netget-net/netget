@@ -27,6 +27,7 @@
 //! transfer, because a host parses one CCID message per transfer.
 
 use std::collections::VecDeque;
+use std::io;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 use tracing::{debug, trace, warn};
@@ -54,6 +55,9 @@ pub struct PendingApdu {
 /// The single slot this reader exposes.
 pub const SLOT: u8 = 0;
 
+/// APDUs that may wait behind the active request.
+pub const MAX_QUEUED_APDUS: usize = 8;
+
 /// A virtual USB CCID card reader.
 ///
 /// `Debug` is required by `usbip::UsbInterfaceHandler` as of 0.9.
@@ -63,7 +67,7 @@ pub struct UsbCcidHandler {
     /// Whole CCID response messages waiting for a bulk IN URB.
     tx_queue: VecDeque<Vec<u8>>,
     /// `XfrBlock` payloads handed to the connection task, which raises the APDU event.
-    apdu_tx: mpsc::UnboundedSender<PendingApdu>,
+    apdu_tx: mpsc::Sender<PendingApdu>,
     /// Whether the host has powered the card up. `XfrBlock` before `IccPowerOn` is refused,
     /// as a real reader refuses it.
     powered: bool,
@@ -72,7 +76,7 @@ pub struct UsbCcidHandler {
 }
 
 impl UsbCcidHandler {
-    pub fn new(card: Arc<Mutex<CardState>>, apdu_tx: mpsc::UnboundedSender<PendingApdu>) -> Self {
+    pub fn new(card: Arc<Mutex<CardState>>, apdu_tx: mpsc::Sender<PendingApdu>) -> Self {
         Self {
             card,
             tx_queue: VecDeque::new(),
@@ -195,22 +199,23 @@ impl UsbCcidHandler {
 
     /// Handle one CCID message that arrived on the bulk OUT endpoint.
     ///
-    /// Returns the response to queue, or `None` when the answer will come later (`XfrBlock`).
-    fn handle_ccid_command(&mut self, command: &CcidCommand) -> Option<Vec<u8>> {
+    /// Returns the response to queue, `None` when the answer will come later, or an error to
+    /// fail the OUT transfer if there is no room to accept the request.
+    fn handle_ccid_command(&mut self, command: &CcidCommand) -> io::Result<Option<Vec<u8>>> {
         let seq = command.seq;
         let slot = command.slot;
 
         // One slot only: anything else is addressed to hardware that does not exist.
         if slot != SLOT {
             warn!("CCID command for slot {} but only slot 0 exists", slot);
-            return Some(self.fail(seq, slot, ccid::error::ICC_MUTE));
+            return Ok(Some(self.fail(seq, slot, ccid::error::ICC_MUTE)));
         }
 
-        match command.message_type {
+        let response = match command.message_type {
             ccid::command::ICC_POWER_ON => {
                 if !self.card_present() {
                     debug!("CCID IccPowerOn refused: no card in the slot");
-                    return Some(self.fail(seq, slot, ccid::error::ICC_MUTE));
+                    return Ok(Some(self.fail(seq, slot, ccid::error::ICC_MUTE)));
                 }
                 self.powered = true;
                 let atr = self.atr();
@@ -280,30 +285,35 @@ impl UsbCcidHandler {
             ccid::command::XFR_BLOCK => {
                 if !self.card_present() {
                     debug!("CCID XfrBlock refused: no card in the slot");
-                    return Some(self.fail(seq, slot, ccid::error::ICC_MUTE));
+                    return Ok(Some(self.fail(seq, slot, ccid::error::ICC_MUTE)));
                 }
                 if !self.powered {
                     debug!("CCID XfrBlock refused: card has not been powered on");
-                    return Some(self.fail(seq, slot, ccid::error::ICC_MUTE));
+                    return Ok(Some(self.fail(seq, slot, ccid::error::ICC_MUTE)));
                 }
                 if command.data.is_empty() {
                     debug!("CCID XfrBlock carried no APDU");
-                    return Some(self.fail(seq, slot, ccid::error::ICC_MUTE));
+                    return Ok(Some(self.fail(seq, slot, ccid::error::ICC_MUTE)));
                 }
 
-                if self
-                    .apdu_tx
-                    .send(PendingApdu {
+                match self.apdu_tx.try_reserve() {
+                    Ok(permit) => permit.send(PendingApdu {
                         slot,
                         seq,
                         apdu: command.data.clone(),
-                    })
-                    .is_err()
-                {
-                    // The connection task is gone, so nothing will ever answer this APDU.
-                    // Fail the command instead of leaving the host waiting on its own timeout.
-                    warn!("CCID XfrBlock dropped: the connection task has exited");
-                    return Some(self.fail(seq, slot, ccid::error::ICC_MUTE));
+                    }),
+                    Err(mpsc::error::TrySendError::Full(())) => {
+                        // USB/IP reports a failed OUT transfer without adding a CCID reply
+                        // to the pending response queue.
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "CCID APDU queue full",
+                        ));
+                    }
+                    Err(mpsc::error::TrySendError::Closed(())) => {
+                        warn!("CCID XfrBlock refused: the connection task has exited");
+                        return Ok(Some(self.fail(seq, slot, ccid::error::ICC_MUTE)));
+                    }
                 }
                 trace!(
                     "CCID XfrBlock seq={} forwarded ({} APDU byte(s))",
@@ -316,7 +326,8 @@ impl UsbCcidHandler {
                 debug!("CCID message type {:#04x} is not supported", other);
                 Some(self.fail(seq, slot, ccid::error::CMD_NOT_SUPPORTED))
             }
-        }
+        };
+        Ok(response)
     }
 
     /// Handle a class-specific control transfer addressed to this interface.
@@ -357,7 +368,7 @@ impl usbip::UsbInterfaceHandler for UsbCcidHandler {
                 match CcidCommand::parse(req) {
                     Ok(command) => {
                         trace!("CCID command {} seq={}", command.name(), command.seq);
-                        if let Some(response) = self.handle_ccid_command(&command) {
+                        if let Some(response) = self.handle_ccid_command(&command)? {
                             self.tx_queue.push_back(response);
                         }
                     }

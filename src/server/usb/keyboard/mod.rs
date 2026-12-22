@@ -43,7 +43,7 @@ use std::net::SocketAddr;
 #[cfg(all(unix, feature = "libusb"))]
 use std::sync::Arc;
 #[cfg(all(unix, feature = "libusb"))]
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, watch, Mutex};
 #[cfg(all(unix, feature = "libusb"))]
 use tracing::{debug, error, info};
 
@@ -267,7 +267,7 @@ impl UsbKeyboardServer {
 
         // LED reports arrive on a synchronous URB callback, which cannot raise an event by
         // itself. The channel is the seam between the two, exactly as in usb/msc.
-        let (led_tx, mut led_rx) = mpsc::unbounded_channel::<LedState>();
+        let (led_tx, mut led_rx) = watch::channel(LedState { raw: 0 });
 
         // A wrapper around the crate's keyboard handler: it keeps the key-down/key-up state
         // machine but takes over endpoint 0, so LED SET_REPORTs are seen (the crate discards
@@ -387,13 +387,11 @@ impl UsbKeyboardServer {
                         }
                     }
                 }
-                received = led_rx.recv() => {
-                    let Some(mut leds) = received else { break };
-                    // A burst of LED writes (Caps then Num within a millisecond) is folded
-                    // into the last state, so one keypress does not become several LLM calls.
-                    while let Ok(newer) = led_rx.try_recv() {
-                        leds = newer;
+                changed = led_rx.changed() => {
+                    if changed.is_err() {
+                        break;
                     }
+                    let leds = *led_rx.borrow_and_update();
                     Self::call_llm_on_led_status(
                         connection_id,
                         leds,

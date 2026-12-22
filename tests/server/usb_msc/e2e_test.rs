@@ -42,6 +42,80 @@ mod usb_msc_e2e {
     const SENSE_NOT_READY: u8 = 0x02;
     const SENSE_DATA_PROTECT: u8 = 0x07;
 
+    #[test]
+    fn full_io_event_queue_does_not_fail_a_sector_read() {
+        use ::netget::server::usb::msc::disk::DiskImage;
+        use ::netget::server::usb::msc::handler::{MscIoEvent, UsbMscHandler};
+        use std::sync::{Arc, Mutex};
+        use tokio::sync::mpsc;
+        use usbip::{SetupPacket, UsbDevice, UsbEndpoint};
+
+        let (io_tx, mut io_rx) = mpsc::channel(1);
+        let (status_tx, mut status_rx) = mpsc::unbounded_channel();
+        let contents = [vec![b'a'; 512], vec![b'b'; 512]].concat();
+        let disk = Arc::new(Mutex::new(DiskImage::in_memory(contents).unwrap()));
+        let handler = UsbMscHandler::new(disk, true).with_io_events(io_tx, status_tx);
+        let device = UsbDevice::new(0).with_interface(
+            0x08,
+            0x06,
+            0x50,
+            None,
+            Vec::new(),
+            Arc::new(Mutex::new(Box::new(handler))),
+        );
+        let interface = &device.interfaces[0];
+        let mut handler = interface.handler.lock().unwrap();
+        let mut urb = |address, length, data: &[u8]| {
+            let ep = UsbEndpoint {
+                address,
+                ..Default::default()
+            };
+            handler
+                .handle_urb(interface, ep, length, SetupPacket::default(), data)
+                .unwrap()
+        };
+        let mut read_sector = |lba: u32, expected| {
+            let tag = lba + 1;
+            let mut cbw = [0_u8; 31];
+            cbw[..4].copy_from_slice(b"USBC");
+            cbw[4..8].copy_from_slice(&tag.to_le_bytes());
+            cbw[8..12].copy_from_slice(&512_u32.to_le_bytes());
+            cbw[12] = 0x80;
+            cbw[14] = 10;
+            cbw[15] = 0x28;
+            cbw[17..21].copy_from_slice(&lba.to_be_bytes());
+            cbw[23] = 1;
+
+            urb(0x01, cbw.len() as u32, &cbw);
+            assert_eq!(urb(0x81, 512, &[]), vec![expected; 512]);
+            let csw = Csw::parse(&urb(0x81, Csw::LEN as u32, &[])).unwrap();
+            assert_eq!(csw.tag, tag);
+            assert!(csw.passed());
+            assert_eq!(csw.residue, 0);
+        };
+        read_sector(0, b'a');
+        read_sector(1, b'b');
+        assert!(status_rx.try_recv().unwrap().contains("Dropped 1"));
+        assert_eq!(
+            io_rx.try_recv().unwrap(),
+            MscIoEvent::Read {
+                lba: 0,
+                sectors: 1,
+                bytes: 512,
+            }
+        );
+        assert!(io_rx.try_recv().is_err());
+        read_sector(1, b'b');
+        assert_eq!(
+            io_rx.try_recv().unwrap(),
+            MscIoEvent::Read {
+                lba: 1,
+                sectors: 1,
+                bytes: 512,
+            }
+        );
+    }
+
     /// Write a FAT16 image containing `hello.txt` -> `world` and return its path.
     ///
     /// The `TempDir` is returned too and must be kept alive: dropping it deletes the image.
