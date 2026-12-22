@@ -339,16 +339,18 @@ with `SIZE=`, an accepted and a refused RCPT, DATA with a dot-stuffed, folded, U
 RSET, a MAIL refused for its declared size, and QUIT. Curl's libcurl SMTP drives EHLO, MAIL
 with `SIZE=`, two RCPTs, a message upload and QUIT. The pcap oracle dissects both plaintext
 sessions through recording relays. Smtplib also delivers over implicit TLS while verifying
-the server's certificate and loopback address using a fixture CA. A connection with no trusted
-CA fails certificate verification. The oracle dissects SMTP application records from the
-verified test session. The SMTPS handshake deadline has separate wire coverage.
+the server's certificate and loopback address using a fixture CA. Curl completes its two-recipient
+delivery over implicit TLS with the same trust and address checks. Smtplib refuses the server
+with an empty trust store, and curl refuses it with an unrelated CA. The oracle dissects SMTP
+application records for smtplib and TLS records for curl. The SMTPS handshake deadline has
+separate wire coverage.
 
 | Stable evidence | Status |
 | --- | --- |
-| Independent clients | Smtplib and curl complete real SMTP transactions. Smtplib also verifies the server's certificate and delivers over SMTPS. The implemented command surface and which peer drives it are listed in `tests/server/smtp/real_client_test.rs`. |
-| Capture oracle | Wireshark dissects both plaintext success paths and the verified SMTPS success path. |
+| Independent clients | Smtplib and curl complete real SMTP transactions over plaintext and verified implicit TLS. The implemented command surface and which peer drives it are listed in `tests/server/smtp/real_client_test.rs`. |
+| Capture oracle | Wireshark dissects both plaintext success paths, SMTP inside the verified smtplib TLS session, and curl's successful TLS record stream. |
 | Decoder harness | On 21 December 2026, `smtp_session` built and completed 21,940 iterations on Apple Silicon macOS, seeded with two SMTP transcripts and a message with 65 header folds. The run used a 4,096-byte input cap. |
-| Bounds and failures | The suite exercises command line, message, event header and body limits, connection cap, idle and handshake deadlines, and batch size. See `tests/server/smtp/AGENTS.md` for the exact controls and which guard changes have been run. |
+| Bounds and failures | The suite exercises command line, message, event header and body limits, connection cap, idle and handshake deadlines, and batch size. The remaining guard-removal and completed-DATA controls are recorded in `tests/server/smtp/AGENTS.md`. |
 | Source and test documentation | Both `AGENTS.md` files were checked against the implemented paths, test assertions and capture method. |
 | Required peer tests | Every SMTP test is enabled. Required independent clients and the capture dissector cause test failures when absent. |
 

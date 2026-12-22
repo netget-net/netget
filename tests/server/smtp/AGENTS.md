@@ -23,7 +23,7 @@ that closes the session, and every later write dies on a broken pipe.
 | `batching_test.rs` | Pipelined `MAIL`/`RCPT`/`NOOP` get one call per command with batching off or one call for the group with batching on. A short answer gets `451` per command. With a zero token budget, 32 queued commands require one refused model admission and 33 require two. Every command gets `451 4.3.2` and a new NOOP succeeds after budget recovery. |
 | `connection_bounds_test.rs` | `MAX_CONNECTIONS`: 256 admitted, the 257th gets the `421 4.3.2` greeting byte for byte, and a slot comes back after a close. Advance Tokio time through the 300-second `READ_TIMEOUT`: ordinary HELO before the bound gets `250`, the idle peer gets `421 4.4.2` and EOF, and the active peer still gets `250` |
 | `peer_inject_test.rs` | `send_to_peer` writes to a raw socket and `close_connection` sends EOF, with zero model calls |
-| `real_client_test.rs` | smtplib and curl SMTP, plus verified SMTPS with smtplib (below) |
+| `real_client_test.rs` | SMTP and verified SMTPS with both smtplib and curl (below) |
 | `tls_handshake_test.rs` | SMTPS's handshake deadline (`tls_handshake_timeout_secs` 3), both sides: a ClientHello 1s in gets a TLS session and the `220` inside it; none is closed at ~3s with nothing written. At the connection cap all 256 admitted peers complete TLS and receive a `220`. The next socket gets EOF without bytes. Closing one peer admits exactly one replacement. Incomplete certificate settings fail startup; model-free |
 
 ## `answer_with_test.rs` - one reply per command, and each told its answer
@@ -54,10 +54,15 @@ multiline EXPN and `214` HELP replies. Both clients' plaintext sessions run thro
 `helpers::recording_relay` and the pcap oracle. The header lists the verbs each client drives
 and the defects they found.
 
-The SMTPS test has 7 LLM calls. NetGet loads a leaf certificate and key from the project CA
-fixture. Python rejects the server with an empty trust store, then verifies its certificate and
-loopback address using the fixture CA and delivers a message. The test's session key log is
+NetGet loads a leaf certificate and key from the project CA fixture for both SMTPS tests.
+Python rejects the server with an empty trust store, then verifies its certificate and loopback
+address using the fixture CA and delivers a message (7 LLM calls). The test's session key log is
 temporary. The oracle requires SMTP dissection inside the verified TLS connection.
+
+Curl first refuses the same server with an unrelated CA. With the fixture CA it verifies the
+server's certificate and loopback address and uploads a message to two recipients (8 LLM
+calls). The curl transcript checks the SMTP commands and replies. The oracle checks the
+successful TLS record stream.
 
 ## `data_framing_test.rs` - where a message ends, and how large it may be
 

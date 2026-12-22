@@ -48,8 +48,9 @@
 //! `declared_size` refusal is asserted (smtplib's second `MAIL` must read `552`) but was not
 //! separately reverted.
 //!
-//! Both sessions go through recording relays. The pcap oracle runs Wireshark's SMTP dissector
-//! over the commands and replies each client exchanged.
+//! Both plaintext sessions go through recording relays. The pcap oracle runs Wireshark's SMTP
+//! dissector over the commands and replies each client exchanged. Separate implicit TLS
+//! sessions require normal certificate verification from both clients.
 //!
 //! Run with:
 //!   ./cargo-isolated.sh test --no-default-features --features mcp-stdio,mcp-http,sqlite,terminal-snapshot \
@@ -167,8 +168,8 @@ async fn require_python_smtplib() -> E2EResult<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// Fail — never skip — unless `curl` exists and was built with SMTP.
-async fn require_curl_smtp() -> E2EResult<String> {
+/// Fail unless `curl` advertises the SMTP transport exercised by the test.
+async fn require_curl_protocol(protocol: &str) -> E2EResult<String> {
     let out = Command::new("curl")
         .arg("--version")
         .stdin(Stdio::null())
@@ -186,8 +187,8 @@ async fn require_curl_smtp() -> E2EResult<String> {
         .lines()
         .find(|l| l.starts_with("Protocols:"))
         .unwrap_or("");
-    if !protocols.split_whitespace().any(|p| p == "smtp") {
-        return Err(format!("this curl was built without SMTP:\n{version}").into());
+    if !protocols.split_whitespace().any(|p| p == protocol) {
+        return Err(format!("this curl was built without {protocol}:\n{version}").into());
     }
     Ok(version.lines().next().unwrap_or("").to_string())
 }
@@ -473,8 +474,32 @@ async fn smtplib_completes_a_mail_transaction_against_the_smtp_server() -> E2ERe
 /// LLM calls: 1 startup + greeting + MAIL + 2 RCPT + DATA + message + QUIT = **8**.
 #[tokio::test]
 async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
-    let curl = require_curl_smtp().await?;
-    println!("\n=== E2E: {curl} against the SMTP server ===");
+    curl_uploads_mail(false).await
+}
+
+/// An unrelated CA must be refused before the same libcurl session setup can deliver using
+/// the fixture CA and a normal loopback identity check.
+#[tokio::test]
+async fn curl_delivers_over_smtps_with_a_verified_server_certificate() -> E2EResult<()> {
+    curl_uploads_mail(true).await
+}
+
+async fn curl_uploads_mail(implicit_tls: bool) -> E2EResult<()> {
+    let scheme = if implicit_tls { "smtps" } else { "smtp" };
+    let curl = require_curl_protocol(scheme).await?;
+    println!("\n=== E2E: {curl} against the {scheme} server ===");
+
+    let dir = tempfile::tempdir()?;
+    let (startup_params, ca_path) = if implicit_tls {
+        let ca = Ca::new(dir.path(), "NetGet Curl SMTP Test CA");
+        let (cert_path, key_path) = ca.tls_pair("SMTP Server", true);
+        (
+            serde_json::json!({"enable_tls": true, "cert_path": cert_path, "key_path": key_path}),
+            Some(ca.path("ca.pem")),
+        )
+    } else {
+        (serde_json::json!({}), None)
+    };
 
     let seen = Arc::new(Mutex::new(Vec::new()));
     let rules_seen = seen.clone();
@@ -485,7 +510,7 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
         smtp_rules(
             mock,
             rules_seen,
-            serde_json::json!({}),
+            startup_params,
             &[
                 ("greeting", 1),
                 ("mail", 1),
@@ -507,7 +532,6 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
     let upstream = std::net::SocketAddr::from(([127, 0, 0, 1], server.port));
     let (relay, streams) = recording_relay::tcp_relay(upstream).await;
 
-    let dir = tempfile::tempdir()?;
     let body_path = dir.path().join("message.eml");
     // LF line endings on purpose: curl's SMTP upload converts them to CRLF and doubles the
     // leading dot, so what reaches the wire is curl's encoding, not the test's.
@@ -517,9 +541,9 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
          report\n\nAll jobs passed.\n.hidden line\n",
     )?;
 
-    let out = timeout(
-        Duration::from_secs(90),
-        Command::new("curl")
+    let upload = |ca_file: Option<&str>| {
+        let mut command = Command::new("curl");
+        command
             .args([
                 "--disable",
                 "--noproxy",
@@ -530,7 +554,7 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
                 "--max-time",
                 "60",
                 "--crlf",
-                &format!("smtp://{relay}/client.example.org"),
+                &format!("{scheme}://{relay}/client.example.org"),
                 "--mail-from",
                 "ops@example.org",
                 "--mail-rcpt",
@@ -540,11 +564,33 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
                 "--upload-file",
             ])
             .arg(&body_path)
+            .env_remove("SSLKEYLOGFILE")
             .stdin(Stdio::null())
-            .output(),
-    )
-    .await
-    .map_err(|_| "curl did not finish within 90s")??;
+            .kill_on_drop(true);
+        if let Some(ca_file) = ca_file {
+            command.args(["--cacert", ca_file]);
+        }
+        command
+    };
+    if implicit_tls {
+        let unrelated_dir = tempfile::tempdir_in(dir.path())?;
+        let unrelated_ca = Ca::new(unrelated_dir.path(), "Unrelated Fixture CA").path("ca.pem");
+        let refused = timeout(
+            Duration::from_secs(90),
+            upload(Some(&unrelated_ca)).output(),
+        )
+        .await
+        .map_err(|_| "curl did not finish the untrusted SMTPS attempt within 90s")??;
+        assert_eq!(
+            refused.status.code(),
+            Some(60),
+            "curl must report failed certificate verification with an unrelated CA:\n{}",
+            String::from_utf8_lossy(&refused.stderr)
+        );
+    }
+    let out = timeout(Duration::from_secs(90), upload(ca_path.as_deref()).output())
+        .await
+        .map_err(|_| "curl did not finish within 90s")??;
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     println!("  curl transcript:\n{stderr}");
     assert!(
@@ -569,7 +615,21 @@ async fn curl_sends_a_message_through_the_smtp_server() -> E2EResult<()> {
         "alice@example.com, bob@example.com"
     );
 
-    assert_clean_smtp_capture(&streams);
+    if implicit_tls {
+        let recorded = recording_relay::recorded(&streams);
+        assert_eq!(recorded.len(), 2, "untrusted and trusted SMTPS connections");
+        // Use curl's own SMTP transcript for application replies. Its TLS backend
+        // determines whether per-session key logging is available.
+        recording_relay::replay(
+            PcapOracle::tcp("tls")
+                .port(465)
+                .starting_at(std::time::SystemTime::now()),
+            &recorded[1],
+        )
+        .assert_clean();
+    } else {
+        assert_clean_smtp_capture(&streams);
+    }
 
     server.wait_for_mocks(30).await;
     server.verify_mocks().await?;
