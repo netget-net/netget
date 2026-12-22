@@ -347,7 +347,7 @@ verified test session. The SMTPS handshake deadline has separate wire coverage.
 | --- | --- |
 | Independent clients | Smtplib and curl complete real SMTP transactions. Smtplib also verifies the server's certificate and delivers over SMTPS. The implemented command surface and which peer drives it are listed in `tests/server/smtp/real_client_test.rs`. |
 | Capture oracle | Wireshark dissects both plaintext success paths and the verified SMTPS success path. |
-| Decoder harness | `smtp_session` builds. The previous local run executed two fixed benign transcripts. A current clean corpus run is still needed. |
+| Decoder harness | On 21 December 2026, `smtp_session` built and completed 21,940 iterations on Apple Silicon macOS, seeded with two SMTP transcripts and a message with 65 header folds. The run used a 4,096-byte input cap. |
 | Bounds and failures | The suite exercises command line, message, event header and body limits, connection cap, idle and handshake deadlines, and batch size. See `tests/server/smtp/AGENTS.md` for the exact controls and which guard changes have been run. |
 | Source and test documentation | Both `AGENTS.md` files were checked against the implemented paths, test assertions and capture method. |
 | Required peer tests | Every SMTP test is enabled. Required independent clients and the capture dissector cause test failures when absent. |

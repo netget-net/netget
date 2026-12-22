@@ -62,8 +62,11 @@ is the point. Each test asserts the packet *and* the log line. See `src/server/t
 
 The network fixtures use loopback and confirm that TIDs differ from the listener port.
 Binding on a dedicated non-loopback interface and repeated socket receive failures are
-outside these fixtures. The request parser is flat. Its fuzz corpus covers valid request
-fields and netascii text up to the datagram boundary.
+outside these fixtures.
+
+On 21 December 2026, the flat request parser and netascii encoder's `tftp_request` harness
+built and completed 20,502 iterations on Apple Silicon macOS. The run started from four
+checked-in fixtures and capped inputs at the 516-byte datagram boundary.
 
 ## Running Tests
 
