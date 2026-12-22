@@ -17,13 +17,18 @@
 //!   peer can start a new transfer after the original dally window.
 //! * **Silence ends both transfer directions.** Each sends the outstanding packet six
 //!   times, then admits a fresh request from that same peer.
+//! * **Retries follow the two-second deadline** for both DATA and ACK.
 //! * **A netascii download is encoded**: its lines end CR LF on the wire.
 
 use crate::server::helpers::{start_netget_server, E2EResult, NetGetConfig};
+use netget::cli::management::ServerForm;
+use netget::llm::OllamaClient;
+use netget::state::AppState;
+use serde_json::json;
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::net::UdpSocket;
-use tokio::time::{timeout, Instant};
+use tokio::time::{advance, timeout, Instant};
 
 fn request(opcode: u16, filename: &str) -> Vec<u8> {
     request_in(opcode, filename, "octet")
@@ -68,6 +73,116 @@ async fn recv(socket: &UdpSocket, secs: u64) -> E2EResult<(SocketAddr, u16, u16,
 async fn quiet(socket: &UdpSocket, window: Duration) -> bool {
     let mut buf = vec![0u8; 600];
     timeout(window, socket.recv_from(&mut buf)).await.is_err()
+}
+
+/// Wait for the transfer's receive loop without supplying its expected DATA or ACK.
+async fn probe_transfer(probe: &UdpSocket, tid: SocketAddr) -> E2EResult<()> {
+    probe.send_to(&ack(0), tid).await?;
+    let (from, opcode, code, _) = recv(probe, 5).await?;
+    assert_eq!((from, opcode, code), (tid, 5, 5));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn tftp_download_and_upload_retry_at_two_seconds() -> E2EResult<()> {
+    // Keep virtual time fixed while the kernel queues loopback datagrams. The wall-clock
+    // escape lets a missing reply hit recv's virtual timeout.
+    let (release_clock, hold_clock) = std::sync::mpsc::channel::<()>();
+    let clock_guard = tokio::task::spawn_blocking(move || {
+        let _ = hold_clock.recv_timeout(Duration::from_secs(20));
+    });
+
+    let state = AppState::new_with_options(false, "http://127.0.0.1:1".into());
+    state.set_llm_client(OllamaClient::disabled()).await;
+    let (tx, _status) = tokio::sync::mpsc::unbounded_channel();
+    let rule = |event, action| json!({"event_pattern": event, "handler": {"type": "static", "actions": [action]}});
+    let server_id = ServerForm {
+        protocol: "TFTP".into(),
+        host: Some("127.0.0.1".into()),
+        port: Some(0),
+        instruction: Some(String::new()),
+        event_handlers: Some(vec![
+            rule(
+                "tftp_read_request",
+                json!({"type": "send_tftp_file", "content": "fixture"}),
+            ),
+            rule(
+                "tftp_write_request",
+                json!({"type": "send_tftp_ack", "block_number": 0}),
+            ),
+            rule(
+                "tftp_data_block",
+                json!({"type": "send_tftp_ack", "block_number": 1}),
+            ),
+        ]),
+        ..Default::default()
+    }
+    .create(&state, tx)
+    .await?;
+    let listener = state
+        .get_server(server_id)
+        .await
+        .unwrap()
+        .local_addr
+        .unwrap();
+    let reader = UdpSocket::bind("127.0.0.1:0").await?;
+    let writer = UdpSocket::bind("127.0.0.1:0").await?;
+    let probe = UdpSocket::bind("127.0.0.1:0").await?;
+    let started_at = Instant::now();
+    reader.send_to(&request(1, "fixture.txt"), listener).await?;
+    writer.send_to(&request(2, "upload.txt"), listener).await?;
+    let (download, upload_ack) = tokio::try_join!(recv(&reader, 5), recv(&writer, 5))?;
+    let (read_tid, write_tid) = (download.0, upload_ack.0);
+    assert_ne!(read_tid, write_tid);
+    assert_eq!(download, (read_tid, 3, 1, b"fixture".to_vec()));
+    assert_eq!(upload_ack, (write_tid, 4, 0, Vec::new()));
+    for tid in [read_tid, write_tid] {
+        probe_transfer(&probe, tid).await?;
+    }
+    assert_eq!(
+        Instant::now(),
+        started_at,
+        "both retry timers started at the fixed clock"
+    );
+
+    advance(Duration::from_millis(1_999)).await;
+    for tid in [read_tid, write_tid] {
+        // If a shortened deadline and the first probe became ready together, the
+        // second probe is handled after the transfer has processed that deadline.
+        probe_transfer(&probe, tid).await?;
+        probe_transfer(&probe, tid).await?;
+    }
+    let snapshot = state.get_server(server_id).await.unwrap();
+    for tid in [read_tid, write_tid] {
+        let transfer = snapshot
+            .connections
+            .values()
+            .find(|conn| conn.local_addr == tid)
+            .unwrap();
+        assert_eq!(
+            transfer.packets_sent, 1,
+            "transfer {tid} retried before two seconds"
+        );
+    }
+
+    // One timer tick of margin accounts for rounding to milliseconds.
+    advance(Duration::from_millis(2)).await;
+    let (download_retry, upload_retry) = tokio::try_join!(recv(&reader, 5), recv(&writer, 5))?;
+    assert_eq!(
+        started_at.elapsed(),
+        Duration::from_millis(2_001),
+        "both retries must already be due at the controlled clock"
+    );
+    assert_eq!(download_retry, download);
+    assert_eq!(upload_retry, upload_ack);
+
+    reader.send_to(&ack(1), read_tid).await?;
+    writer.send_to(&data(1, b"uploaded"), write_tid).await?;
+    assert_eq!(recv(&writer, 5).await?, (write_tid, 4, 1, Vec::new()));
+    state.remove_server(server_id).await;
+    drop(release_clock);
+    clock_guard.await?;
+    Ok(())
 }
 
 #[tokio::test]

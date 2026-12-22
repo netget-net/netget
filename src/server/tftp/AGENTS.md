@@ -38,6 +38,9 @@ The LLM doesn't manipulate raw TFTP packets. Instead, it returns semantic action
 Each action validates its fields (block number range, 512-byte block, error code 0-7). File
 content is text by default: a model writes text far more reliably than hex, and hex remains
 for binary content with `encoding: "hex"` (the older `data_hex` is still accepted).
+`send_tftp_file` checks the UTF-8 or decoded file length against `MAX_FILE_BYTES` before
+returning the file to the transfer loop. The loop checks the wire length separately after
+encoding netascii.
 
 ### 2. Stateful Multi-Packet Transfers
 

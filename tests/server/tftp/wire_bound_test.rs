@@ -7,11 +7,11 @@
 //! acknowledged as the next one. `wire_file` is what the RRQ path serves, and it refuses that
 //! file (the server answers `ERROR 0`).
 //!
-//! Model-free: the bound is a property of `netget::server::tftp::wire_file`.
+//! Model-free: exercise both the action executor and `netget::server::tftp::wire_file`.
 
 use netget::llm::actions::protocol_trait::{ActionResult, Server};
 use netget::server::tftp::actions::{TftpProtocol, MAX_FILE_BYTES};
-use netget::server::tftp::{wire_file, BLOCK_SIZE};
+use netget::server::tftp::{wire_file, BLOCK_SIZE, FILE_RESULT};
 use serde_json::json;
 
 #[test]
@@ -51,6 +51,39 @@ fn the_file_bound_is_checked_after_netascii_encoding() {
         wire_file(over, "octet").map(|w| w.len()),
         Err(MAX_FILE_BYTES + 1)
     );
+}
+
+#[test]
+fn the_file_action_caps_unencoded_content_by_byte_length() -> anyhow::Result<()> {
+    let protocol = TftpProtocol::new();
+    let serve = |ascii_bytes| {
+        let mut content = "a".repeat(ascii_bytes);
+        content.push('é');
+        protocol.execute_action(json!({"type": "send_tftp_file", "content": content}))
+    };
+
+    let suffix_bytes = 'é'.len_utf8();
+    let ActionResult::Custom { name, data } = serve(MAX_FILE_BYTES - suffix_bytes)? else {
+        panic!("an exact-bound file must produce the TFTP file result");
+    };
+    assert_eq!(name, FILE_RESULT);
+    let encoded = data["hex"].as_str().expect("hex file content");
+    assert_eq!(encoded.len(), 2 * MAX_FILE_BYTES);
+    assert!(encoded.starts_with("61") && encoded.ends_with("c3a9"));
+    drop(data);
+
+    let Err(error) = serve(MAX_FILE_BYTES + 1 - suffix_bytes) else {
+        panic!("one byte beyond the file action limit must be refused");
+    };
+    assert!(
+        error.to_string().contains(&format!(
+            "TFTP file of {} bytes is over the {}",
+            MAX_FILE_BYTES + 1,
+            MAX_FILE_BYTES
+        )),
+        "{error}"
+    );
+    Ok(())
 }
 
 #[test]

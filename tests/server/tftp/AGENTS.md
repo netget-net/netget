@@ -9,12 +9,12 @@ model call is mocked; no test needs Ollama.
 | File | Tests | What it holds |
 |---|---|---|
 | `e2e_test.rs` | 5 | an RRQ answered with one `send_tftp_data` block (the pcap oracle reads the RRQ and the DATA), a WRQ, a file-not-found `ERROR 1`, a two-block download answered block by block (the second block short, so it ends the transfer), and a download aborted with `send_tftp_error` after block 1 |
-| `retransmit_test.rs` | 2 | duplicate handling, both six-send retry limits, and the original final-ACK dally deadline |
+| `retransmit_test.rs` | 3 | duplicate handling, both six-send retry limits, the two-second retry interval, and the original final-ACK dally deadline |
 | `real_client_test.rs` | 2 | curl and `tftp(1)` (below) |
 | `llm_failure_test.rs` | 7 | backend failure on RRQ, WRQ, download continuation and upload DATA. WRQ overload returns its own category while a static upload still completes. A silent continuation and incorrect DATA or ACK block numbers produce `ERROR 0` with the corresponding decision log. |
 | `decision_tag_test.rs` | 2 | a backend failure and a handler refusal put the same opcode 5 on the wire and different `decision=` tokens in the log (below) |
 | `upload_bound_test.rs` | 3 | exact and over-limit upload size, 516-byte datagrams versus 517-byte refusals at both sockets, and startup at the maximum configurable upload size and one byte above it |
-| `wire_bound_test.rs` | 2 | exact and over-limit whole-file bounds in octet and netascii modes, plus DATA action limits for the payload and first and last block numbers |
+| `wire_bound_test.rs` | 3 | exact and over-limit whole-file bounds at action admission and in octet and netascii output, plus DATA action limits for the payload and first and last block numbers |
 
 The raw-socket files build packets by hand (`build_rrq_packet()`, `build_ack_packet()`, …) on a
 `tokio::net::UdpSocket`, and follow the transfer to the TID port the server answers from.
@@ -47,6 +47,11 @@ The deadline case resends final DATA during dally, reads the identical ACK, and 
 new transfer after the original dally expires. A second test observes six sends in each
 direction and then completes a fresh transfer from each peer's socket.
 
+The model-free retry timing fixture starts both transfer directions in one paused Tokio
+runtime. A separate loopback socket confirms each transfer is receiving before the clock
+advances. The transfers have each sent one packet at 1,999 ms, then deliver identical DATA
+and ACK retransmissions at 2,001 ms. The interval allows one tick for timer rounding.
+
 ## `decision_tag_test.rs`
 
 | Test | What it asserts |
@@ -67,13 +72,17 @@ the encoded whole-file size in both modes, file-action admission, DATA block and
 limits, the download and upload send counts, the final-ACK dally period, and the handler's
 ERROR code range.
 
+The model-free file-action test submits the exact byte limit and one byte over it directly to
+`send_tftp_file`. Both inputs contain a multibyte UTF-8 character. This distinguishes byte
+counting from character counting and exercises admission before the separate wire-size check.
+
 ## Not covered
 
 The network fixtures use loopback and confirm that TIDs differ from the listener port.
 Binding on a dedicated non-loopback interface and repeated socket receive failures are
-outside these fixtures. The send counts and dally period have controls. Independently timing
-the two-second retry interval, checking the exact unencoded file-action limit, and running the
-remaining guard-removal controls are still needed for Stable.
+outside these fixtures. The send counts and dally period have controls. The retry interval
+fixture checks the clock on both sides of the deadline. The remaining guard-removal controls
+are still needed for Stable.
 
 On 21 December 2026, the flat request parser and netascii encoder's `tftp_request` harness
 built and completed 20,502 iterations on Apple Silicon macOS. The run started from four
