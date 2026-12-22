@@ -1158,19 +1158,11 @@ impl SmtpSession {
                         ));
                     }
 
-                    if should_close {
-                        return Ok(());
-                    }
-
-                    // A model that answered with nothing at all used to leave the peer
-                    // blocked until its own timeout - the same defect the `Err` arm's 451
-                    // exists to remove, reached through the success path instead. SMTP is not
-                    // one of the deliberately-silent protocols: every command owes a reply,
-                    // and `wait_for_more` is already the way to decline one. So an empty
-                    // answer is a failure and gets the same 451, and the log says which of
-                    // the two it was. A whole message is the exception to `wait_for_more`:
-                    // there is nothing more to read, and the client is waiting for its reply.
-                    if !wrote_reply && (!silence_is_deliberate || ends_message) {
+                    // The client is waiting for a delivery result after the terminating
+                    // dot. Send a temporary refusal when the handler supplies no reply,
+                    // even if it asks to wait or close the connection.
+                    let needs_reply = ends_message || !(should_close || silence_is_deliberate);
+                    if !wrote_reply && needs_reply {
                         Log::new(Some(status_tx)).error(format!(
                             "SMTP connection {} decision=model_silent for {:?}: the model \
                              produced no reply; answering 451",
@@ -1186,6 +1178,9 @@ impl SmtpSession {
                             status_tx,
                         )
                         .await?;
+                    }
+                    if should_close {
+                        return Ok(());
                     }
                 }
                 Err(e) => {

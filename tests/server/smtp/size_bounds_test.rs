@@ -245,6 +245,10 @@ async fn smtp_completed_data_requires_a_reply_and_returns_to_command_mode() -> E
             Some(vec![json!({"type": "wait_for_more"})]),
             "451 4.3.0 Temporary local error, try again later\r\n",
         ),
+        (
+            Some(vec![json!({"type": "send_smtp_start_data"})]),
+            "451 4.3.0 Temporary local error, try again later\r\n",
+        ),
     ] {
         let (state, server, address) = start(actions.clone()).await?;
         let mut peer = BufReader::new(TcpStream::connect(address).await?);
@@ -255,6 +259,34 @@ async fn smtp_completed_data_requires_a_reply_and_returns_to_command_mode() -> E
             exchange(&mut peer, b"NOOP\r\n").await?,
             "250 2.0.0 Accepted\r\n"
         );
+        state.remove_server(server).await;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn smtp_completed_data_replies_before_a_handler_requested_close() -> E2EResult<()> {
+    let message = b"Subject: SMTP fixture\r\n\r\nHello from the SMTP fixture.\r\n.\r\n";
+    let close = json!({"type": "close_connection"});
+    for (actions, expected) in [
+        (
+            vec![close.clone()],
+            "451 4.3.0 Temporary local error, try again later\r\n",
+        ),
+        (
+            vec![
+                close,
+                json!({"type": "send_smtp_ok", "message": "2.0.0 Queued"}),
+            ],
+            "250 2.0.0 Queued\r\n",
+        ),
+    ] {
+        let (state, server, address) = start(Some(actions)).await?;
+        let mut peer = BufReader::new(TcpStream::connect(address).await?);
+        assert!(read_reply(&mut peer).await?.starts_with("220 "));
+        enter_data(&mut peer).await?;
+        assert_eq!(exchange(&mut peer, message).await?, expected);
+        assert_eq!(read_reply(&mut peer).await?, "", "expected EOF after reply");
         state.remove_server(server).await;
     }
     Ok(())

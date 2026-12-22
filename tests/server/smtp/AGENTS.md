@@ -18,7 +18,7 @@ that closes the session, and every later write dies on a broken pipe.
 | `test.rs` | `test_smtp_greeting`, `test_smtp_ehlo` (NetGet's own EHLO/HELO replies byte for byte, `501` for a bare `EHLO`), `test_smtp_mail_transaction`, `test_smtp_quit` (`221`, then the close), `test_smtp_error_handling` (the handler's `500` to an unknown verb) — each asserting its replies exactly |
 | `answer_with_test.rs` | one reply per command, and each told its answer (below) |
 | `data_framing_test.rs` | where a message ends, and how large it may be (below) |
-| `size_bounds_test.rs` | exact command line, declared `SIZE` and received message limits and their one-byte overflows, event header count, folded header value and body caps, and final DATA replies for positive, empty and `wait_for_more` answers. The socket remains usable after a temporary refusal. All checks are model-free. |
+| `size_bounds_test.rs` | exact command line, declared `SIZE` and received message limits and their one-byte overflows, event header count, folded header value and body caps, and final DATA replies for positive, empty, `wait_for_more` and misplaced `354` answers. The socket remains usable after a temporary refusal. A requested close sends a final reply before EOF. All checks are model-free. |
 | `llm_failure_test.rs` | a backend failure on the greeting (`421` + close) and on a command (`451`); overload on the greeting (`421 4.3.2` + close) and a command (`451 4.3.2`, followed by a successful HELO), using a zero token budget; a greeting left unanswered (`421` + close); a `354` to anything but `DATA` (`451`, the session stays in command mode); a reply field with CR/LF and a `send_smtp_error` with a 2xx code (`451`, and the next command still gets its own reply) |
 | `batching_test.rs` | Pipelined `MAIL`/`RCPT`/`NOOP` get one call per command with batching off or one call for the group with batching on. A short answer gets `451` per command. With a zero token budget, 32 queued commands require one refused model admission and 33 require two. Every command gets `451 4.3.2` and a new NOOP succeeds after budget recovery. |
 | `connection_bounds_test.rs` | `MAX_CONNECTIONS`: 256 admitted, the 257th gets the `421 4.3.2` greeting byte for byte, and a slot comes back after a close. Advance Tokio time through the 300-second `READ_TIMEOUT`: ordinary HELO before the bound gets `250`, the idle peer gets `421 4.4.2` and EOF, and the active peer still gets `250` |
@@ -84,5 +84,10 @@ On 21 December 2026, the baseline fixtures passed in an isolated Apple Silicon m
 Each of 12 controls tightened one threshold and produced the expected test failure. The
 controls covered command length, declared and received size, message retention, header count
 and value size, event body size, batch admission, idle timeout, both transports' connection
-caps, and the SMTPS handshake deadline. Guard-removal controls for the remaining bounds and
-the completed-DATA reply requirement are still needed for Stable.
+caps, and the SMTPS handshake deadline. Guard-removal controls for the remaining bounds
+are still needed for Stable.
+
+The completed-DATA close test requires a `451` before EOF when the handler only requests a
+close. A handler that requests a close and supplies a `250` must send that reply before EOF
+even when the close is listed first. The close-only loopback fixture returned immediate EOF
+on the v0.3.14 binary.

@@ -65,6 +65,8 @@ and a sending MTA that gets one requeues the message instead of bouncing it:
 An empty answer gets `451` and logs `decision=model_silent`. A command handler can explicitly
 stay quiet with `wait_for_more`. A completed DATA message requires a final reply, so both
 an empty answer and `wait_for_more` get `451`. The next command runs in command mode.
+If the handler requests a close at message completion, NetGet writes the selected reply
+before closing. A close without a reply gets the temporary `451` before EOF.
 
 **A refused greeting is honoured.** `close_connection` is advertised on `smtp_command`, and
 the greeting *is* an `smtp_command` event, so refusing the connection is an answer the model is
@@ -350,7 +352,7 @@ separate wire coverage.
 | Independent clients | Smtplib and curl complete real SMTP transactions over plaintext and verified implicit TLS. The implemented command surface and which peer drives it are listed in `tests/server/smtp/real_client_test.rs`. |
 | Capture oracle | Wireshark dissects both plaintext success paths, SMTP inside the verified smtplib TLS session, and curl's successful TLS record stream. |
 | Decoder harness | On 21 December 2026, `smtp_session` built and completed 21,940 iterations on Apple Silicon macOS, seeded with two SMTP transcripts and a message with 65 header folds. The run used a 4,096-byte input cap. |
-| Bounds and failures | The suite exercises command line, message, event header and body limits, connection cap, idle and handshake deadlines, and batch size. The remaining guard-removal and completed-DATA controls are recorded in `tests/server/smtp/AGENTS.md`. |
+| Bounds and failures | The suite exercises command line, message, event header and body limits, connection cap, idle and handshake deadlines, batch size, and the final reply after DATA. The remaining bound controls are recorded in `tests/server/smtp/AGENTS.md`. |
 | Source and test documentation | Both `AGENTS.md` files were checked against the implemented paths, test assertions and capture method. |
 | Required peer tests | Every SMTP test is enabled. Required independent clients and the capture dissector cause test failures when absent. |
 
