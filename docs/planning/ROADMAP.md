@@ -40,8 +40,9 @@ where it completes a useful workflow and can inherit those same checks.
 - SMTP and TFTP remain Beta. SMTP tests cover the pipeline admission cap, exact declared and
   received message sizes, event projection limits, and the final reply after a complete message.
   TFTP validates handler-selected DATA and ACK block numbers and tests silent, unusable, and
-  unavailable handler responses. Independent control runs for every declared bound are still
-  required for Stable. See the
+  unavailable handler responses. Twelve SMTP and fifteen TFTP controls verified fixture
+  sensitivity to tighter limits. The remaining guard-removal and timing checks are required
+  for Stable. See the
   [SMTP test coverage](../../tests/server/smtp/AGENTS.md) and
   [TFTP test coverage](../../tests/server/tftp/AGENTS.md).
 - BlueZ advertising and USB bulk OUT need their dedicated fixtures. The libpcap lane filters

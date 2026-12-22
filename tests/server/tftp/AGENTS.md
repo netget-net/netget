@@ -58,11 +58,22 @@ Both put **opcode 5** on the wire, and a client parses nothing that tells them a
 is the point. Each test asserts the packet *and* the log line. See `src/server/tftp/AGENTS.md`,
 "Failure behaviour", for every outcome and its token.
 
+## Stable evidence controls
+
+On 21 December 2026, the baseline fixtures passed in an isolated Apple Silicon macOS checkout.
+Each of 15 controls tightened one threshold and produced the expected test failure. The
+controls covered both sockets' datagram bounds, the upload configuration and transfer size,
+the encoded whole-file size in both modes, file-action admission, DATA block and payload
+limits, the download and upload send counts, the final-ACK dally period, and the handler's
+ERROR code range.
+
 ## Not covered
 
 The network fixtures use loopback and confirm that TIDs differ from the listener port.
 Binding on a dedicated non-loopback interface and repeated socket receive failures are
-outside these fixtures.
+outside these fixtures. The send counts and dally period have controls. Independently timing
+the two-second retry interval, checking the exact unencoded file-action limit, and running the
+remaining guard-removal controls are still needed for Stable.
 
 On 21 December 2026, the flat request parser and netascii encoder's `tftp_request` harness
 built and completed 20,502 iterations on Apple Silicon macOS. The run started from four

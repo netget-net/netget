@@ -71,9 +71,13 @@ The connection-cap test has a recorded guard-removal run. Its 257th connection r
 static `220` greeting with admission limiting removed. `answer_with_test.rs` and
 `real_client_test.rs` record their own reply-selection and message-format controls.
 
-The new `SIZE`, event projection, complete DATA and batch checks put accepted and refused
-cases in the same test. Removing the completed-message reply requirement must leave the
-`wait_for_more` peer waiting for a reply. Removing the batch cap must make 33 queued commands
-consume one model admission. The 300-second idle test uses Tokio's paused clock, and the SMTPS
-handshake test measures a real three-second deadline. A current run and independent checks of
-the remaining guards are required for the Stable claim.
+The `SIZE`, event projection, complete DATA and batch checks put accepted and refused
+cases in the same test. The 300-second idle test uses Tokio's paused clock, and the SMTPS
+handshake test measures a real three-second deadline.
+
+On 21 December 2026, the baseline fixtures passed in an isolated Apple Silicon macOS checkout.
+Each of 12 controls tightened one threshold and produced the expected test failure. The
+controls covered command length, declared and received size, message retention, header count
+and value size, event body size, batch admission, idle timeout, both transports' connection
+caps, and the SMTPS handshake deadline. Guard-removal controls for the remaining bounds and
+the completed-DATA reply requirement are still needed for Stable.
