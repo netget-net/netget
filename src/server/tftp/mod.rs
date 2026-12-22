@@ -58,6 +58,8 @@ impl ListenerReceiver for &UdpSocket {
 pub async fn receive_listener_datagram(
     buffer: &mut [u8],
     receiver: &mut impl ListenerReceiver,
+    app_state: &AppState,
+    server_id: crate::state::ServerId,
     status_tx: &mpsc::UnboundedSender<String>,
 ) -> Option<(usize, SocketAddr)> {
     let log = Log::to(status_tx);
@@ -69,10 +71,17 @@ pub async fn receive_listener_datagram(
             )),
         }
     }
-    log.error(format!(
+    let message = format!(
         "TFTP main socket failed {MAX_CONSECUTIVE_SOCKET_ERRORS} times in a \
          row; stopping the accept loop rather than spinning on it"
-    ));
+    );
+    app_state
+        .update_server_status(
+            server_id,
+            crate::state::ServerStatus::Error(message.clone()),
+        )
+        .await;
+    log.error(message);
     None
 }
 
@@ -540,8 +549,14 @@ impl TftpServer {
         let pending: Arc<std::sync::Mutex<std::collections::HashSet<SocketAddr>>> = Arc::default();
         let mut receiver = main_socket.as_ref();
 
-        while let Some((n, peer_addr)) =
-            receive_listener_datagram(&mut buffer, &mut receiver, &status_tx).await
+        while let Some((n, peer_addr)) = receive_listener_datagram(
+            &mut buffer,
+            &mut receiver,
+            &app_state,
+            server_id,
+            &status_tx,
+        )
+        .await
         {
             tap.inbound(peer_addr, &buffer[..n]);
             if n > MAX_PACKET_BYTES {

@@ -12,10 +12,10 @@ model call is mocked; no test needs Ollama.
 | `retransmit_test.rs` | 3 | duplicate handling, both six-send retry limits, the two-second retry interval, and the original final-ACK dally deadline |
 | `real_client_test.rs` | 2 | curl and `tftp(1)` (below) |
 | `llm_failure_test.rs` | 7 | backend failure on RRQ, WRQ, download continuation and upload DATA. WRQ overload returns its own category while a static upload still completes. A silent continuation and incorrect DATA or ACK block numbers produce `ERROR 0` with the corresponding decision log. |
-| `listener_error_test.rs` | 1 | scripted local receive errors recover at 63 consecutive failures, reset on a successful datagram and stop after the 64th failure |
+| `listener_error_test.rs` | 1 | scripted local receive errors recover at 63 consecutive failures, reset on a successful datagram and stop with Error status after the 64th failure |
 | `decision_tag_test.rs` | 2 | a backend failure and a handler refusal put the same opcode 5 on the wire and different `decision=` tokens in the log (below) |
 | `upload_bound_test.rs` | 3 | exact and over-limit upload size, 516-byte datagrams versus 517-byte refusals at both sockets, and startup at the maximum configurable upload size and one byte above it |
-| `wire_bound_test.rs` | 3 | exact and over-limit whole-file bounds at action admission and in octet and netascii output, plus DATA action limits for the payload and first and last block numbers |
+| `wire_bound_test.rs` | 4 | exact and over-limit whole-file bounds at action admission and in octet and netascii output, plus DATA, ACK and ERROR action boundaries |
 
 The raw-socket files build packets by hand (`build_rrq_packet()`, `build_ack_packet()`, …) on a
 `tokio::net::UdpSocket`, and follow the transfer to the TID port the server answers from.
@@ -76,6 +76,8 @@ ERROR code range.
 The model-free file-action test submits the exact byte limit and one byte over it directly to
 `send_tftp_file`. Both inputs contain a multibyte UTF-8 character. This distinguishes byte
 counting from character counting and exercises admission before the separate wire-size check.
+The model-free ACK and ERROR test checks exact packet bytes for ACK blocks 0 and 65,535 and
+ERROR code 7. It also checks that ACK block 65,536 and ERROR code 8 are refused.
 
 ## Not covered
 

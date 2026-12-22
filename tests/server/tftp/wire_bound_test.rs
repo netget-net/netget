@@ -1,4 +1,4 @@
-//! `MAX_FILE_BYTES` holds on the bytes that cross the wire, not only on what the handler gave.
+//! TFTP file-size limits and action encoding boundaries.
 //!
 //! RFC 1350's block number is 16 bits, so a read transfer carries at most 65535 blocks.
 //! `send_tftp_file` refuses a larger file, but netascii turns every LF into CR LF and every lone
@@ -116,5 +116,39 @@ fn a_data_action_bounds_the_payload_and_the_terminal_block_number() -> anyhow::R
             .expect_err("an out-of-range DATA action must not produce a packet");
         assert!(error.to_string().contains(reason), "{error}");
     }
+    Ok(())
+}
+
+#[test]
+fn ack_and_error_actions_enforce_their_wire_ranges() -> anyhow::Result<()> {
+    let protocol = TftpProtocol::new();
+    let send_ack = |block_number: u32| {
+        protocol.execute_action(json!({
+            "type": "send_tftp_ack",
+            "block_number": block_number
+        }))
+    };
+    for (block_number, expected) in [(0, [0, 4, 0, 0]), (65_535, [0, 4, 255, 255])] {
+        let ActionResult::Output(packet) = send_ack(block_number)? else {
+            panic!("TFTP ACK action must produce a packet");
+        };
+        assert_eq!(packet.as_slice(), &expected);
+    }
+    let error = send_ack(65_536).expect_err("ACK must refuse a block beyond the 16-bit range");
+    assert!(error.to_string().contains("16 bits"), "{error}");
+
+    let send_error = |error_code: u8| {
+        protocol.execute_action(json!({
+            "type": "send_tftp_error",
+            "error_code": error_code,
+            "error_message": "No such user"
+        }))
+    };
+    let ActionResult::Output(packet) = send_error(7)? else {
+        panic!("TFTP ERROR action must produce a packet");
+    };
+    assert_eq!(packet.as_slice(), b"\x00\x05\x00\x07No such user\0");
+    let error = send_error(8).expect_err("ERROR must refuse code 8");
+    assert!(error.to_string().contains("defines 0-7"), "{error}");
     Ok(())
 }

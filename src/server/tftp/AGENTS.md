@@ -118,8 +118,8 @@ A whole transfer runs in the task that handled its request (`handle_read_request
   including its header. Unix and WASM reserve one extra receive byte to detect an oversized
   datagram. Windows reserves room for the UDP datagram so the sender remains available when
   applying the cap. The server answers the peer with `ERROR 4` before calling a handler. A
-  successful listener receive resets its count of socket errors. The listener stops after
-  64 consecutive receive errors.
+  successful listener receive resets its count of socket errors. After 64 consecutive
+  receive errors, the listener stops and sets the server status to Error.
 - **netascii.** A file served in `netascii` mode is encoded (`netascii_encode`): every line
   ends CR LF and a lone CR is sent as CR NUL (RFC 1350 §5). A client in that mode writes the
   model's text back exactly; without the encoding it received bare LFs.
